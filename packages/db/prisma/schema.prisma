@@ -1,0 +1,28 @@
+// Database schema. Change it with `pnpm db:migrate --name <change>`; never edit a
+// migration after it has been merged.
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/// A player account. Guests are real rows (isGuest = true) that can later be upgraded
+/// to full accounts without losing progress. Authentication arrives in Phase 9.
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  displayName  String   @db.VarChar(32)
+  email        String?  @unique @db.VarChar(254)
+  passwordHash String?
+  isGuest      Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  lastSeenAt   DateTime @default(now())
+
+  @@map("users")
+}
