@@ -37,9 +37,11 @@ export function useServiceStatus(): ServiceStatus {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), TIMEOUT_MS);
       const [api, gameServer] = await Promise.all([
-        probe(config.apiUrl && `${config.apiUrl}/api/health`, controller.signal),
+        probe(config.apiUrl === null ? null : `${config.apiUrl}/api/health`, controller.signal),
         probe(
-          config.gameServerUrl && `${gameServerHttpUrl(config.gameServerUrl)}/health`,
+          config.gameServerUrl === null
+            ? null
+            : `${gameServerHttpUrl(config.gameServerUrl)}/health`,
           controller.signal,
         ),
       ]);

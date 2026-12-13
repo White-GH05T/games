@@ -381,13 +381,26 @@ NestJS modules: `config` (zod-validated env), `health`, `auth`, `users`/`profile
 
 ## 12. Deployment
 
-- `apps/web` → Vercel (static Vite build; env: API URL, game-server WS URL). The project's
-  root directory is `apps/web`; `apps/web/vercel.json` installs the workspace and runs
-  `pnpm build:web`. A production build without `VITE_API_URL`/`VITE_GAME_SERVER_URL` runs
-  single-player only and never probes the visitor's machine; `pnpm build:e2e` builds the
-  same bundle wired to local services for the e2e tests.
-- `apps/api` and `apps/game-server` → Dockerfiles for any Node host (Fly.io, Railway, Render,
-  or a VM); managed PostgreSQL and Redis.
+- One Vercel project using [Services](https://vercel.com/docs/services) (Beta), defined in
+  the root `vercel.json`:
+  - `web` (`apps/web`, Vite static build) is public at `/`.
+  - `api` (`apps/api`, NestJS as a function) is public at `/api`. Vercel keeps the
+    original path and the API's global prefix is `api`, so routes match unchanged. The
+    function entry is the default-exported request handler in `src/app.ts` (Vercel's
+    NestJS builder only considers files that import `@nestjs/core`, and `vercel dev`
+    ignores a configured entrypoint); `src/main.ts` stays the long-lived server entry. The
+    service build compiles the API and its workspace packages (`tsc -b apps/api`). Needs
+    `DATABASE_URL` (and `CORS_ORIGINS`) in the project's environment.
+  - The client calls the API on its own origin in production builds (`VITE_API_URL` unset),
+    so every preview deployment talks to its own API.
+  - No service calls another server-side yet, so there are no bindings.
+  - Locally, `pnpm build:packages && vercel dev` runs both services behind the same routes
+    (`vercel dev` does not run service build commands, so workspace packages must be built).
+- `apps/game-server` (Colyseus) is not a Vercel service: it needs long-lived WebSocket
+  connections and in-memory rooms. It runs as a long-lived Node process (Dockerfile, any VM
+  such as a Hostinger VPS) and the client finds it through `VITE_GAME_SERVER_URL`; without
+  it, production builds run single-player only and never probe the visitor's machine.
+- `pnpm build:e2e` builds the client wired to local services for the e2e tests.
 - CI on GitHub Actions: typecheck, lint, unit tests, build, API integration, e2e smoke.
 
 ## 13. Decisions (ADR-lite)
