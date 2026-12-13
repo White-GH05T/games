@@ -145,12 +145,13 @@ describe('Simulation', () => {
   it('exposes a snapshot without hidden state', () => {
     const sim = newSim();
     expect(sim.snapshot()).toEqual({
-      protocolVersion: 2,
-      gameDataVersion: 2,
+      protocolVersion: 3,
+      gameDataVersion: 3,
       seed: 'test-seed',
       difficulty: 'normal',
       world: { size: 'small', version: sim.world.version, hash: sim.world.hash },
       clock: { tick: 0, speed: 1, paused: false },
+      economy: sim.economy(),
     });
   });
 });

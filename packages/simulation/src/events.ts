@@ -1,5 +1,6 @@
 import type { SeasonId } from '@frontier/game-data';
 import type { CommandType, PlayerId, RejectionCode } from '@frontier/shared';
+import type { NeedId } from './economy/ledger.js';
 
 /** Something that happened in the simulation. Drives notifications, audio and achievements. */
 export type SimEvent =
@@ -19,6 +20,13 @@ export type SimEvent =
       readonly tick: number;
       readonly season: SeasonId;
       readonly year: number;
+    }
+  | {
+      /** A need went unmet: `missing` is milli-nutrition for food, milli-units otherwise. */
+      readonly type: 'shortage';
+      readonly tick: number;
+      readonly need: NeedId;
+      readonly missing: number;
     };
 
 export type SimEventType = SimEvent['type'];

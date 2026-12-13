@@ -19,7 +19,10 @@ import type { SimEvent } from './events.js';
 import { hashValue } from './hash.js';
 import { RngStreams } from './rng.js';
 import type { ClockView, SimDelta, SimSnapshot, SimState } from './state.js';
+import { calendarAt } from './calendar.js';
+import { createEconomy, economyView } from './economy/economy.js';
 import { calendarSystem } from './systems/calendar-system.js';
+import { economySystem } from './systems/economy-system.js';
 import type { System, SystemContext } from './systems/system.js';
 import { generateWorld } from './world/generate.js';
 import type { World } from './world/world.js';
@@ -42,7 +45,7 @@ export interface SimulationOptions extends NewGameConfig {
 }
 
 /** Systems in execution order. Order is part of the game rules: do not reorder casually. */
-const SYSTEMS: readonly System[] = [calendarSystem];
+const SYSTEMS: readonly System[] = [calendarSystem, economySystem];
 
 const validatedData = new WeakSet<GameData>();
 
@@ -71,6 +74,7 @@ export class Simulation {
   private pendingEvents: SimEvent[] = [];
   private lastClock: ClockView;
   private lastDeltaTick: number;
+  private lastEconomyRevision: number;
 
   constructor(options: SimulationOptions) {
     this.data = options.data ?? builtInGameData;
@@ -93,6 +97,7 @@ export class Simulation {
       tick: 0,
       speed: 1,
       paused: false,
+      economy: createEconomy(options.difficulty, this.data, calendarAt(0, this.data).day),
     };
     this.rng = new RngStreams(seed);
     this.authorize = options.authorize ?? (() => true);
@@ -103,6 +108,7 @@ export class Simulation {
     };
     this.lastClock = this.clock();
     this.lastDeltaTick = this.state.tick;
+    this.lastEconomyRevision = this.state.economy.revision;
   }
 
   get tick(): number {
@@ -163,15 +169,20 @@ export class Simulation {
     const clockChanged =
       clock.speed !== this.lastClock.speed || clock.paused !== this.lastClock.paused;
     const tickChanged = this.state.tick !== this.lastDeltaTick;
-    if (!clockChanged && !tickChanged && this.pendingEvents.length === 0) return null;
+    const economyChanged = this.state.economy.revision !== this.lastEconomyRevision;
+    if (!clockChanged && !tickChanged && !economyChanged && this.pendingEvents.length === 0) {
+      return null;
+    }
     const delta: SimDelta = {
       tick: this.state.tick,
       ...(clockChanged ? { clock } : {}),
+      ...(economyChanged ? { economy: economyView(this.state.economy, this.data) } : {}),
       events: this.pendingEvents,
     };
     this.pendingEvents = [];
     this.lastClock = clock;
     this.lastDeltaTick = this.state.tick;
+    this.lastEconomyRevision = this.state.economy.revision;
     return delta;
   }
 
@@ -183,7 +194,13 @@ export class Simulation {
       difficulty: this.state.difficulty,
       world: { size: this.world.sizeId, version: this.world.version, hash: this.world.hash },
       clock: this.clock(),
+      economy: economyView(this.state.economy, this.data),
     };
+  }
+
+  /** Live economy view (a copy). */
+  economy(): ReturnType<typeof economyView> {
+    return economyView(this.state.economy, this.data);
   }
 
   /** Stable hash of the full authoritative state, including RNG streams. */

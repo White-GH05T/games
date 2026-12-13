@@ -1,5 +1,6 @@
 import type { DifficultyId, WorldSizeId } from '@frontier/game-data';
 import type { SimSpeed } from '@frontier/shared';
+import type { EconomyState, EconomyView } from './economy/economy.js';
 import type { SimEvent } from './events.js';
 
 /** The complete authoritative simulation state (grows with each phase). */
@@ -10,6 +11,7 @@ export interface SimState {
   tick: number;
   speed: SimSpeed;
   paused: boolean;
+  economy: EconomyState;
 }
 
 /** Time-control portion of the state, sent to clients whenever it changes. */
@@ -34,6 +36,7 @@ export interface SimSnapshot {
    */
   readonly world: { readonly size: WorldSizeId; readonly version: number; readonly hash: string };
   readonly clock: ClockView;
+  readonly economy: EconomyView;
 }
 
 /** Changes since the previous delta. Empty deltas are never emitted. */
@@ -41,5 +44,7 @@ export interface SimDelta {
   readonly tick: number;
   /** Present only when speed or pause state changed. The tick alone is always in `tick`. */
   readonly clock?: ClockView;
+  /** Present only when the stockpile, ledger or population changed. */
+  readonly economy?: EconomyView;
   readonly events: readonly SimEvent[];
 }

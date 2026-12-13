@@ -14,3 +14,6 @@ export * from './host/worker-protocol.js';
 export * from './host/worker-runtime.js';
 export * from './world/world.js';
 export * from './world/generate.js';
+export * from './economy/economy.js';
+export * from './economy/ledger.js';
+export * from './economy/modifiers.js';
