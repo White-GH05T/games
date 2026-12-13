@@ -1,0 +1,83 @@
+import { expect, test, type Page } from '@playwright/test';
+
+/** Reads the HUD clock ("HH:MM") as minutes since midnight. */
+async function clockMinutes(page: Page): Promise<number> {
+  const text = (await page.getByTestId('clock').textContent()) ?? '';
+  const [h, m] = text.split(':').map(Number);
+  return (h ?? 0) * 60 + (m ?? 0);
+}
+
+async function startGame(page: Page, options: { seed?: string; server?: boolean } = {}) {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New game' }).click();
+  if (options.seed) await page.getByLabel('World seed').fill(options.seed);
+  if (options.server) {
+    const serverOption = page.getByText('Game server', { exact: true });
+    await expect(page.getByText('Runs on the authoritative server.')).toBeVisible({
+      timeout: 20_000,
+    });
+    await serverOption.click();
+  }
+  await page.getByRole('button', { name: 'Found settlement' }).click();
+  await expect(page.getByTestId('clock')).toBeVisible({ timeout: 30_000 });
+}
+
+test('main menu shows game entry points and marks pending features', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Frontier' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'New game' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: /Multiplayer/ })).toBeDisabled();
+  await expect(page.getByTestId('service-game-server')).toHaveAttribute('data-state', 'online', {
+    timeout: 20_000,
+  });
+});
+
+test('new game validates the seed', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New game' }).click();
+  await page.getByLabel('World seed').fill('   ');
+  await expect(page.getByRole('button', { name: 'Found settlement' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Randomize' }).click();
+  await expect(page.getByRole('button', { name: 'Found settlement' })).toBeEnabled();
+});
+
+test('offline single-player: world renders and the simulation clock advances', async ({ page }) => {
+  await startGame(page, { seed: 'e2e-offline' });
+  await expect(page.getByTestId('calendar')).toContainText('Spring');
+  await expect(page.getByTestId('game-canvas')).toBeVisible();
+
+  const start = await clockMinutes(page);
+  await expect.poll(() => clockMinutes(page), { timeout: 10_000 }).toBeGreaterThan(start + 5);
+
+  // Pausing stops the clock.
+  await page.getByTestId('pause-button').click();
+  await expect(page.getByTestId('pause-button')).toHaveText('Paused');
+  const paused = await clockMinutes(page);
+  await page.waitForTimeout(1500);
+  expect(await clockMinutes(page)).toBe(paused);
+
+  // Speed controls resume at the chosen speed.
+  await page.getByRole('button', { name: '4×' }).click();
+  await expect(page.getByTestId('pause-button')).toHaveText('Pause');
+  await expect.poll(() => clockMinutes(page), { timeout: 10_000 }).toBeGreaterThan(paused + 30);
+});
+
+test('in-game menu pauses the game and can exit to the main menu', async ({ page }) => {
+  await startGame(page);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Game menu' })).toBeVisible();
+  await expect(page.getByTestId('pause-button')).toHaveText('Paused');
+  await page.getByRole('button', { name: 'Resume' }).click();
+  await expect(page.getByTestId('pause-button')).toHaveText('Pause');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Exit to main menu' }).click();
+  await expect(page.getByRole('heading', { name: 'Frontier' })).toBeVisible();
+});
+
+test('server-hosted simulation: clock is driven by the game server', async ({ page }) => {
+  await startGame(page, { seed: 'e2e-server', server: true });
+  const start = await clockMinutes(page);
+  await expect.poll(() => clockMinutes(page), { timeout: 10_000 }).toBeGreaterThan(start + 5);
+  await page.keyboard.press('Space');
+  await expect(page.getByTestId('pause-button')).toHaveText('Paused');
+});
