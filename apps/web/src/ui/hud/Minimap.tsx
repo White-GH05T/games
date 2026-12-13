@@ -63,7 +63,10 @@ export function Minimap({ onNavigate }: { onNavigate: (x: number, z: number) => 
   };
 
   return (
-    <div className="panel pointer-events-auto absolute top-20 left-3 p-1.5" data-testid="minimap">
+    <div
+      className="panel pointer-events-auto absolute bottom-14 left-3 p-1.5"
+      data-testid="minimap"
+    >
       <div
         className="relative cursor-crosshair overflow-hidden rounded-md"
         style={{ width: SIZE_PX, height: SIZE_PX }}

@@ -4,6 +4,7 @@ import {
   calendarAt,
   gameSecondsAt,
   generateWorld,
+  type NeedId,
   type SimEvent,
   type SimSnapshot,
   type SimulationHost,
@@ -26,6 +27,15 @@ const HUD_INTERVAL_MS = 250;
 const FPS_INTERVAL_MS = 500;
 
 const seasonName = (id: string): string => gameData.seasons.find((s) => s.id === id)?.name ?? id;
+
+const SHORTAGE_MESSAGES: Record<NeedId, { title: string; body: string }> = {
+  food: { title: 'Food has run out', body: 'Survivors went hungry. Gather or grow more food.' },
+  water: {
+    title: 'Water has run out',
+    body: 'Survivors went thirsty. Fetch water from a river or lake.',
+  },
+  heat: { title: 'Fuel has run out', body: 'The camp went cold tonight. Stock wood or fuel.' },
+};
 
 /** Lets the browser paint (e.g. a loading message) before a long synchronous step. */
 const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
@@ -54,6 +64,9 @@ export class GameClient {
   private renderer: GameRenderer | null = null;
   private readonly unsubscribers: Unsubscribe[] = [];
   private disposed = false;
+  /** Day on which each shortage was last announced; one warning per need per day. */
+  private readonly shortageNotified = new Map<NeedId, number>();
+  private difficulty: SimSnapshot['difficulty'] = 'normal';
 
   private constructor(private readonly host: SimulationHost) {}
 
@@ -113,9 +126,12 @@ export class GameClient {
 
     const clock = new ClockModel(snapshot, gameData.timing.ticksPerSecond, performance.now());
     this.clock = clock;
+    this.difficulty = snapshot.difficulty;
+    useHud.getState().setEconomy(snapshot.economy, snapshot.difficulty);
     this.unsubscribers.push(
       this.host.onDelta((delta) => {
         clock.apply(delta, performance.now());
+        if (delta.economy) useHud.getState().setEconomy(delta.economy, this.difficulty);
         for (const event of delta.events) this.handleEvent(event);
       }),
       this.host.onError((message) => useHud.getState().setError(message)),
@@ -212,6 +228,13 @@ export class GameClient {
           body: `Year ${event.year}`,
         });
         break;
+      case 'shortage': {
+        const { day } = calendarAt(event.tick, gameData);
+        if (this.shortageNotified.get(event.need) === day) break;
+        this.shortageNotified.set(event.need, day);
+        notify({ tone: 'warning', ...SHORTAGE_MESSAGES[event.need] });
+        break;
+      }
       case 'commandRejected':
         notify({ tone: 'warning', title: 'Not possible', body: event.reason });
         break;

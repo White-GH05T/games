@@ -111,3 +111,25 @@ test('server-hosted simulation: clock is driven by the game server', async ({ pa
   await page.keyboard.press('Space');
   await expect(page.getByTestId('pause-button')).toHaveText('Paused');
 });
+
+test('resource bar shows live stocks and the ledger explains them', async ({ page }) => {
+  await startGame(page, { seed: 'e2e-economy' });
+  await expect(page.getByTestId('survivors')).toContainText('8');
+  const food = page.getByTestId('resource-food-amount');
+  const initial = Number(await food.textContent());
+  expect(initial).toBeGreaterThan(0);
+
+  // At 4× the midday meal (12:00) arrives within a few seconds of the 07:00 start.
+  await page.keyboard.press('Digit3');
+  await expect
+    .poll(async () => Number(await food.textContent()), { timeout: 30_000 })
+    .toBeLessThan(initial);
+
+  await page.keyboard.press('KeyL');
+  const ledger = page.getByTestId('ledger-panel');
+  await expect(ledger).toBeVisible();
+  await expect(ledger.getByTestId('ledger-food')).toContainText('−');
+  await expect(ledger).toContainText('Meals');
+  await page.keyboard.press('Escape');
+  await expect(ledger).toBeHidden();
+});

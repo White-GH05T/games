@@ -1,4 +1,5 @@
-import type { Calendar, ClockView } from '@frontier/simulation';
+import type { DifficultyId } from '@frontier/game-data';
+import type { Calendar, ClockView, EconomyView } from '@frontier/simulation';
 import { create } from 'zustand';
 
 export type GameStatus = 'idle' | 'loading' | 'running' | 'error';
@@ -16,6 +17,10 @@ interface HudStore {
   error: string | null;
   clock: ClockView | null;
   calendar: Calendar | null;
+  /** The settlement's stockpile and ledger, as last sent by the simulation. */
+  economy: EconomyView | null;
+  difficulty: DifficultyId | null;
+  ledgerOpen: boolean;
   fps: number | null;
   rendererName: string | null;
   notifications: Notification[];
@@ -23,6 +28,8 @@ interface HudStore {
   setRunning(rendererName: string): void;
   setError(message: string): void;
   setTime(clock: ClockView, calendar: Calendar): void;
+  setEconomy(economy: EconomyView, difficulty: DifficultyId): void;
+  toggleLedger(open?: boolean): void;
   setFps(fps: number | null): void;
   notify(notification: Omit<Notification, 'id'>): void;
   dismiss(id: number): void;
@@ -38,6 +45,9 @@ const initial = {
   error: null,
   clock: null,
   calendar: null,
+  economy: null,
+  difficulty: null,
+  ledgerOpen: false,
   fps: null,
   rendererName: null,
   notifications: [] as Notification[],
@@ -53,6 +63,8 @@ export const useHud = create<HudStore>()((set) => ({
   setRunning: (rendererName) => set({ status: 'running', loadingStage: '', rendererName }),
   setError: (error) => set({ status: 'error', error }),
   setTime: (clock, calendar) => set({ clock, calendar }),
+  setEconomy: (economy, difficulty) => set({ economy, difficulty }),
+  toggleLedger: (open) => set((s) => ({ ledgerOpen: open ?? !s.ledgerOpen })),
   setFps: (fps) => set({ fps }),
   notify: (n) =>
     set((s) => ({

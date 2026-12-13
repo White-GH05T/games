@@ -7,8 +7,10 @@ import { useSettings } from '../../state/settingsStore';
 import { Button } from '../components/Button';
 import { useWorld } from '../../state/worldStore';
 import { InGameMenu } from '../hud/InGameMenu';
+import { LedgerPanel } from '../hud/LedgerPanel';
 import { Minimap } from '../hud/Minimap';
 import { Notifications } from '../hud/Notifications';
+import { ResourceBar } from '../hud/ResourceBar';
 import { StatusCorner } from '../hud/StatusCorner';
 import { TileInspector } from '../hud/TileInspector';
 import { TopBar } from '../hud/TopBar';
@@ -87,6 +89,7 @@ export default function GameScreen() {
       if (e.code === 'Escape') {
         e.preventDefault();
         if (menuOpen) closeMenu();
+        else if (useHud.getState().ledgerOpen) useHud.getState().toggleLedger(false);
         else if (useWorld.getState().selected !== null) clientRef.current?.selectTile(null);
         else openMenu();
         return;
@@ -96,6 +99,8 @@ export default function GameScreen() {
       if (e.code === 'Space') {
         e.preventDefault();
         client.togglePause();
+      } else if (e.code === 'KeyL') {
+        useHud.getState().toggleLedger();
       } else if (e.code in SPEED_KEYS) {
         client.setSpeed(SPEED_KEYS[e.code] as SimSpeed);
       }
@@ -115,8 +120,10 @@ export default function GameScreen() {
             onSetSpeed={(speed) => clientRef.current?.setSpeed(speed)}
             onOpenMenu={openMenu}
           />
+          <ResourceBar />
           <Notifications />
           <Minimap onNavigate={(x, z) => clientRef.current?.focusCamera(x, z)} />
+          <LedgerPanel />
           <TileInspector onClose={() => clientRef.current?.selectTile(null)} />
           <StatusCorner />
         </>

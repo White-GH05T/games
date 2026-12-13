@@ -1,14 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import type { SimSnapshot } from '@frontier/simulation';
+import { gameData } from '@frontier/game-data';
+import { createEconomy, economyView, type SimSnapshot } from '@frontier/simulation';
 import { ClockModel } from './clockModel';
 
 const snapshot: SimSnapshot = {
-  protocolVersion: 2,
-  gameDataVersion: 2,
+  protocolVersion: 3,
+  gameDataVersion: 3,
   seed: 's',
   difficulty: 'normal',
   world: { size: 'small', version: 1, hash: '00000000000000' },
   clock: { tick: 100, speed: 1, paused: false },
+  economy: economyView(createEconomy('normal', gameData, 1), gameData),
 };
 
 describe('ClockModel', () => {
