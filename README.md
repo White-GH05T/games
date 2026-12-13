@@ -1,0 +1,104 @@
+# Frontier
+
+A browser-based 3D isometric survival strategy game. Lead a handful of survivors from a
+wilderness camp to a thriving civilization — single-player in the browser, with
+cooperative and competitive multiplayer on an authoritative server.
+
+> **Status:** Phase 1 (foundation) complete. See [`docs/ROADMAP.md`](docs/ROADMAP.md) for
+> what is playable now and what comes next, and [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
+> for how it is built.
+
+## Stack
+
+| Area        | Technology                                                        |
+| ----------- | ----------------------------------------------------------------- |
+| Client      | React 19, TypeScript, Vite 8, Babylon.js 9, Tailwind 4, Zustand 5 |
+| Simulation  | Pure, deterministic TypeScript (`packages/simulation`)            |
+| API         | NestJS 12, Prisma 7, PostgreSQL 16                                |
+| Multiplayer | Colyseus 0.18 (WebSocket, server-authoritative)                   |
+| Tests       | Vitest, Playwright                                                |
+
+## Repository layout
+
+```
+apps/web           Game client (menus, HUD, 3D renderer)
+apps/api           REST API (health today; auth, profiles, saves later)
+apps/game-server   Colyseus server running the simulation authoritatively
+packages/shared    Command protocol, ids, Result type
+packages/game-data Data definitions (resources, difficulties, seasons, timing) + schemas
+packages/simulation Deterministic simulation, RNG, noise, hosts
+packages/db        Prisma schema, migrations and client
+e2e                Playwright end-to-end tests
+docs               Architecture and roadmap
+```
+
+## Getting started
+
+Requirements: Node.js 22.18+ (see `.nvmrc`), pnpm 10, and PostgreSQL 16 (Docker is the
+easiest way to get it).
+
+```bash
+pnpm install
+```
+
+```bash
+cp .env.example .env
+```
+
+```bash
+docker compose up -d
+```
+
+```bash
+pnpm db:migrate
+```
+
+```bash
+pnpm dev
+```
+
+Then open http://localhost:5173. `pnpm dev` builds the Node packages, then runs the
+TypeScript watcher, the API (:3001), the game server (:2567) and the web app (:5173).
+
+Single-player runs entirely in the browser, so the web app alone is enough to play:
+
+```bash
+pnpm --filter @frontier/web dev
+```
+
+### Controls
+
+| Action             | Input                                      |
+| ------------------ | ------------------------------------------ |
+| Pan                | WASD / arrow keys, right-drag, edge scroll |
+| Zoom               | Mouse wheel                                |
+| Rotate 90°         | Q / E                                      |
+| Pause / resume     | Space                                      |
+| Speed 1× / 2× / 4× | 1 / 2 / 3                                  |
+| Menu               | Esc                                        |
+
+## Scripts
+
+| Command           | What it does                                                    |
+| ----------------- | --------------------------------------------------------------- |
+| `pnpm dev`        | Run every service in watch mode                                 |
+| `pnpm build`      | Build all Node packages and the production web bundle           |
+| `pnpm typecheck`  | Type-check every project                                        |
+| `pnpm lint`       | ESLint (includes the simulation purity rules)                   |
+| `pnpm format`     | Prettier                                                        |
+| `pnpm test`       | Unit and integration tests (API tests need `TEST_DATABASE_URL`) |
+| `pnpm test:e2e`   | Playwright tests against the built app (run `pnpm build` first) |
+| `pnpm db:migrate` | Create/apply a Prisma migration in development                  |
+
+The Playwright tests start `vite preview` and the game server themselves. To use an
+already installed Chromium instead of Playwright's download, set
+`PLAYWRIGHT_CHROMIUM_PATH`.
+
+## Configuration
+
+Server-side settings live in the root `.env` (see `.env.example`); web client settings in
+`apps/web/.env` (see `apps/web/.env.example`). Never commit real credentials.
+
+## Contributing
+
+See [`CONTRIBUTING.md`](CONTRIBUTING.md).
