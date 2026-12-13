@@ -186,14 +186,35 @@ them from its own clock.
 
 ### 4.5 World generation
 
-Seeded value/simplex noise (implemented in-package, seeded via our PRNG) → layered height,
-moisture and temperature fields → biome classification → hydrology (river carving by
-downhill flow from high sources, lakes at local minima) → resource placement driven by biome
-rules in `game-data` (forests ⇒ wood/game, mountains ⇒ stone/iron/clay, rivers ⇒ water/fish,
-fertile plains ⇒ farmland) → points of interest (abandoned settlements, danger zones) with a
-start-area fairness pass (guaranteed water, wood, stone and farmland within radius).
-Map sizes are configurable (default 256×256 tiles). Terrain is regenerated from the seed on
-load; saves only store the overlay.
+`generateWorld({ seed, size, data })` in `src/world/generate.ts` builds an immutable
+`World` (typed-array grids, row-major, tile `(x, z)` at `z * size + x`):
+
+1. **Height** at tile corners: fBm noise plus ridged noise masked into mountain ranges,
+   normalised to [0, 1]; tile elevation is the mean of its corners.
+2. **Lakes**: priority-flood fill (Barnes 2014) marks low ground (`levels.lake`) and real
+   depressions (deep and large enough) as lakes with a flat surface.
+3. **Rivers**: an epsilon-filled flood gives every tile a strictly lower neighbour; rivers
+   start at highland tiles (longest drainage first, spaced apart), follow that flow to a lake
+   or the map edge, merge into earlier rivers, widen downstream, and carve their beds. Water
+   surfaces never rise downstream.
+4. **Climate**: moisture (noise + distance to water), temperature (noise + latitude −
+   altitude).
+5. **Biomes, buildability, fertility** from elevation bands, climate thresholds, slope and
+   river proximity.
+6. **Resource nodes**: noise-clustered deposits (iron, stone, clay) then per-biome
+   vegetation, one RNG draw per tile in scan order so placement is order-stable.
+7. **Start area**: the best-scoring flat site near the centre, then guarantees (water,
+   trees, stone, farmland within `start.radius`; a cleared camp).
+8. **Points of interest** by biome, distance from the start and spacing.
+9. **Hash** over every grid, node, river, POI and the start.
+
+All parameters live in `game-data` (`worldGen`). Determinism rules: seeded RNG streams
+(`world::<version>::<stage>`), only `+ − × ÷`, `floor` and `sqrt` (exactly specified by
+IEEE 754, so every engine agrees), fixed iteration orders, heap ties broken by index.
+`worldGen.version` must be bumped whenever output changes for an existing seed; a test pins
+the hash of a reference seed so accidental changes fail CI. The world is never sent over
+the network: snapshots carry `{ size, version, hash }`, clients regenerate it and compare
+hashes. Saves will store only the mutable overlay (Phase 9).
 
 ### 4.6 Navigation
 
@@ -227,13 +248,13 @@ on load, each with a fixture test. Saves are never silently discarded on version
 
 Layers, each with one responsibility:
 
-| Layer                              | Responsibility                                                                                                      | Talks to                           |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
-| **Screens / UI** (React, Tailwind) | Menus, HUD, panels, dialogs                                                                                         | Zustand stores, GameClient intents |
-| **State** (Zustand)                | `appStore` (screen, settings, auth), `hudStore` (throttled economy/pop/time), `selectionStore`, `notificationStore` | Written by GameClient              |
-| **GameClient**                     | Owns the `SimulationHost`, maintains the view model from deltas, turns intents into commands                        | Host, renderer, stores             |
-| **Renderer** (Babylon)             | Scene, camera, terrain, instances, lighting, weather FX, interpolation                                              | Reads view model; emits picks      |
-| **Input**                          | Pointer/keyboard → camera moves or intents (select, place, rotate)                                                  | Renderer (picking), GameClient     |
+| Layer                              | Responsibility                                                                                                                               | Talks to                           |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| **Screens / UI** (React, Tailwind) | Menus, HUD, panels, dialogs                                                                                                                  | Zustand stores, GameClient intents |
+| **State** (Zustand)                | `appStore` (screen, settings, auth), `hudStore` (throttled time, notifications), `worldStore` (world, hovered/selected tile, view footprint) | Written by GameClient              |
+| **GameClient**                     | Owns the `SimulationHost`, maintains the view model from deltas, turns intents into commands                                                 | Host, renderer, stores             |
+| **Renderer** (Babylon)             | Scene, camera, terrain, instances, lighting, weather FX, interpolation                                                                       | Reads view model; emits picks      |
+| **Input**                          | Pointer/keyboard → camera moves or intents (select, place, rotate)                                                                           | Renderer (picking), GameClient     |
 
 Rules: React never holds Babylon objects; the renderer never reads React state; per-frame
 data never goes through Zustand.
@@ -244,19 +265,31 @@ Rendering approach:
   `@babylonjs/core` for tree-shaking; the game route is code-split from the menus.
 - Camera: isometric `ArcRotateCamera` with locked pitch, 90° rotation snaps (Q/E), zoom
   limits, WASD/edge/drag panning with smoothing, clamped to map bounds; optional orthographic mode.
-- Terrain: 32×32-tile chunks, one mesh per chunk with vertex colours/splat blend, rebuilt
-  only when a chunk's version changes; per-chunk frustum culling; distant chunks use
-  lower-resolution LODs.
-- Vegetation, rocks, props, crops: thin instances per type per chunk; LOD and impostors at distance.
+- Terrain (built): 32×32-tile chunks, four vertices per tile so each tile has its own flat
+  normal and vertex colour (biome colour, per-tile variation, altitude and slope shading,
+  seasonal tint); a skirt closes the map edge. Chunks are frustum culled; LOD is deferred
+  until profiling asks for it.
+- Resource nodes (built): one thin-instanced mesh per node kind per chunk, so whole chunks
+  cull together. Each chunk mesh owns its geometry: sharing one Geometry between
+  thin-instanced meshes makes Babylon reuse the cached vertex-array binding (instance
+  buffers included), so every chunk would draw the same instances. Thin-instanced meshes
+  must not use `freezeWorldMatrix()`.
+- Points of interest and the camp (built): procedural primitives merged per site, each
+  part placed on the terrain height.
 - Characters: one skinned base model with baked animation, instanced where possible;
   animation state driven by simulation task state.
 - Lighting: sun/moon directional light on a day cycle, hemispheric ambient, cascaded shadow
   map with limited distance, fog tinted by time/weather.
-- Water: custom material (depth tint, scrolling normals, shoreline foam).
+- Water (built, basic): per-tile quads at the generated surface height, StandardMaterial
+  with a generated, scrolling ripple normal map. Planned: custom material (depth tint,
+  shoreline foam).
 - Weather: GPU particle systems (rain, snow), lightning flashes, wind on vegetation shaders,
   seasonal palette shifts.
-- Picking: ray-vs-heightmap math on the grid (no mesh picking for terrain); building/unit
-  picking against instance bounds.
+- Picking (built): rays from the camera are clipped to the map box and marched against the
+  terrain/water surface, then refined by bisection (`render/world/terrainPick.ts`, unit
+  tested). Building/unit picking against instance bounds comes with those entities.
+- Minimap (built): a canvas painted once from the world grids, with an SVG overlay of the
+  camera's ground footprint; clicking moves the camera.
 - Art: stylized low-poly; procedural geometry first, then original or CC0 glTF assets
   compressed with meshopt/Draco and KTX2 textures, lazy-loaded per age/biome.
 
@@ -351,6 +384,8 @@ NestJS modules: `config` (zod-validated env), `health`, `auth`, `users`/`profile
 | 9   | TypeScript 6.0, not 7.x                                    | typescript-eslint supports < 6.1; revisit when it supports 7   |
 | 10  | Explicit `@Inject()` tokens in NestJS                      | DI works without decorator metadata (Vitest/oxc, any compiler) |
 | 11  | Time controls are simulation commands                      | Speed/pause stay authoritative and permission-checked in MP    |
+| 12  | Clients regenerate the world from the seed, verify by hash | Tiny snapshots; a mismatched build fails loudly, not subtly    |
+| 13  | World gen uses only exactly-rounded float ops              | `sqrt`/arithmetic agree across engines; `sin`/`exp` may not    |
 
 ## 14. Technical risks
 

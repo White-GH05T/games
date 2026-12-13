@@ -11,6 +11,8 @@ async function startGame(page: Page, options: { seed?: string; server?: boolean 
   await page.goto('/');
   await page.getByRole('button', { name: 'New game' }).click();
   if (options.seed) await page.getByLabel('World seed').fill(options.seed);
+  // Small worlds keep software-rendered CI runs fast.
+  await page.getByText('Small', { exact: true }).click();
   if (options.server) {
     const serverOption = page.getByText('Game server', { exact: true });
     await expect(page.getByText('Runs on the authoritative server.')).toBeVisible({
@@ -60,6 +62,34 @@ test('offline single-player: world renders and the simulation clock advances', a
   await page.getByRole('button', { name: '4×' }).click();
   await expect(page.getByTestId('pause-button')).toHaveText('Pause');
   await expect.poll(() => clockMinutes(page), { timeout: 10_000 }).toBeGreaterThan(paused + 30);
+});
+
+test('world: tiles can be inspected and the minimap moves the camera', async ({ page }) => {
+  await startGame(page, { seed: 'e2e-world' });
+  await expect(page.getByTestId('minimap')).toBeVisible();
+
+  const canvas = page.getByTestId('game-canvas');
+  const box = (await canvas.boundingBox())!;
+  // The camera starts centred on the camp, which always stands on buildable ground.
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  const inspector = page.getByTestId('tile-inspector');
+  await expect(inspector).toBeVisible();
+  await expect(inspector).toContainText('Tile');
+  await expect(inspector).toContainText('Buildable');
+
+  // Escape clears the selection before it opens the menu.
+  await page.keyboard.press('Escape');
+  await expect(inspector).toBeHidden();
+  await expect(page.getByRole('dialog', { name: 'Game menu' })).toBeHidden();
+
+  // Clicking the minimap's corner moves the view there; the view footprint follows.
+  const map = page.getByTestId('minimap').locator('[role="img"]');
+  const before = await map.locator('polygon').getAttribute('points');
+  const mapBox = (await map.boundingBox())!;
+  await page.mouse.click(mapBox.x + 12, mapBox.y + 12);
+  await expect
+    .poll(() => map.locator('polygon').getAttribute('points'), { timeout: 5_000 })
+    .not.toBe(before);
 });
 
 test('in-game menu pauses the game and can exit to the main menu', async ({ page }) => {
