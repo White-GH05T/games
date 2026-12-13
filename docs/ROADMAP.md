@@ -14,20 +14,20 @@ Prisma 7.10, PostgreSQL 16, Vitest 5, Playwright 1.66.
 
 ## Phase overview
 
-| #   | Phase             | Key deliverables                                                                                                                                                | Exit criteria                                                    |
-| --- | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| 1   | Foundation ✅     | Monorepo, tooling, CI, web shell with Babylon iso camera, sim skeleton in a Worker, API + DB skeleton, Colyseus skeleton                                        | See Phase 1 below                                                |
-| 2   | 3D environment ✅ | Seeded world gen (biomes, rivers, lakes, mountains, deposits, POIs), chunked terrain, instanced trees/rocks, water, day/night lighting, minimap                 | Same seed ⇒ same map (tested); 256×256 map at 60 FPS budget      |
-| 3   | Core simulation   | Calendar, resource definitions (all 14), stockpiles, capacity, production/consumption ledger, modifiers, HUD resource bar                                       | Ledger tests; HUD shows live sim values                          |
-| 4   | Construction      | Placement with grid/collision/terrain validation, rotation, construction sites, costs, progress, upgrades, health, maintenance, demolition                      | Build → construct → operate loop playable                        |
-| 5   | Survivors         | Survivor entities with full attribute set, needs, professions/skills/XP, job assignment, A*/flow-field navigation, animated characters, selection/inspect panel | 100 survivors self-organize; tick budget met                     |
-| 6   | Survival          | Agriculture (crops, irrigation, growth, harvest, husbandry, storage), seasons, weather affecting sim, health/disease/medicine, wildlife threats                 | Settlement can starve or thrive depending on choices             |
-| 7   | Exploration       | Fog of war, scouting, expeditions consuming supplies with risk outcomes, discoveries, territory expansion                                                       | Expedition loop playable and tested                              |
-| 8   | Combat            | Wildlife, bandits, factions, raids, walls/towers/guards/patrols, weapons, stat-based tactical resolution                                                        | Raids resolved purely by mechanics; balance tests                |
-| 9   | Progression       | Auth (JWT, guest), research tree (4 ages), difficulty, save/load (local + cloud), autosave, migrations, achievements, campaign goals                            | Save round-trip and migration tests; full Age 1→4 path reachable |
-| 10  | Multiplayer       | Colyseus co-op rooms, lobby, invitations, roles/permissions, authoritative sim, delta sync, reconnection                                                        | 4-player co-op session over network; reconnection test           |
-| 11  | Advanced MP       | Competitive worlds, territories, trading, alliances, diplomacy, configurable PvP                                                                                | Competitive session playable end to end                          |
-| 12  | Polish & ship     | Art pass, audio, animation, performance tuning, accessibility, full e2e suite, Vercel + backend deployment                                                      | Production deployment live                                       |
+| #   | Phase              | Key deliverables                                                                                                                                                | Exit criteria                                                    |
+| --- | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| 1   | Foundation ✅      | Monorepo, tooling, CI, web shell with Babylon iso camera, sim skeleton in a Worker, API + DB skeleton, Colyseus skeleton                                        | See Phase 1 below                                                |
+| 2   | 3D environment ✅  | Seeded world gen (biomes, rivers, lakes, mountains, deposits, POIs), chunked terrain, instanced trees/rocks, water, day/night lighting, minimap                 | Same seed ⇒ same map (tested); 256×256 map at 60 FPS budget      |
+| 3   | Core simulation ✅ | Calendar, resource definitions (all 14), stockpiles, capacity, production/consumption ledger, modifiers, HUD resource bar                                       | Ledger tests; HUD shows live sim values                          |
+| 4   | Construction ✅    | Placement with grid/collision/terrain validation, rotation, construction sites, costs, progress, upgrades, health, maintenance, demolition                      | Build → construct → operate loop playable                        |
+| 5   | Survivors          | Survivor entities with full attribute set, needs, professions/skills/XP, job assignment, A*/flow-field navigation, animated characters, selection/inspect panel | 100 survivors self-organize; tick budget met                     |
+| 6   | Survival           | Agriculture (crops, irrigation, growth, harvest, husbandry, storage), seasons, weather affecting sim, health/disease/medicine, wildlife threats                 | Settlement can starve or thrive depending on choices             |
+| 7   | Exploration        | Fog of war, scouting, expeditions consuming supplies with risk outcomes, discoveries, territory expansion                                                       | Expedition loop playable and tested                              |
+| 8   | Combat             | Wildlife, bandits, factions, raids, walls/towers/guards/patrols, weapons, stat-based tactical resolution                                                        | Raids resolved purely by mechanics; balance tests                |
+| 9   | Progression        | Auth (JWT, guest), research tree (4 ages), difficulty, save/load (local + cloud), autosave, migrations, achievements, campaign goals                            | Save round-trip and migration tests; full Age 1→4 path reachable |
+| 10  | Multiplayer        | Colyseus co-op rooms, lobby, invitations, roles/permissions, authoritative sim, delta sync, reconnection                                                        | 4-player co-op session over network; reconnection test           |
+| 11  | Advanced MP        | Competitive worlds, territories, trading, alliances, diplomacy, configurable PvP                                                                                | Competitive session playable end to end                          |
+| 12  | Polish & ship      | Art pass, audio, animation, performance tuning, accessibility, full e2e suite, Vercel + backend deployment                                                      | Production deployment live                                       |
 
 ---
 
@@ -203,10 +203,79 @@ phases add gameplay instead of rewiring the foundation.
 - Storage buildings that add capacity, and production sources in the ledger (Phase 4–5).
 - Trade value and markets (Phase 9).
 
-## Phase 4 — Construction (next)
+## Phase 4 — Construction ✅ (complete)
 
-Planned scope: building placement with grid, collision and terrain validation, rotation,
-construction sites, costs, progress, upgrades, health, maintenance and demolition.
+### Delivered
+
+- **Building data** (`packages/game-data`, data version 4): 13 buildings in five categories,
+  each with a footprint, health, placement rules and up to five levels (name, cost,
+  builder-hours, maximum builders, jobs, housing, storage per kind, daily upkeep and
+  production). Shelter (lean-to → hut), woodcutter's hut (→ logging camp), quarry (→ stone
+  quarry), forager's hut (→ foraging lodge), fishing hut, water collector (→ well house),
+  clay digger, tool workshop, stockpile yard (→ timber yard), granary, cistern and
+  storehouse, plus the survivor camp, which now owns the starting storage and 8 beds.
+  Construction rules (working hours 07:00–18:00, maximum ground rise under a footprint,
+  demolition refund, daily repair and decay, the health below which output falls) are data
+  too. Validation checks that buildings have jobs exactly when they produce, that upgrades
+  cost something, that water collectors must be built near water, and more.
+- **Placement** (`buildings/placement.ts`): one validator shared by the simulation and the
+  client preview. It checks the age, the map edge, other buildings, terrain (steep ground,
+  water, mountains), standing trees and rocks, uneven ground, points of interest, distance
+  to water where required, and that a gathering building has something to gather in range.
+  Each failure has a plain-language reason. Quarter-turn rotation swaps the footprint.
+- **Construction**: the cost (scaled by the difficulty's construction modifier) is paid when
+  the order is given. Idle survivors build sites in order, up to each level's maximum
+  builders, during working hours. A finished building takes on workers from the free
+  survivors; it produces from the next hour.
+- **Production**, hourly in working hours, scaled by the difficulty's production modifier and
+  by condition: gathering buildings harvest the nearest nodes in range (nodes deplete; a
+  felled tree frees its tile), water collectors draw water, the tool workshop turns wood and
+  stone into tools. Output is limited by free storage, and the reason a building is idle
+  (no workers, nothing left in range, missing materials, storage full) is shown.
+- **Upgrades** keep the building working at its current level while the next is built.
+- **Maintenance** at midnight: upkeep paid in full repairs a building by 10% of its full health;
+  unpaid upkeep costs it 20%, and at zero it collapses. **Demolition** refunds unfinished
+  construction in full and half of what completed levels cost.
+- **Storage** capacity is the sum of finished buildings' storage.
+- **Protocol 4**: commands `placeBuilding`, `upgradeBuilding`, `demolishBuilding`,
+  `setWorkers`; snapshots carry buildings, harvested node amounts and the age; deltas carry
+  buildings when they change and only the nodes that changed. Events: construction
+  completed, building collapsed, maintenance unpaid, node depleted. New ledger sources:
+  production, crafting, construction, maintenance, demolition.
+- **Client**: procedural low-poly models for every building and level, construction sites
+  in three visible stages, scaffolding on upgrades, a marker over buildings that need
+  attention; depleted nodes and nodes under buildings are hidden. A build menu (B) with
+  costs against the stockpile; placement mode with a green/red preview of the model and
+  footprint, the reason a site is refused, R to rotate, Shift+click to place several, and
+  Esc or right-click to cancel. A building panel with status and what to do about it,
+  condition, construction progress and builders, workers (+/−), what the level does, the
+  upgrade and its cost, and demolition with confirmation. The resource bar shows idle
+  survivors and beds; notifications report completions, collapses and unpaid upkeep.
+- **Tests**: placement problems, rotation, costs, builders and working hours, capacity,
+  harvesting and depletion, collecting, crafting, storage limits, the production modifier,
+  worker assignment, upgrades, demolition refunds, decay and collapse, repairs, determinism;
+  client placement checks agree with the simulation's; HUD and model tests; an e2e test
+  that places a woodcutter, watches it built and puts it to work.
+
+### Deviations from the plan
+
+- **Survivors are still a head count** until Phase 5: builders and workers are numbers, not
+  walking characters, so distance to a site does not matter yet. Beds are shown but have no
+  effect until population and morale arrive in Phase 5.
+- **Building health only falls through missed upkeep.** Damage from fire, weather and raids
+  comes with those systems (Phases 6 and 8).
+- **Farms, hospitals, research buildings, markets and defences** are not in the build menu:
+  they need agriculture and medicine (Phase 6), defence (Phase 8), research (Phase 9) and
+  trade (Phase 11). They will be added as data with those systems.
+- **Picking uses the occupancy grid** (the tile under the pointer), not mesh bounds; a tall
+  building is selected by clicking its footprint.
+
+### Pending (moved to later phases)
+
+- Builders and workers walking to their jobs, and per-survivor job choice (Phase 5).
+- Tool wear for gathering buildings beyond their daily upkeep, and per-profession output
+  (Phase 5).
+- Moving a building, repairing on demand, and building damage from threats (Phase 8).
 
 ---
 

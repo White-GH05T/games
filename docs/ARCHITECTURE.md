@@ -221,8 +221,8 @@ hashes. Saves will store only the mutable overlay (Phase 9).
 `economy/` holds the stockpile (`Record<ResourceId, milli-units>`), the survivor count and a
 two-day ledger. Every change goes through `addResource`/`takeResource`, which clamp to
 capacity and to zero and record a signed flow by source, so the ledger always adds up to the
-stock change. Capacity is per storage kind (`economy.campStorage`, later plus storage
-buildings) and shared by every resource stored there. Modifiers are derived on demand from
+stock change. Capacity is per storage kind, summed from finished buildings' storage
+(the survivor camp included), and shared by every resource stored there. Modifiers are derived on demand from
 difficulty and season (`activeModifiers`) and multiplied per target (`factorFor`); nothing
 stores a modifier, so they cannot go stale.
 
@@ -233,14 +233,40 @@ At night it burns the heating fuels in data order. Shortfalls go into the ledger
 needs and out as `shortage` events. An economy `revision` counter decides when a delta
 carries the economy view.
 
-### 4.7 Navigation
+### 4.7 Buildings
+
+`buildings/` holds placed buildings (`type`, top-left tile, quarter-turn rotation, completed
+level, an optional `construction` with target level, milli builder-hours and what was paid,
+workers, health, invested cost, workshop progress and a status). The survivor camp is
+building 1, pre-placed on the world's start.
+
+- **Placement** is one pure function, `checkPlacement(ctx, type, x, z, rotation)`, over a
+  context of world, data, age, an occupancy grid (`buildOccupancy`: building id per tile)
+  and a node-amount lookup. The simulation runs it when an order arrives; the client runs
+  the same function on its own copy of buildings and node amounts for the live preview, so
+  the preview cannot disagree with the verdict (a unit test asserts they match).
+- **Operations** (`operations.ts`) are the only writers: place (pay, then add a site),
+  upgrade, demolish (refund), set workers. Each returns a reason on failure, which commands
+  turn into `commandRejected` events. Every change bumps `buildings.revision`.
+- **The building system** runs hourly after the economy. During working hours it assigns
+  idle survivors to sites in id order (up to each level's maximum builders) and completes
+  levels, then runs production in id order: gathering takes from the nearest nodes in range
+  (doubled integer distances, ties by id), collecting draws an unlimited resource, crafting
+  accumulates worker-hours into batches. Output is scaled by difficulty and condition and
+  limited by free storage. At midnight it charges upkeep (all or nothing per building),
+  repairs or decays, and removes collapsed buildings.
+- **Nodes**: the world's nodes are immutable; `state.nodes` records the amount left in
+  harvested ones only. Deltas carry the ids that changed; a depleted blocking node no
+  longer blocks placement.
+
+### 4.8 Navigation
 
 Tile grid with movement costs per terrain/building. A* with a binary heap for individual
 paths, flow fields for frequent shared destinations (storage, town centre), path caching
 invalidated by chunk version, and a per-tick path-request budget. Hierarchical pathfinding
 (chunk-level abstract graph) if large maps need it.
 
-### 4.8 Saves and migrations
+### 4.9 Saves and migrations
 
 `SaveFile = { formatVersion, gameDataVersion, seed, difficulty, tick, overlay, entities, … }`,
 serialized and gzip-compressed (fflate). Migrations are pure functions `vN → vN+1` chained
@@ -265,13 +291,13 @@ on load, each with a fixture test. Saves are never silently discarded on version
 
 Layers, each with one responsibility:
 
-| Layer                              | Responsibility                                                                                                                                                       | Talks to                           |
-| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
-| **Screens / UI** (React, Tailwind) | Menus, HUD, panels, dialogs                                                                                                                                          | Zustand stores, GameClient intents |
-| **State** (Zustand)                | `appStore` (screen, settings, auth), `hudStore` (throttled time, economy, notifications, ledger toggle), `worldStore` (world, hovered/selected tile, view footprint) | Written by GameClient              |
-| **GameClient**                     | Owns the `SimulationHost`, maintains the view model from deltas, turns intents into commands                                                                         | Host, renderer, stores             |
-| **Renderer** (Babylon)             | Scene, camera, terrain, instances, lighting, weather FX, interpolation                                                                                               | Reads view model; emits picks      |
-| **Input**                          | Pointer/keyboard → camera moves or intents (select, place, rotate)                                                                                                   | Renderer (picking), GameClient     |
+| Layer                              | Responsibility                                                                                                                                                                                                                         | Talks to                           |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| **Screens / UI** (React, Tailwind) | Menus, HUD, panels, dialogs                                                                                                                                                                                                            | Zustand stores, GameClient intents |
+| **State** (Zustand)                | `appStore` (screen, settings, auth), `hudStore` (throttled time, economy, notifications, ledger toggle), `worldStore` (world, buildings, node amounts, hovered/selected tile or building, placement draft, build menu, view footprint) | Written by GameClient              |
+| **GameClient**                     | Owns the `SimulationHost`, maintains the view model from deltas, turns intents into commands                                                                                                                                           | Host, renderer, stores             |
+| **Renderer** (Babylon)             | Scene, camera, terrain, instances, lighting, weather FX, interpolation                                                                                                                                                                 | Reads view model; emits picks      |
+| **Input**                          | Pointer/keyboard → camera moves or intents (select, place, rotate)                                                                                                                                                                     | Renderer (picking), GameClient     |
 
 Rules: React never holds Babylon objects; the renderer never reads React state; per-frame
 data never goes through Zustand.
@@ -293,6 +319,13 @@ Rendering approach:
   must not use `freezeWorldMatrix()`.
 - Points of interest and the camp (built): procedural primitives merged per site, each
   part placed on the terrain height.
+- Buildings (built): `BuildingsView` keeps one merged, vertex-coloured mesh per building,
+  rebuilt only when its model key (type, level, construction stage, status marker) changes.
+  Models are built around the footprint centre and rotated in quarter turns; a slab hides
+  the small ground rise placement allows. The placement preview is the same model in a
+  translucent green or red material over a `FootprintMarker` (a terrain-following tile
+  rectangle with an outline, also used for hover and selection). Depleted nodes and nodes
+  under buildings are hidden by zero-scaling their thin instances.
 - Characters: one skinned base model with baked animation, instanced where possible;
   animation state driven by simulation task state.
 - Lighting: sun/moon directional light on a day cycle, hemispheric ambient, cascaded shadow
@@ -304,7 +337,8 @@ Rendering approach:
   seasonal palette shifts.
 - Picking (built): rays from the camera are clipped to the map box and marched against the
   terrain/water surface, then refined by bisection (`render/world/terrainPick.ts`, unit
-  tested). Building/unit picking against instance bounds comes with those entities.
+  tested). Buildings are picked through the client's occupancy grid (the building on the
+  tile under the pointer); unit picking comes with survivors.
 - Minimap (built): a canvas painted once from the world grids, with an SVG overlay of the
   camera's ground footprint; clicking moves the camera.
 - Art: stylized low-poly; procedural geometry first, then original or CC0 glTF assets
@@ -405,22 +439,24 @@ NestJS modules: `config` (zod-validated env), `health`, `auth`, `users`/`profile
 
 ## 13. Decisions (ADR-lite)
 
-| #   | Decision                                                   | Reason                                                         |
-| --- | ---------------------------------------------------------- | -------------------------------------------------------------- |
-| 1   | pnpm workspace monorepo                                    | Shared simulation/protocol across browser, server, tests       |
-| 2   | Pure deterministic simulation package with pluggable hosts | Offline SP + authoritative MP from one codebase                |
-| 3   | Offline SP runs the sim in a Web Worker                    | Keeps the render thread free; works without a server           |
-| 4   | Integer milli-unit resources, seeded RNG streams           | Determinism, no float drift                                    |
-| 5   | Custom deltas for world state, Schema for room metadata    | Avoid duplicating the model in Schema (pending Phase 10 spike) |
-| 6   | Asymmetric JWT signing                                     | Game server verifies without holding the signing secret        |
-| 7   | Saves store overlay, not terrain                           | Small saves; terrain regenerates from seed                     |
-| 8   | Prisma 7.x (stable), not 8.0 RC                            | Avoid release-candidate ORM in a long-lived project            |
-| 9   | TypeScript 6.0, not 7.x                                    | typescript-eslint supports < 6.1; revisit when it supports 7   |
-| 10  | Explicit `@Inject()` tokens in NestJS                      | DI works without decorator metadata (Vitest/oxc, any compiler) |
-| 11  | Time controls are simulation commands                      | Speed/pause stay authoritative and permission-checked in MP    |
-| 12  | Clients regenerate the world from the seed, verify by hash | Tiny snapshots; a mismatched build fails loudly, not subtly    |
-| 13  | World gen uses only exactly-rounded float ops              | `sqrt`/arithmetic agree across engines; `sin`/`exp` may not    |
-| 14  | Economy runs on hour boundaries, modifiers are derived     | Cheap ticks, readable ledgers, no stale stored multipliers     |
+| #   | Decision                                                   | Reason                                                          |
+| --- | ---------------------------------------------------------- | --------------------------------------------------------------- |
+| 1   | pnpm workspace monorepo                                    | Shared simulation/protocol across browser, server, tests        |
+| 2   | Pure deterministic simulation package with pluggable hosts | Offline SP + authoritative MP from one codebase                 |
+| 3   | Offline SP runs the sim in a Web Worker                    | Keeps the render thread free; works without a server            |
+| 4   | Integer milli-unit resources, seeded RNG streams           | Determinism, no float drift                                     |
+| 5   | Custom deltas for world state, Schema for room metadata    | Avoid duplicating the model in Schema (pending Phase 10 spike)  |
+| 6   | Asymmetric JWT signing                                     | Game server verifies without holding the signing secret         |
+| 7   | Saves store overlay, not terrain                           | Small saves; terrain regenerates from seed                      |
+| 8   | Prisma 7.x (stable), not 8.0 RC                            | Avoid release-candidate ORM in a long-lived project             |
+| 9   | TypeScript 6.0, not 7.x                                    | typescript-eslint supports < 6.1; revisit when it supports 7    |
+| 10  | Explicit `@Inject()` tokens in NestJS                      | DI works without decorator metadata (Vitest/oxc, any compiler)  |
+| 11  | Time controls are simulation commands                      | Speed/pause stay authoritative and permission-checked in MP     |
+| 12  | Clients regenerate the world from the seed, verify by hash | Tiny snapshots; a mismatched build fails loudly, not subtly     |
+| 13  | World gen uses only exactly-rounded float ops              | `sqrt`/arithmetic agree across engines; `sin`/`exp` may not     |
+| 14  | Economy runs on hour boundaries, modifiers are derived     | Cheap ticks, readable ledgers, no stale stored multipliers      |
+| 15  | One placement validator shared by simulation and client    | The preview can never disagree with the authoritative verdict   |
+| 16  | Construction cost paid upfront; sites need idle survivors  | Simple, legible economy until survivors become agents (Phase 5) |
 
 ## 14. Technical risks
 
