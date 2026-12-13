@@ -1,0 +1,436 @@
+import type { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
+import type { BuildingId } from '@frontier/game-data';
+import type { BuildingStatus } from '@frontier/simulation';
+import {
+  BARK,
+  DARK_STONE,
+  STONE,
+  WOOD,
+  box,
+  cylinder,
+  disc,
+  ico,
+  mergeParts,
+  type Part,
+} from './models';
+import type { Rgb } from './palette';
+
+/*
+ * Procedural low-poly building models. Each is built around its footprint's centre at the
+ * local origin, unrotated (width along x, depth along z), with y = 0 at ground level. The
+ * view rotates and places the mesh.
+ */
+
+type Vec3 = [number, number, number];
+
+const THATCH: Rgb = [0.74, 0.62, 0.36];
+const DARK_THATCH: Rgb = [0.6, 0.48, 0.27];
+const PLANK: Rgb = [0.6, 0.44, 0.28];
+const LIGHT_PLANK: Rgb = [0.7, 0.55, 0.36];
+const DIRT: Rgb = [0.45, 0.35, 0.24];
+const HIDE: Rgb = [0.78, 0.7, 0.55];
+const CLAY: Rgb = [0.66, 0.42, 0.28];
+const WATER: Rgb = [0.2, 0.42, 0.56];
+const ROPE: Rgb = [0.82, 0.76, 0.6];
+const BERRY: Rgb = [0.65, 0.15, 0.3];
+const FISH: Rgb = [0.75, 0.82, 0.86];
+const IRON: Rgb = [0.3, 0.3, 0.32];
+const WARNING: Rgb = [1, 0.7, 0.2];
+const DANGER: Rgb = [0.95, 0.3, 0.25];
+
+/** Visual stage of a construction site, from its progress. */
+export type SiteStage = 0 | 1 | 2;
+
+export const siteStage = (progress: number, required: number): SiteStage =>
+  Math.min(2, Math.floor((progress / Math.max(1, required)) * 3)) as SiteStage;
+
+/** Statuses that show a marker above the building. */
+export function statusMarker(status: BuildingStatus): 'warning' | 'danger' | null {
+  switch (status) {
+    case 'waitingForBuilders':
+    case 'noWorkers':
+    case 'missingInputs':
+    case 'storageFull':
+      return 'warning';
+    case 'exhausted':
+      return 'danger';
+    default:
+      return null;
+  }
+}
+
+export interface BuildingModelSpec {
+  type: BuildingId;
+  /** Footprint before rotation. */
+  width: number;
+  depth: number;
+  /** Completed level (0 = not yet built). */
+  level: number;
+  /** Present while a site or upgrade is under construction. */
+  site: SiteStage | null;
+  marker: 'warning' | 'danger' | null;
+}
+
+/** A stable key: two specs with the same key produce the same model. */
+export const modelKey = (s: BuildingModelSpec): string =>
+  `${s.type}|${s.width}x${s.depth}|${s.level}|${s.site ?? '-'}|${s.marker ?? '-'}`;
+
+export function buildingModel(spec: BuildingModelSpec): VertexData {
+  const parts: Part[] = [];
+  const add = (data: VertexData, color: Rgb, at: Vec3, extra: Partial<Part> = {}) =>
+    parts.push({ data, color, at, ...extra });
+
+  // Every building sits on a slab that hides small differences in ground height.
+  const slabColor = spec.level === 0 ? DIRT : [0.5, 0.42, 0.32];
+  add(box(spec.width - 0.08, 0.3, spec.depth - 0.08), slabColor as Rgb, [0, -0.1, 0]);
+
+  if (spec.level === 0) {
+    constructionSite(add, spec.width, spec.depth, spec.site ?? 0);
+  } else {
+    structure(add, spec.type, spec.level, spec.width, spec.depth);
+    if (spec.site !== null) scaffold(add, spec.width, spec.depth);
+  }
+  if (spec.marker) {
+    add(ico(0.16, 0), spec.marker === 'danger' ? DANGER : WARNING, [0, 2.6, 0], {
+      scale: [1, 1.7, 1],
+    });
+  }
+  return mergeParts(parts);
+}
+
+type Add = (data: VertexData, color: Rgb, at: Vec3, extra?: Partial<Part>) => void;
+
+/** A post of the given height standing on the ground. */
+const post = (add: Add, x: number, z: number, height: number, width = 0.1, color = WOOD) =>
+  add(cylinder(height, width, width * 1.2, 5), color, [x, height / 2, z]);
+
+/** A square or rectangular pyramid roof whose eaves are at `base`. */
+function pyramidRoof(add: Add, w: number, d: number, base: Vec3, height: number, color: Rgb) {
+  // A 4-sided cylinder is a diamond; turned 45° it is a square of side diameter/√2.
+  const size = Math.SQRT2 * 1.12;
+  add(cylinder(height, 0, 1, 4), color, [base[0], base[1] + height / 2, base[2]], {
+    scale: [w * size, 1, d * size],
+    rotation: [0, Math.PI / 4, 0],
+  });
+}
+
+/**
+ * A gabled roof (triangular prism) with its ridge along x, or along z with `alongZ`, whose
+ * eaves are at `base[1]`.
+ */
+function gableRoof(
+  add: Add,
+  length: number,
+  width: number,
+  height: number,
+  base: Vec3,
+  color: Rgb,
+  alongZ = false,
+) {
+  // A unit 3-sided cylinder lying on its side: apex at +r, base at -r/2, half-width 0.866r.
+  add(cylinder(1, 1, 1, 3), color, [base[0], base[1] + height / 3, base[2]], {
+    scale: [height / 1.5, length, width / 2 / 0.866],
+    rotation: [0, alongZ ? Math.PI / 2 : 0, Math.PI / 2],
+  });
+}
+
+/** Walls with a pyramid or gabled roof. */
+function hut(
+  add: Add,
+  w: number,
+  d: number,
+  wallHeight: number,
+  roofHeight: number,
+  walls: Rgb,
+  roof: Rgb,
+  options: { at?: [number, number]; gable?: boolean; lift?: number } = {},
+) {
+  const [x, z] = options.at ?? [0, 0];
+  const lift = options.lift ?? 0;
+  add(box(w, wallHeight, d), walls, [x, lift + wallHeight / 2, z]);
+  add(
+    box(0.28, wallHeight * 0.65, 0.04),
+    [0.2, 0.14, 0.1],
+    [x, lift + wallHeight * 0.33, z + d / 2 + 0.01],
+  );
+  const y = lift + wallHeight;
+  if (options.gable) {
+    gableRoof(add, w + 0.2, d + 0.25, roofHeight, [x, y, z], roof);
+  } else {
+    pyramidRoof(add, w, d, [x, y, z], roofHeight, roof);
+  }
+}
+
+/** A pile of logs lying along x. */
+function logPile(add: Add, x: number, z: number, length: number, rows: number) {
+  for (let row = 0; row < rows; row++) {
+    const count = rows - row + 1;
+    for (let k = 0; k < count; k++) {
+      add(
+        cylinder(length, 0.18, 0.18, 6),
+        BARK,
+        [x, 0.1 + row * 0.15, z + (k - (count - 1) / 2) * 0.18],
+        {
+          rotation: [0, 0, Math.PI / 2],
+        },
+      );
+    }
+  }
+}
+
+function crate(add: Add, x: number, z: number, size = 0.35, color = LIGHT_PLANK) {
+  add(box(size, size, size), color, [x, size / 2, z]);
+}
+
+function barrel(add: Add, x: number, z: number, height = 0.45, color = PLANK) {
+  add(cylinder(height, 0.32, 0.3, 8), color, [x, height / 2, z]);
+}
+
+function constructionSite(add: Add, w: number, d: number, stage: SiteStage) {
+  const hx = w / 2 - 0.2;
+  const hz = d / 2 - 0.2;
+  const height = 0.5 + stage * 0.45;
+  for (const [x, z] of [
+    [-hx, -hz],
+    [hx, -hz],
+    [-hx, hz],
+    [hx, hz],
+  ] as const) {
+    post(add, x, z, height, 0.09, LIGHT_PLANK);
+  }
+  if (stage >= 1) {
+    add(box(w - 0.4, 0.07, 0.07), LIGHT_PLANK, [0, height, -hz]);
+    add(box(w - 0.4, 0.07, 0.07), LIGHT_PLANK, [0, height, hz]);
+    add(box(0.07, 0.07, d - 0.4), LIGHT_PLANK, [-hx, height, 0]);
+    add(box(0.07, 0.07, d - 0.4), LIGHT_PLANK, [hx, height, 0]);
+  }
+  if (stage >= 2) {
+    // Half-built walls on two sides.
+    add(box(w - 0.4, height * 0.6, 0.06), PLANK, [0, height * 0.3, -hz]);
+    add(box(0.06, height * 0.6, d - 0.4), PLANK, [-hx, height * 0.3, 0]);
+  }
+  // Materials waiting to be used.
+  for (let k = 0; k < 3 - stage; k++) {
+    add(box(0.9, 0.06, 0.16), PLANK, [
+      w / 2 - 0.65,
+      0.08 + k * 0.07,
+      -d / 2 + 0.35 + (k % 2) * 0.02,
+    ]);
+  }
+  add(ico(0.14, 0), STONE, [-w / 2 + 0.4, 0.07, d / 2 - 0.4]);
+}
+
+/** Poles around a building being upgraded. */
+function scaffold(add: Add, w: number, d: number) {
+  const hx = w / 2 + 0.02;
+  const hz = d / 2 + 0.02;
+  for (const [x, z] of [
+    [-hx, -hz],
+    [hx, -hz],
+    [-hx, hz],
+    [hx, hz],
+  ] as const) {
+    post(add, x, z, 2, 0.06, LIGHT_PLANK);
+  }
+  add(box(w + 0.1, 0.05, 0.05), LIGHT_PLANK, [0, 1.4, -hz]);
+  add(box(0.05, 0.05, d + 0.1), LIGHT_PLANK, [hx, 1.4, 0]);
+}
+
+function structure(add: Add, type: BuildingId, level: number, w: number, d: number) {
+  switch (type) {
+    case 'camp':
+      // The camp is drawn by the world view (it predates the building system).
+      break;
+    case 'shelter':
+      if (level === 1) {
+        // Lean-to: a sloping hide roof on two tall and two short poles.
+        post(add, -0.7, -0.6, 1.1);
+        post(add, 0.7, -0.6, 1.1);
+        post(add, -0.7, 0.6, 0.35);
+        post(add, 0.7, 0.6, 0.35);
+        add(box(1.7, 0.06, 1.55), HIDE, [0, 0.75, 0], { rotation: [0.52, 0, 0] });
+        add(box(1.2, 0.08, 0.6), [0.55, 0.45, 0.3], [0, 0.05, -0.1]);
+      } else {
+        hut(add, 1.5, 1.4, 0.8, 0.8, CLAY, THATCH);
+      }
+      break;
+    case 'woodcutter':
+      hut(add, 1.1, 1.0, 0.7, 0.6, PLANK, DARK_THATCH, { at: [-0.35, -0.35] });
+      logPile(add, 0.45, 0.45, 0.9, level >= 2 ? 3 : 2);
+      add(cylinder(0.3, 0.36, 0.4, 7), BARK, [-0.5, 0.15, 0.6]);
+      add(box(0.05, 0.4, 0.05), WOOD, [-0.45, 0.45, 0.6], { rotation: [0, 0, 0.5] });
+      if (level >= 2) logPile(add, 0.55, -0.55, 0.7, 2);
+      break;
+    case 'quarry':
+      hut(add, 0.9, 0.8, 0.6, 0.5, PLANK, DARK_THATCH, { at: [-0.45, -0.5] });
+      for (const [x, z, s] of [
+        [0.4, 0.4, 0.35],
+        [0.7, 0.1, 0.28],
+        [0.15, 0.7, 0.3],
+        [0.6, 0.7, 0.25],
+      ] as const) {
+        add(box(s * 1.4, s, s), STONE, [x, s / 2, z], { rotation: [0, x * 2, 0] });
+      }
+      // Tripod hoist.
+      for (let k = 0; k < 3; k++) {
+        const a = (k / 3) * Math.PI * 2;
+        add(
+          cylinder(1.5, 0.06, 0.06, 4),
+          WOOD,
+          [0.4 + Math.cos(a) * 0.25, 0.7, -0.2 + Math.sin(a) * 0.25],
+          {
+            rotation: [Math.sin(a) * 0.3, 0, -Math.cos(a) * 0.3],
+          },
+        );
+      }
+      add(cylinder(0.6, 0.02, 0.02, 3), ROPE, [0.4, 1.05, -0.2]);
+      if (level >= 2) add(box(0.5, 0.45, 0.5), DARK_STONE, [-0.55, 0.22, 0.55]);
+      break;
+    case 'forager':
+      hut(add, 1.0, 1.0, 0.6, 0.7, PLANK, THATCH, { at: [-0.4, -0.35] });
+      for (const [x, z] of [
+        [0.45, 0.5],
+        [0.75, 0.2],
+        [0.15, 0.75],
+      ] as const) {
+        add(cylinder(0.25, 0.34, 0.26, 7), THATCH, [x, 0.13, z]);
+        add(ico(0.1, 0), BERRY, [x, 0.26, z]);
+      }
+      // Drying rack.
+      post(add, 0.3, -0.7, 0.7, 0.05);
+      post(add, 0.85, -0.7, 0.7, 0.05);
+      add(box(0.6, 0.04, 0.04), WOOD, [0.57, 0.65, -0.7]);
+      if (level >= 2) hut(add, 0.7, 0.6, 0.45, 0.45, PLANK, THATCH, { at: [0.55, -0.25] });
+      break;
+    case 'fishingHut':
+      hut(add, 1.1, 1.0, 0.6, 0.6, PLANK, DARK_THATCH, {
+        at: [-0.3, -0.3],
+        lift: 0.25,
+        gable: true,
+      });
+      for (const [x, z] of [
+        [-0.75, -0.7],
+        [0.15, -0.7],
+        [-0.75, 0.1],
+        [0.15, 0.1],
+      ] as const) {
+        post(add, x, z, 0.3, 0.08);
+      }
+      // Net on a frame.
+      post(add, 0.45, 0.4, 0.8, 0.05);
+      post(add, 0.85, 0.75, 0.8, 0.05);
+      add(box(0.55, 0.5, 0.02), ROPE, [0.65, 0.5, 0.57], { rotation: [0, -0.7, 0] });
+      add(ico(0.08, 0), FISH, [0.4, 0.1, 0.8], { scale: [1.8, 0.4, 0.8] });
+      barrel(add, -0.65, 0.65, 0.4);
+      break;
+    case 'waterCollector':
+      if (level === 1) {
+        barrel(add, -0.3, -0.2, 0.7);
+        barrel(add, 0.45, 0.35, 0.5);
+        add(disc(0.14, 8), WATER, [-0.3, 0.71, -0.2], { rotation: [Math.PI / 2, 0, 0] });
+        // A hide funnel on poles.
+        post(add, 0.6, -0.6, 1.1, 0.05);
+        post(add, -0.6, 0.6, 1.1, 0.05);
+        add(cylinder(0.3, 0.9, 0.15, 6), HIDE, [-0.3, 1.0, -0.2]);
+      } else {
+        add(cylinder(0.5, 1.1, 1.15, 10), STONE, [0, 0.25, 0]);
+        add(disc(0.45, 10), WATER, [0, 0.45, 0], { rotation: [Math.PI / 2, 0, 0] });
+        post(add, -0.5, 0, 1.4, 0.07);
+        post(add, 0.5, 0, 1.4, 0.07);
+        add(cylinder(1.1, 0.08, 0.08, 6), WOOD, [0, 1.15, 0], { rotation: [0, 0, Math.PI / 2] });
+        gableRoof(add, 1.4, 1.3, 0.55, [0, 1.4, 0], DARK_THATCH);
+        add(cylinder(0.25, 0.2, 0.18, 6), PLANK, [0, 0.8, 0]);
+      }
+      break;
+    case 'clayDigger':
+      add(disc(0.55, 9), [0.32, 0.22, 0.15], [0.3, 0.06, 0.3], { rotation: [Math.PI / 2, 0, 0] });
+      add(ico(0.35, 0), CLAY, [-0.45, 0.12, 0.45], { scale: [1, 0.5, 1] });
+      hut(add, 0.8, 0.7, 0.55, 0.45, PLANK, DARK_THATCH, { at: [-0.45, -0.5] });
+      for (let k = 0; k < 4; k++) {
+        add(box(0.22, 0.12, 0.16), CLAY, [
+          0.35 + (k % 2) * 0.25,
+          0.06 + Math.floor(k / 2) * 0.12,
+          -0.55,
+        ]);
+      }
+      add(box(0.05, 0.6, 0.05), WOOD, [0.65, 0.3, 0.75], { rotation: [0.3, 0, 0.2] });
+      break;
+    case 'toolWorkshop':
+      hut(add, 1.4, 1.0, 0.75, 0.6, PLANK, DARK_THATCH, { at: [0, -0.35], gable: true });
+      add(box(0.35, 0.9, 0.35), STONE, [0.5, 1.2, -0.45]);
+      add(box(0.7, 0.08, 0.35), LIGHT_PLANK, [-0.3, 0.45, 0.6]);
+      post(add, -0.6, 0.5, 0.45, 0.05);
+      post(add, 0, 0.5, 0.45, 0.05);
+      add(box(0.3, 0.25, 0.22), IRON, [0.45, 0.13, 0.6]);
+      crate(add, 0.85, 0.75, 0.25);
+      break;
+    case 'stockpileYard': {
+      // Fence around the yard, gate on the front.
+      const hx = w / 2 - 0.12;
+      const hz = d / 2 - 0.12;
+      const fence = level >= 2 ? LIGHT_PLANK : WOOD;
+      add(box(w - 0.24, 0.06, 0.06), fence, [0, 0.45, -hz]);
+      add(box(0.06, 0.06, d - 0.24), fence, [-hx, 0.45, 0]);
+      add(box(0.06, 0.06, d - 0.24), fence, [hx, 0.45, 0]);
+      add(box(w / 2 - 0.6, 0.06, 0.06), fence, [-(w / 4 + 0.15), 0.45, hz]);
+      add(box(w / 2 - 0.6, 0.06, 0.06), fence, [w / 4 + 0.15, 0.45, hz]);
+      for (const [x, z] of [
+        [-hx, -hz],
+        [hx, -hz],
+        [-hx, hz],
+        [hx, hz],
+        [-0.45, hz],
+        [0.45, hz],
+        [0, -hz],
+        [-hx, 0],
+        [hx, 0],
+      ] as const) {
+        post(add, x, z, 0.6, 0.07, fence);
+      }
+      logPile(add, -0.5, -0.55, 1.1, level >= 2 ? 3 : 2);
+      for (const [x, z] of [
+        [0.6, -0.6],
+        [0.95, -0.25],
+        [0.6, 0.1],
+      ] as const) {
+        crate(add, x, z);
+      }
+      add(ico(0.3, 0), STONE, [-0.5, 0.15, 0.6], { scale: [1, 0.6, 1] });
+      add(ico(0.22, 0), DARK_STONE, [-0.15, 0.1, 0.75], { scale: [1, 0.6, 1] });
+      if (level >= 2) {
+        add(box(1.1, 0.06, 1.1), DARK_THATCH, [0.7, 1.15, -0.25], { rotation: [0.1, 0, 0] });
+        post(add, 0.2, -0.75, 1.15, 0.05);
+        post(add, 1.2, -0.75, 1.15, 0.05);
+        post(add, 0.2, 0.25, 1.05, 0.05);
+        post(add, 1.2, 0.25, 1.05, 0.05);
+        barrel(add, 0.2, 0.7);
+      }
+      break;
+    }
+    case 'granary':
+      // Raised on stilts against damp and pests, with a conical thatch roof.
+      for (const [x, z] of [
+        [-0.55, -0.55],
+        [0.55, -0.55],
+        [-0.55, 0.55],
+        [0.55, 0.55],
+      ] as const) {
+        post(add, x, z, 0.4, 0.1);
+      }
+      add(cylinder(0.75, 1.3, 1.3, 10), CLAY, [0, 0.4 + 0.375, 0]);
+      add(cylinder(0.8, 0, 1.7, 10), THATCH, [0, 1.15 + 0.4, 0]);
+      add(box(0.06, 0.5, 0.3), WOOD, [0.45, 0.25, 0.8], { rotation: [0.5, 0, 0] });
+      break;
+    case 'cistern':
+      add(cylinder(0.8, 1.6, 1.7, 12), STONE, [0, 0.4, 0]);
+      add(cylinder(0.08, 1.7, 1.7, 12), DARK_STONE, [0, 0.82, 0]);
+      add(disc(0.72, 12), WATER, [0, 0.76, 0], { rotation: [Math.PI / 2, 0, 0] });
+      add(cylinder(0.5, 0.12, 0.12, 6), WOOD, [0.75, 1.0, 0.4], { rotation: [0.6, 0, 0] });
+      break;
+    case 'storehouse':
+      hut(add, 1.7, 1.3, 0.85, 0.7, PLANK, DARK_THATCH, { gable: true });
+      crate(add, 0.85, 0.82, 0.25);
+      barrel(add, -0.75, 0.8, 0.35);
+      break;
+  }
+}

@@ -1,15 +1,18 @@
 import type { SimSpeed } from '@frontier/shared';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GameClient } from '../../game/GameClient';
 import { useApp } from '../../state/appStore';
 import { useHud } from '../../state/hudStore';
 import { useSettings } from '../../state/settingsStore';
 import { Button } from '../components/Button';
 import { useWorld } from '../../state/worldStore';
+import { BuildingPanel, type BuildingActions } from '../hud/BuildingPanel';
+import { BuildMenu } from '../hud/BuildMenu';
 import { InGameMenu } from '../hud/InGameMenu';
 import { LedgerPanel } from '../hud/LedgerPanel';
 import { Minimap } from '../hud/Minimap';
 import { Notifications } from '../hud/Notifications';
+import { PlacementHint } from '../hud/PlacementHint';
 import { ResourceBar } from '../hud/ResourceBar';
 import { StatusCorner } from '../hud/StatusCorner';
 import { TileInspector } from '../hud/TileInspector';
@@ -62,6 +65,16 @@ export default function GameScreen() {
     };
   }, [launch]);
 
+  const buildingActions = useMemo<BuildingActions>(
+    () => ({
+      close: () => clientRef.current?.selectBuilding(null),
+      upgrade: (id) => clientRef.current?.upgradeBuilding(id),
+      demolish: (id) => clientRef.current?.demolishBuilding(id),
+      setWorkers: (id, workers) => clientRef.current?.setWorkers(id, workers),
+    }),
+    [],
+  );
+
   const openMenu = useCallback(() => {
     const client = clientRef.current;
     if (
@@ -88,9 +101,13 @@ export default function GameScreen() {
       if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
       if (e.code === 'Escape') {
         e.preventDefault();
+        const world = useWorld.getState();
         if (menuOpen) closeMenu();
+        else if (world.placement) clientRef.current?.cancelPlacement();
+        else if (world.buildMenuOpen) world.toggleBuildMenu(false);
         else if (useHud.getState().ledgerOpen) useHud.getState().toggleLedger(false);
-        else if (useWorld.getState().selected !== null) clientRef.current?.selectTile(null);
+        else if (world.selected !== null || world.selectedBuilding !== null)
+          clientRef.current?.selectTile(null);
         else openMenu();
         return;
       }
@@ -101,6 +118,10 @@ export default function GameScreen() {
         client.togglePause();
       } else if (e.code === 'KeyL') {
         useHud.getState().toggleLedger();
+      } else if (e.code === 'KeyB') {
+        useWorld.getState().toggleBuildMenu();
+      } else if (e.code === 'KeyR' && useWorld.getState().placement) {
+        client.rotatePlacement();
       } else if (e.code in SPEED_KEYS) {
         client.setSpeed(SPEED_KEYS[e.code] as SimSpeed);
       }
@@ -125,6 +146,14 @@ export default function GameScreen() {
           <Minimap onNavigate={(x, z) => clientRef.current?.focusCamera(x, z)} />
           <LedgerPanel />
           <TileInspector onClose={() => clientRef.current?.selectTile(null)} />
+          <BuildingPanel actions={buildingActions} />
+          <PlacementHint onCancel={() => clientRef.current?.cancelPlacement()} />
+          <BuildMenu
+            onChoose={(type) => {
+              useWorld.getState().toggleBuildMenu(false);
+              clientRef.current?.startPlacement(type);
+            }}
+          />
           <StatusCorner />
         </>
       ) : null}

@@ -1,0 +1,99 @@
+import { gameData } from '@frontier/game-data';
+import { Simulation, type Rotation } from '@frontier/simulation';
+import { LOCAL_PLAYER_ID } from '@frontier/shared';
+import { describe, expect, it } from 'vitest';
+import { anchorAt, nextRotation, SettlementModel } from './placementModel';
+
+function settledSim() {
+  const sim = new Simulation({
+    seed: 'client-placement',
+    difficulty: 'normal',
+    worldSize: 'small',
+  });
+  // Place a few buildings so occupancy matters.
+  const { start } = sim.world;
+  let seq = 1;
+  for (const [type, dx, dz] of [
+    ['shelter', 4, 0],
+    ['shelter', -6, 0],
+    ['forager', 0, 5],
+  ] as const) {
+    sim.enqueue({
+      playerId: LOCAL_PLAYER_ID,
+      seq: seq++,
+      command: {
+        type: 'placeBuilding',
+        building: type,
+        x: start.x + dx,
+        z: start.z + dz,
+        rotation: 0,
+      },
+    });
+  }
+  sim.processCommands();
+  expect(sim.buildings().length).toBeGreaterThan(1);
+  return sim;
+}
+
+describe('client settlement model', () => {
+  it('agrees with the simulation on every placement it previews', () => {
+    const sim = settledSim();
+    const model = new SettlementModel(sim.world, gameData, 'primitive');
+    model.setBuildings(sim.buildings());
+    model.updateNodes(sim.nodes());
+    const { start } = sim.world;
+    const outcomes = new Set<string>();
+    for (const type of ['shelter', 'woodcutter', 'fishingHut', 'stockpileYard'] as const) {
+      for (let z = start.z - 12; z <= start.z + 12; z += 3) {
+        for (let x = start.x - 12; x <= start.x + 12; x += 3) {
+          for (const rotation of [0, 1] as Rotation[]) {
+            const result = model.check(type, x, z, rotation);
+            expect(result).toEqual(sim.checkPlacement(type, x, z, rotation));
+            outcomes.add(result.ok ? 'ok' : result.problem);
+          }
+        }
+      }
+    }
+    expect(outcomes).toContain('ok');
+    expect(outcomes).toContain('occupied');
+    expect(outcomes.size).toBeGreaterThan(3);
+  });
+
+  it('finds buildings by tile and outlines their footprint', () => {
+    const sim = settledSim();
+    const model = new SettlementModel(sim.world, gameData, 'primitive');
+    model.setBuildings(sim.buildings());
+    const camp = sim.buildings()[0]!;
+    const tile = (camp.z + 2) * sim.world.size + camp.x + 2;
+    expect(model.buildingAtTile(tile)?.type).toBe('camp');
+    expect(model.rectOf(camp)).toEqual({ x: camp.x, z: camp.z, w: 5, d: 5 });
+  });
+
+  it('hides emptied nodes and nodes under buildings', () => {
+    const sim = settledSim();
+    const model = new SettlementModel(sim.world, gameData, 'primitive');
+    const node = sim.world.nodes.find((n) => {
+      const id = sim.world.nodeAt[n.z * sim.world.size + n.x];
+      return id === n.id;
+    })!;
+    model.updateNodes({ [node.id]: 0 });
+    expect(model.hiddenNodes().has(node.id)).toBe(true);
+    expect(model.remaining(node.id)).toBe(0);
+    model.updateNodes({ [node.id]: 1500 });
+    expect(model.hiddenNodes().has(node.id)).toBe(false);
+
+    // A building over a node hides it.
+    model.setBuildings([
+      { ...sim.buildings()[0]!, id: 99, type: 'shelter', x: node.x, z: node.z, rotation: 0 },
+    ]);
+    expect(model.hiddenNodes().has(node.id)).toBe(true);
+  });
+
+  it('centres footprints on the pointer and cycles rotation', () => {
+    const shelter = gameData.buildings.shelter;
+    const yard = gameData.buildings.stockpileYard;
+    expect(anchorAt(shelter, 0, 10, 10)).toEqual({ x: 10, z: 10 });
+    expect(anchorAt(yard, 0, 10, 10)).toEqual({ x: 9, z: 9 });
+    expect([0, 1, 2, 3].map((r) => nextRotation(r as Rotation))).toEqual([1, 2, 3, 0]);
+  });
+});

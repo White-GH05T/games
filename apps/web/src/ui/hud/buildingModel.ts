@@ -1,0 +1,179 @@
+import {
+  BUILDING_CATEGORY_IDS,
+  BUILDING_IDS,
+  STORAGE_KIND_IDS,
+  type BuildingCategoryId,
+  type BuildingDef,
+  type BuildingLevel,
+  type DifficultyId,
+  type GameData,
+  type ProductionDef,
+  type ResourceId,
+} from '@frontier/game-data';
+import {
+  levelCost,
+  type BuildingStatus,
+  type BuildingView,
+  type EconomyView,
+} from '@frontier/simulation';
+import { STORAGE_LABELS, formatAmount } from './economyModel';
+
+export const CATEGORY_LABELS: Record<BuildingCategoryId, string> = {
+  camp: 'Camp',
+  housing: 'Housing',
+  gathering: 'Gathering',
+  workshop: 'Workshops',
+  storage: 'Storage',
+};
+
+export interface StatusInfo {
+  label: string;
+  tone: 'good' | 'neutral' | 'warning' | 'danger';
+  /** What the player can do about it. */
+  hint?: string;
+}
+
+export const STATUS_INFO: Record<BuildingStatus, StatusInfo> = {
+  constructing: { label: 'Under construction', tone: 'neutral' },
+  waitingForBuilders: {
+    label: 'Waiting for builders',
+    tone: 'warning',
+    hint: 'Idle survivors build between 07:00 and 18:00. Free some workers to speed it up.',
+  },
+  operating: { label: 'Working', tone: 'good' },
+  noWorkers: { label: 'No workers', tone: 'warning', hint: 'Assign workers to start production.' },
+  exhausted: {
+    label: 'Nothing left to gather',
+    tone: 'danger',
+    hint: 'Everything in range has been harvested. Build anew closer to fresh resources.',
+  },
+  missingInputs: {
+    label: 'Missing materials',
+    tone: 'warning',
+    hint: 'Stock the materials this workshop consumes.',
+  },
+  storageFull: {
+    label: 'Storage full',
+    tone: 'warning',
+    hint: 'Build storage for what this building produces.',
+  },
+  passive: { label: 'In use', tone: 'good' },
+};
+
+export interface CostLine {
+  resource: ResourceId;
+  name: string;
+  /** Milli-units. */
+  amount: number;
+  affordable: boolean;
+}
+
+/** A level's cost after the difficulty's construction modifier, against current stock. */
+export function costLines(
+  data: GameData,
+  def: BuildingDef,
+  level: number,
+  difficulty: DifficultyId,
+  economy: EconomyView | null,
+): CostLine[] {
+  const factor = data.difficulties[difficulty].modifiers.constructionCost;
+  return (Object.entries(levelCost(data, def, level, factor)) as [ResourceId, number][]).map(
+    ([resource, amount]) => ({
+      resource,
+      name: data.resources[resource].name,
+      amount,
+      affordable: (economy?.stock[resource] ?? 0) >= amount,
+    }),
+  );
+}
+
+export const formatCost = (lines: readonly CostLine[]): string =>
+  lines.length === 0
+    ? 'Free'
+    : lines.map((l) => `${formatAmount(l.amount)} ${l.name.toLowerCase()}`).join(', ');
+
+/** Buildings the player can order, grouped by category in data order. */
+export function buildMenu(
+  data: GameData,
+): { category: BuildingCategoryId; buildings: BuildingDef[] }[] {
+  return BUILDING_CATEGORY_IDS.map((category) => ({
+    category,
+    buildings: BUILDING_IDS.map((id) => data.buildings[id]).filter(
+      (def) => def.buildable && def.category === category,
+    ),
+  })).filter((group) => group.buildings.length > 0);
+}
+
+const list = (names: readonly string[]): string =>
+  names.length <= 1
+    ? (names[0] ?? '')
+    : `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`;
+
+const amounts = (data: GameData, values: Partial<Record<ResourceId, number>>): string =>
+  (Object.entries(values) as [ResourceId, number][])
+    .map(([id, n]) => `${n} ${data.resources[id].name.toLowerCase()}`)
+    .join(' + ');
+
+/** One line on what a level produces, per worker. */
+export function describeProduction(data: GameData, production: ProductionDef): string {
+  switch (production.type) {
+    case 'gather': {
+      const kinds = production.nodeKinds.map((k) => data.nodeKinds[k]);
+      const resources = [
+        ...new Set(kinds.map((k) => data.resources[k.resource].name.toLowerCase())),
+      ];
+      return `Gathers ${list(resources)} from ${list(kinds.map((k) => k.name.toLowerCase()))} within ${production.radius} tiles · ${production.perWorkerHour} per worker-hour`;
+    }
+    case 'collect':
+      return `Collects ${data.resources[production.resource].name.toLowerCase()} · ${production.perWorkerHour} per worker-hour`;
+    case 'craft':
+      return `Makes ${amounts(data, production.outputs)} from ${amounts(data, production.inputs)} every ${production.workerHours} worker-hours`;
+  }
+}
+
+/** What a level provides: housing, storage, jobs, production, upkeep. */
+export function describeLevel(data: GameData, level: BuildingLevel): string[] {
+  const lines: string[] = [];
+  if (level.housing > 0) lines.push(`Houses ${level.housing} survivors`);
+  const storage = STORAGE_KIND_IDS.filter((k) => (level.storage[k] ?? 0) > 0).map(
+    (k) => `${level.storage[k]} ${STORAGE_LABELS[k].toLowerCase()}`,
+  );
+  if (storage.length) lines.push(`Stores ${storage.join(', ')}`);
+  if (level.production) lines.push(describeProduction(data, level.production));
+  if (level.workers > 0) lines.push(`${level.workers} job${level.workers === 1 ? '' : 's'}`);
+  const upkeep = amounts(data, level.maintenancePerDay);
+  if (upkeep) lines.push(`Upkeep ${upkeep} a day`);
+  return lines;
+}
+
+export interface Labour {
+  survivors: number;
+  /** Assigned to building jobs. */
+  workers: number;
+  /** Free to build (and, from Phase 5, to do other work). */
+  idle: number;
+  /** Beds in finished buildings. */
+  housing: number;
+}
+
+export function labour(
+  data: GameData,
+  buildings: readonly BuildingView[],
+  survivors: number,
+): Labour {
+  let workers = 0;
+  let housing = 0;
+  for (const b of buildings) {
+    workers += b.workers;
+    housing += data.buildings[b.type].levels[b.level - 1]?.housing ?? 0;
+  }
+  return { survivors, workers, idle: Math.max(0, survivors - workers), housing };
+}
+
+/** The level whose numbers apply now (undefined while the first construction runs). */
+export const currentLevel = (data: GameData, b: BuildingView): BuildingLevel | undefined =>
+  data.buildings[b.type].levels[b.level - 1];
+
+/** The next level, if the building can be upgraded. */
+export const nextLevel = (data: GameData, b: BuildingView): BuildingLevel | undefined =>
+  data.buildings[b.type].levels[b.level];

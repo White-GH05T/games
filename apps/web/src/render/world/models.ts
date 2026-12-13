@@ -12,7 +12,7 @@ import type { Rgb } from './palette';
  * assets: everything is generated at load time and shared through instancing.
  */
 
-interface Part {
+export interface Part {
   data: VertexData;
   color: Rgb;
   /** Scale, Y rotation (radians) and translation applied to the primitive. */
@@ -49,21 +49,21 @@ export function mergeParts(parts: readonly Part[]): VertexData {
   return rest.length ? first.merge(rest, true) : first;
 }
 
-const cylinder = (height: number, top: number, bottom: number, tessellation = 6) =>
+export const cylinder = (height: number, top: number, bottom: number, tessellation = 6) =>
   CreateCylinderVertexData({ height, diameterTop: top, diameterBottom: bottom, tessellation });
-const ico = (radius: number, subdivisions = 1) =>
+export const ico = (radius: number, subdivisions = 1) =>
   CreateIcoSphereVertexData({ radius, subdivisions, flat: true });
-const box = (width: number, height: number, depth: number) =>
+export const box = (width: number, height: number, depth: number) =>
   CreateBoxVertexData({ width, height, depth });
-const disc = (radius: number, tessellation = 8) =>
+export const disc = (radius: number, tessellation = 8) =>
   CreateDiscVertexData({ radius, tessellation, sideOrientation: 2 /* double-sided */ });
 
-const BARK: Rgb = [0.38, 0.26, 0.16];
+export const BARK: Rgb = [0.38, 0.26, 0.16];
 const LEAF: Rgb = [0.27, 0.5, 0.22];
 const NEEDLE: Rgb = [0.15, 0.34, 0.24];
-const STONE: Rgb = [0.56, 0.55, 0.52];
-const DARK_STONE: Rgb = [0.4, 0.39, 0.38];
-const WOOD: Rgb = [0.48, 0.33, 0.2];
+export const STONE: Rgb = [0.56, 0.55, 0.52];
+export const DARK_STONE: Rgb = [0.4, 0.39, 0.38];
+export const WOOD: Rgb = [0.48, 0.33, 0.2];
 
 /** One model per resource node kind, centred on its tile at local origin. */
 export function nodeModel(kind: NodeKindId): VertexData {

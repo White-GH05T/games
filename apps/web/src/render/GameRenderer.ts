@@ -8,12 +8,14 @@ import { Color3, Color4 } from '@babylonjs/core/Maths/math.color';
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { Scene } from '@babylonjs/core/scene';
 import type { GameData, SeasonId } from '@frontier/game-data';
-import type { World } from '@frontier/simulation';
+import { footprintSize, type World } from '@frontier/simulation';
 import type { GraphicsQuality, RendererPreference } from '../state/settingsStore';
 import { createEngine, type CreatedEngine } from './createEngine';
 import type { Daylight } from './daylight';
 import { IsoCameraController, type CameraInputSettings } from './IsoCameraController';
 import { pickTile, surfaceHeightAt, type Vec3 } from './world/terrainPick';
+import { BuildingsView, type GhostSpec } from './world/BuildingsView';
+import { FootprintMarker, type TileRect } from './world/FootprintMarker';
 import { WorldView } from './world/WorldView';
 
 const QUALITY: Record<GraphicsQuality, { maxDpr: number; shadowMapSize: number | null }> = {
@@ -31,8 +33,11 @@ export interface RendererOptions {
   cameraSettings: () => CameraInputSettings;
   /** Called when the tile under the pointer changes (null when off the map). */
   onHover?: (tile: number | null) => void;
-  /** Called when the player clicks a tile. */
-  onSelect?: (tile: number | null) => void;
+  /**
+   * Called when the player clicks (without dragging). `tile` is null off the map;
+   * `secondary` is a right click; `shift` whether Shift was held.
+   */
+  onClick?: (click: { tile: number | null; secondary: boolean; shift: boolean }) => void;
 }
 
 /** Ground-plane polygon covered by the view, in tile coordinates (for the minimap). */
@@ -45,15 +50,19 @@ export type ViewFootprint = readonly { x: number; z: number }[];
 export class GameRenderer {
   readonly camera: IsoCameraController;
   readonly worldView: WorldView;
+  readonly buildingsView: BuildingsView;
+  /** Hover and selection outline. */
+  private readonly marker: FootprintMarker;
+  /** Footprint of a building being placed. */
+  private readonly placementMarker: FootprintMarker;
   private readonly sun: DirectionalLight;
   private readonly ambient: HemisphericLight;
   private shadows: ShadowGenerator | null = null;
   private readonly onResize = () => this.engine.resize();
   private readonly cleanup: (() => void)[] = [];
   private pointer: { x: number; y: number } | null = null;
-  private press: { x: number; y: number } | null = null;
+  private press: { x: number; y: number; button: number } | null = null;
   private hovered: number | null = null;
-  private selected: number | null = null;
   private disposed = false;
 
   private constructor(
@@ -61,7 +70,7 @@ export class GameRenderer {
     readonly scene: Scene,
     private readonly canvas: HTMLCanvasElement,
     private readonly world: World,
-    data: GameData,
+    private readonly data: GameData,
     private readonly options: RendererOptions,
   ) {
     const size = world.size;
@@ -77,6 +86,9 @@ export class GameRenderer {
     this.sun.shadowMinZ = 1;
     this.sun.shadowMaxZ = 400;
     this.worldView = new WorldView(scene, world, data);
+    this.buildingsView = new BuildingsView(scene, world, data);
+    this.marker = new FootprintMarker(scene, world, 'marker');
+    this.placementMarker = new FootprintMarker(scene, world, 'placement-marker');
     this.setQuality(options.quality);
     window.addEventListener('resize', this.onResize);
     this.bindPointer();
@@ -132,10 +144,23 @@ export class GameRenderer {
     this.worldView.setSeason(season);
   }
 
-  /** Marks a tile as selected (null clears the selection). */
-  select(tile: number | null): void {
-    this.selected = tile;
-    this.worldView.setHighlight(tile ?? this.hovered);
+  /** Outlines a hovered or selected area (null hides the outline). */
+  setMarker(rect: TileRect | null, tone: 'hover' | 'select' = 'hover', building = false): void {
+    this.marker.show(rect, tone, building);
+  }
+
+  /** Shows where a building would go, and whether it may (null hides the preview). */
+  setPlacementPreview(preview: GhostSpec | null): void {
+    this.buildingsView.setGhost(preview);
+    if (!preview) {
+      this.placementMarker.show(null);
+      return;
+    }
+    const { w, d } = footprintSize(this.data.buildings[preview.type], preview.rotation);
+    this.placementMarker.show(
+      { x: preview.x, z: preview.z, w, d },
+      preview.valid ? 'valid' : 'invalid',
+    );
   }
 
   /** Ground area visible on screen, as tile coordinates, clockwise from bottom-left. */
@@ -175,6 +200,7 @@ export class GameRenderer {
       for (const mesh of this.worldView.casters) shadows.addShadowCaster(mesh, false);
       this.shadows = shadows;
     }
+    this.buildingsView.setShadowGenerator(this.shadows);
     this.sun.shadowEnabled = shadowMapSize !== null;
     this.sun.specular = Color3.Black();
   }
@@ -187,6 +213,9 @@ export class GameRenderer {
     this.engine.stopRenderLoop();
     this.camera.dispose();
     this.shadows?.dispose();
+    this.marker.dispose();
+    this.placementMarker.dispose();
+    this.buildingsView.dispose();
     this.worldView.dispose();
     this.scene.dispose();
     this.engine.dispose();
@@ -231,7 +260,6 @@ export class GameRenderer {
     const tile = this.pointer ? this.tileAt(this.pointer.x, this.pointer.y) : null;
     if (tile === this.hovered) return;
     this.hovered = tile;
-    if (this.selected === null) this.worldView.setHighlight(tile);
     this.options.onHover?.(tile);
   }
 
@@ -254,18 +282,21 @@ export class GameRenderer {
       this.pointer = null;
     });
     on('pointerdown', (e) => {
-      if (e.button === 0) this.press = local(e);
+      if (e.button === 0 || e.button === 2) this.press = { ...local(e), button: e.button };
     });
     on('pointerup', (e) => {
-      if (e.button !== 0 || !this.press) return;
+      const press = this.press;
+      if (!press || e.button !== press.button) return;
       const p = local(e);
-      const moved = Math.hypot(p.x - this.press.x, p.y - this.press.y);
+      const moved = Math.hypot(p.x - press.x, p.y - press.y);
       this.press = null;
+      // A drag (right button pans the camera) is not a click.
       if (moved > CLICK_SLOP_PX) return;
-      const tile = this.tileAt(p.x, p.y);
-      const next = tile === this.selected ? null : tile;
-      this.select(next);
-      this.options.onSelect?.(next);
+      this.options.onClick?.({
+        tile: this.tileAt(p.x, p.y),
+        secondary: press.button === 2,
+        shift: e.shiftKey,
+      });
     });
   }
 }
