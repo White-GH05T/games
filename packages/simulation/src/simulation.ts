@@ -2,8 +2,10 @@ import {
   assertValidGameData,
   DIFFICULTY_IDS,
   gameData as builtInGameData,
+  WORLD_SIZE_IDS,
   type DifficultyId,
   type GameData,
+  type WorldSizeId,
 } from '@frontier/game-data';
 import {
   PROTOCOL_VERSION,
@@ -19,12 +21,15 @@ import { RngStreams } from './rng.js';
 import type { ClockView, SimDelta, SimSnapshot, SimState } from './state.js';
 import { calendarSystem } from './systems/calendar-system.js';
 import type { System, SystemContext } from './systems/system.js';
+import { generateWorld } from './world/generate.js';
+import type { World } from './world/world.js';
 
 export const MAX_SEED_LENGTH = 64;
 
 export interface NewGameConfig {
   readonly seed: string;
   readonly difficulty: DifficultyId;
+  readonly worldSize: WorldSizeId;
 }
 
 export interface SimulationOptions extends NewGameConfig {
@@ -56,6 +61,8 @@ export function normalizeSeed(seed: string): string {
  */
 export class Simulation {
   readonly data: GameData;
+  /** Generated terrain. Immutable; gameplay changes to it live in `state`. */
+  readonly world: World;
   private readonly state: SimState;
   private readonly rng: RngStreams;
   private readonly authorize: (playerId: PlayerId, command: Command) => boolean;
@@ -74,8 +81,19 @@ export class Simulation {
     if (!DIFFICULTY_IDS.includes(options.difficulty)) {
       throw new RangeError(`Unknown difficulty "${String(options.difficulty)}".`);
     }
+    if (!WORLD_SIZE_IDS.includes(options.worldSize)) {
+      throw new RangeError(`Unknown world size "${String(options.worldSize)}".`);
+    }
     const seed = normalizeSeed(options.seed);
-    this.state = { seed, difficulty: options.difficulty, tick: 0, speed: 1, paused: false };
+    this.world = generateWorld({ seed, size: options.worldSize, data: this.data });
+    this.state = {
+      seed,
+      difficulty: options.difficulty,
+      worldSize: options.worldSize,
+      tick: 0,
+      speed: 1,
+      paused: false,
+    };
     this.rng = new RngStreams(seed);
     this.authorize = options.authorize ?? (() => true);
     this.ctx = {
@@ -163,13 +181,14 @@ export class Simulation {
       gameDataVersion: this.data.version,
       seed: this.state.seed,
       difficulty: this.state.difficulty,
+      world: { size: this.world.sizeId, version: this.world.version, hash: this.world.hash },
       clock: this.clock(),
     };
   }
 
   /** Stable hash of the full authoritative state, including RNG streams. */
   hash(): string {
-    return hashValue({ state: this.state, rng: this.rng.getState() });
+    return hashValue({ state: this.state, world: this.world.hash, rng: this.rng.getState() });
   }
 
   private clock(): ClockView {

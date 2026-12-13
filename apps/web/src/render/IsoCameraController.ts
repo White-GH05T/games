@@ -23,6 +23,15 @@ export interface CameraInputSettings {
   edgeScrolling: boolean;
 }
 
+export interface IsoCameraOptions {
+  bounds: Bounds;
+  /** Initial focus point on the ground plane. */
+  focus: { x: number; z: number };
+  /** Ground height under a point, so the camera orbits the visible surface. */
+  heightAt: (x: number, z: number) => number;
+  settings: () => CameraInputSettings;
+}
+
 const PAN_KEYS: Record<string, readonly [number, number]> = {
   KeyW: [0, 1],
   ArrowUp: [0, 1],
@@ -52,19 +61,25 @@ export class IsoCameraController {
   private drag: { x: number; y: number } | null = null;
   private readonly cleanup: (() => void)[] = [];
 
+  private readonly bounds: Bounds;
+  private readonly settings: () => CameraInputSettings;
+  private readonly heightAt: (x: number, z: number) => number;
+
   constructor(
     scene: Scene,
     private readonly canvas: HTMLCanvasElement,
-    private readonly bounds: Bounds,
-    private readonly settings: () => CameraInputSettings,
+    options: IsoCameraOptions,
   ) {
-    this.focus = { x: (bounds.minX + bounds.maxX) / 2, z: (bounds.minZ + bounds.maxZ) / 2 };
+    this.bounds = options.bounds;
+    this.settings = options.settings;
+    this.heightAt = options.heightAt;
+    this.focus = clampToBounds(options.focus, this.bounds);
     this.camera = new ArcRotateCamera(
       'iso-camera',
       INITIAL_ALPHA,
       ISO_BETA,
       DEFAULT_RADIUS,
-      new Vector3(this.focus.x, 0, this.focus.z),
+      new Vector3(this.focus.x, this.heightAt(this.focus.x, this.focus.z), this.focus.z),
       scene,
     );
     this.camera.inputs.clear();
@@ -74,6 +89,11 @@ export class IsoCameraController {
     this.camera.lowerRadiusLimit = MIN_RADIUS;
     this.camera.upperRadiusLimit = MAX_RADIUS;
     this.bindInputs();
+  }
+
+  /** Moves the camera focus to a ground position (smoothly). */
+  focusOn(x: number, z: number): void {
+    this.focus = clampToBounds({ x, z }, this.bounds);
   }
 
   /** Rotates the view by one 90° step (1 = clockwise). */
@@ -120,6 +140,7 @@ export class IsoCameraController {
     const target = this.camera.target;
     target.x = damp(target.x, this.focus.x, 16, dt);
     target.z = damp(target.z, this.focus.z, 16, dt);
+    target.y = damp(target.y, this.heightAt(target.x, target.z), 8, dt);
     this.camera.target = target;
   }
 

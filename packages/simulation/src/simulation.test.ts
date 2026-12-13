@@ -4,7 +4,8 @@ import { ticksPerDay } from './calendar.js';
 import type { SimEvent } from './events.js';
 import { Simulation } from './simulation.js';
 
-const newSim = () => new Simulation({ seed: 'test-seed', difficulty: 'normal' });
+const newSim = () =>
+  new Simulation({ seed: 'test-seed', difficulty: 'normal', worldSize: 'small' });
 
 let seq = 0;
 const send = (sim: Simulation, command: Command, playerId = LOCAL_PLAYER_ID) =>
@@ -14,15 +15,44 @@ const collectEvents = (sim: Simulation): SimEvent[] => sim.takeDelta()?.events.s
 
 describe('Simulation', () => {
   it('validates its configuration', () => {
-    expect(() => new Simulation({ seed: '   ', difficulty: 'normal' })).toThrow(/empty/);
-    expect(() => new Simulation({ seed: 'x'.repeat(65), difficulty: 'normal' })).toThrow(/64/);
+    expect(() => new Simulation({ seed: '   ', difficulty: 'normal', worldSize: 'small' })).toThrow(
+      /empty/,
+    );
     expect(
-      () => new Simulation({ seed: 'ok', difficulty: 'impossible' as unknown as 'normal' }),
+      () => new Simulation({ seed: 'x'.repeat(65), difficulty: 'normal', worldSize: 'small' }),
+    ).toThrow(/64/);
+    expect(
+      () =>
+        new Simulation({
+          seed: 'ok',
+          difficulty: 'impossible' as unknown as 'normal',
+          worldSize: 'small',
+        }),
     ).toThrow(/difficulty/);
+    expect(
+      () =>
+        new Simulation({
+          seed: 'ok',
+          difficulty: 'normal',
+          worldSize: 'huge' as unknown as 'small',
+        }),
+    ).toThrow(/world size/);
+  });
+
+  it('generates its world and identifies it in the snapshot', () => {
+    const sim = newSim();
+    expect(sim.world.seed).toBe('test-seed');
+    expect(sim.snapshot().world).toEqual({
+      size: 'small',
+      version: sim.world.version,
+      hash: sim.world.hash,
+    });
   });
 
   it('normalizes the seed', () => {
-    expect(new Simulation({ seed: '  river  ', difficulty: 'easy' }).snapshot().seed).toBe('river');
+    expect(
+      new Simulation({ seed: '  river  ', difficulty: 'easy', worldSize: 'small' }).snapshot().seed,
+    ).toBe('river');
   });
 
   it('advances one tick per step', () => {
@@ -63,6 +93,7 @@ describe('Simulation', () => {
     const sim = new Simulation({
       seed: 'perm',
       difficulty: 'normal',
+      worldSize: 'small',
       authorize: (playerId) => playerId === host,
     });
     send(sim, { type: 'pause' }, guest);
@@ -112,12 +143,13 @@ describe('Simulation', () => {
   });
 
   it('exposes a snapshot without hidden state', () => {
-    const snapshot = newSim().snapshot();
-    expect(snapshot).toEqual({
-      protocolVersion: 1,
-      gameDataVersion: 1,
+    const sim = newSim();
+    expect(sim.snapshot()).toEqual({
+      protocolVersion: 2,
+      gameDataVersion: 2,
       seed: 'test-seed',
       difficulty: 'normal',
+      world: { size: 'small', version: sim.world.version, hash: sim.world.hash },
       clock: { tick: 0, speed: 1, paused: false },
     });
   });
@@ -134,7 +166,7 @@ describe('determinism', () => {
   ];
 
   const play = (seed: string): { hash: string; events: SimEvent[] } => {
-    const sim = new Simulation({ seed, difficulty: 'hard' });
+    const sim = new Simulation({ seed, difficulty: 'hard', worldSize: 'small' });
     const events: SimEvent[] = [];
     let s = 0;
     for (let tick = 0; tick < 5000; tick++) {

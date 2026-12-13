@@ -1,4 +1,4 @@
-import type { DifficultyId } from '@frontier/game-data';
+import type { DifficultyId, WorldSizeId } from '@frontier/game-data';
 import type { SimSpeed } from '@frontier/shared';
 import type { SimEvent } from './events.js';
 
@@ -6,6 +6,7 @@ import type { SimEvent } from './events.js';
 export interface SimState {
   readonly seed: string;
   readonly difficulty: DifficultyId;
+  readonly worldSize: WorldSizeId;
   tick: number;
   speed: SimSpeed;
   paused: boolean;
@@ -27,6 +28,11 @@ export interface SimSnapshot {
   readonly gameDataVersion: number;
   readonly seed: string;
   readonly difficulty: DifficultyId;
+  /**
+   * Identifies the generated world. Clients regenerate it from the seed (it is far
+   * smaller to send a seed than terrain) and compare hashes to detect any divergence.
+   */
+  readonly world: { readonly size: WorldSizeId; readonly version: number; readonly hash: string };
   readonly clock: ClockView;
 }
 

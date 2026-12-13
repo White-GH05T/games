@@ -5,9 +5,12 @@ import { useApp } from '../../state/appStore';
 import { useHud } from '../../state/hudStore';
 import { useSettings } from '../../state/settingsStore';
 import { Button } from '../components/Button';
+import { useWorld } from '../../state/worldStore';
 import { InGameMenu } from '../hud/InGameMenu';
+import { Minimap } from '../hud/Minimap';
 import { Notifications } from '../hud/Notifications';
 import { StatusCorner } from '../hud/StatusCorner';
+import { TileInspector } from '../hud/TileInspector';
 import { TopBar } from '../hud/TopBar';
 
 const SPEED_KEYS: Record<string, SimSpeed> = { Digit1: 1, Digit2: 2, Digit3: 4 };
@@ -84,6 +87,7 @@ export default function GameScreen() {
       if (e.code === 'Escape') {
         e.preventDefault();
         if (menuOpen) closeMenu();
+        else if (useWorld.getState().selected !== null) clientRef.current?.selectTile(null);
         else openMenu();
         return;
       }
@@ -112,6 +116,8 @@ export default function GameScreen() {
             onOpenMenu={openMenu}
           />
           <Notifications />
+          <Minimap onNavigate={(x, z) => clientRef.current?.focusCamera(x, z)} />
+          <TileInspector onClose={() => clientRef.current?.selectTile(null)} />
           <StatusCorner />
         </>
       ) : null}

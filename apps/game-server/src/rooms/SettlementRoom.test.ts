@@ -1,6 +1,7 @@
 import { Client, type Room } from '@colyseus/sdk';
 import type { Server } from '@colyseus/core';
 import { createServer } from 'node:net';
+import { PROTOCOL_VERSION } from '@frontier/shared';
 import type { SimDelta, SimSnapshot } from '@frontier/simulation';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createGameServer } from '../server.js';
@@ -49,7 +50,12 @@ const until = async (predicate: () => boolean, timeoutMs = 5000) => {
   }
 };
 
-const valid = { seed: 'server-seed', difficulty: 'normal', protocolVersion: 1 };
+const valid = {
+  seed: 'server-seed',
+  difficulty: 'normal',
+  worldSize: 'small',
+  protocolVersion: PROTOCOL_VERSION,
+};
 
 describe('SettlementRoom', () => {
   it('serves health checks with CORS for allowed origins only', async () => {
@@ -69,6 +75,7 @@ describe('SettlementRoom', () => {
     expect(snapshot).toMatchObject({
       seed: 'server-seed',
       difficulty: 'normal',
+      world: { size: 'small' },
       clock: { tick: 0 },
     });
     await until(() => (deltas.at(-1)?.tick ?? 0) >= 3);
@@ -96,6 +103,7 @@ describe('SettlementRoom', () => {
     await expect(
       client.create(SETTLEMENT_ROOM, { ...valid, difficulty: 'nightmare' }),
     ).rejects.toThrow();
+    await expect(client.create(SETTLEMENT_ROOM, { ...valid, worldSize: 'huge' })).rejects.toThrow();
     await expect(
       client.create(SETTLEMENT_ROOM, { ...valid, protocolVersion: 999 }),
     ).rejects.toThrow(/protocol/);

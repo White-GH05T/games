@@ -1,5 +1,5 @@
 import { type Client, Room, ServerError } from '@colyseus/core';
-import { DIFFICULTY_IDS } from '@frontier/game-data';
+import { DIFFICULTY_IDS, WORLD_SIZE_IDS } from '@frontier/game-data';
 import { asPlayerId, parseClientCommand, PROTOCOL_VERSION } from '@frontier/shared';
 import {
   MAX_SEED_LENGTH,
@@ -15,6 +15,7 @@ export const SETTLEMENT_ROOM = 'settlement';
 const CreateOptionsSchema = z.object({
   seed: z.string().trim().min(1).max(MAX_SEED_LENGTH),
   difficulty: z.enum(DIFFICULTY_IDS),
+  worldSize: z.enum(WORLD_SIZE_IDS),
   protocolVersion: z.literal(PROTOCOL_VERSION, {
     error: `This server speaks protocol ${PROTOCOL_VERSION}; please reload the game.`,
   }),
@@ -56,6 +57,7 @@ export class SettlementRoom extends Room {
     const simulation = new Simulation({
       seed: parsed.data.seed,
       difficulty: parsed.data.difficulty,
+      worldSize: parsed.data.worldSize,
     });
     this.runner = new SimRunner(simulation);
     const intervalMs = 1000 / simulation.data.timing.ticksPerSecond;

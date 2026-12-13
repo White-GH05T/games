@@ -9,8 +9,8 @@ export function StatusCorner() {
   return (
     <div className="pointer-events-none absolute bottom-3 left-3 flex flex-col gap-1 text-[11px] text-ink-faint">
       <div className="hidden sm:block">
-        WASD / arrows or right-drag to pan · wheel to zoom · Q / E to rotate · Space to pause · 1–3
-        speed
+        Click a tile to inspect · WASD / arrows or right-drag to pan · wheel to zoom · Q / E to
+        rotate · Space to pause · 1–3 speed
       </div>
       <div>
         {renderer}

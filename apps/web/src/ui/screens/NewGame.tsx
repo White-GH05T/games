@@ -1,4 +1,10 @@
-import { DIFFICULTY_IDS, gameData, type DifficultyId } from '@frontier/game-data';
+import {
+  DIFFICULTY_IDS,
+  gameData,
+  WORLD_SIZE_IDS,
+  type DifficultyId,
+  type WorldSizeId,
+} from '@frontier/game-data';
 import { MAX_SEED_LENGTH } from '@frontier/simulation';
 import { useState, type FormEvent } from 'react';
 import { randomSeed } from '../../services/seed';
@@ -7,11 +13,18 @@ import { useApp, type HostKind } from '../../state/appStore';
 import { Button } from '../components/Button';
 import { MenuShell } from '../components/MenuShell';
 
+const WORLD_SIZE_LABEL: Record<WorldSizeId, string> = {
+  small: 'Small',
+  medium: 'Medium',
+  large: 'Large',
+};
+
 export function NewGame() {
   const { goTo, startGame } = useApp();
   const status = useServiceStatus();
   const [seed, setSeed] = useState(randomSeed);
   const [difficulty, setDifficulty] = useState<DifficultyId>('normal');
+  const [worldSize, setWorldSize] = useState<WorldSizeId>('medium');
   const [host, setHost] = useState<HostKind>('local');
 
   const trimmed = seed.trim();
@@ -26,7 +39,7 @@ export function NewGame() {
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (seedError || serverUnavailable) return;
-    startGame({ seed: trimmed, difficulty, host });
+    startGame({ seed: trimmed, difficulty, worldSize, host });
   };
 
   return (
@@ -87,6 +100,39 @@ export function NewGame() {
                   </span>
                   <span className="mt-3 block text-xs text-ink-faint">
                     {def.startingSurvivors} survivors at start
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend className="mb-2 text-sm font-medium text-ink-muted">World size</legend>
+          <div className="grid gap-3 sm:grid-cols-3">
+            {WORLD_SIZE_IDS.map((id) => {
+              const tiles = gameData.worldGen.sizes[id];
+              const selected = id === worldSize;
+              return (
+                <label
+                  key={id}
+                  className={`cursor-pointer rounded-xl border p-4 transition-colors ${
+                    selected
+                      ? 'border-ember bg-ember/10'
+                      : 'border-edge bg-surface/60 hover:border-edge-strong'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="worldSize"
+                    value={id}
+                    checked={selected}
+                    onChange={() => setWorldSize(id)}
+                    className="sr-only"
+                  />
+                  <span className="block text-sm font-medium">{WORLD_SIZE_LABEL[id]}</span>
+                  <span className="mt-1 block text-xs text-ink-muted">
+                    {tiles} × {tiles} tiles
                   </span>
                 </label>
               );

@@ -1,4 +1,4 @@
-import type { DifficultyId } from '@frontier/game-data';
+import type { DifficultyId, WorldSizeId } from '@frontier/game-data';
 import { create } from 'zustand';
 
 export type Screen = 'menu' | 'newGame' | 'settings' | 'game';
@@ -7,6 +7,7 @@ export type HostKind = 'local' | 'server';
 export interface GameLaunchConfig {
   seed: string;
   difficulty: DifficultyId;
+  worldSize: WorldSizeId;
   host: HostKind;
 }
 

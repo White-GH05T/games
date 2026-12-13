@@ -3,10 +3,11 @@ import type { SimSnapshot } from '@frontier/simulation';
 import { ClockModel } from './clockModel';
 
 const snapshot: SimSnapshot = {
-  protocolVersion: 1,
-  gameDataVersion: 1,
+  protocolVersion: 2,
+  gameDataVersion: 2,
   seed: 's',
   difficulty: 'normal',
+  world: { size: 'small', version: 1, hash: '00000000000000' },
   clock: { tick: 100, speed: 1, paused: false },
 };
 

@@ -3,9 +3,12 @@ import { PROTOCOL_VERSION, type Command, type SimSpeed } from '@frontier/shared'
 import {
   calendarAt,
   gameSecondsAt,
+  generateWorld,
   type SimEvent,
+  type SimSnapshot,
   type SimulationHost,
   type Unsubscribe,
+  type World,
 } from '@frontier/simulation';
 import { config } from '../config';
 import { computeDaylight } from '../render/daylight';
@@ -13,6 +16,7 @@ import { GameRenderer } from '../render/GameRenderer';
 import type { GameLaunchConfig } from '../state/appStore';
 import { useHud } from '../state/hudStore';
 import { useSettings } from '../state/settingsStore';
+import { useWorld } from '../state/worldStore';
 import { ClockModel } from './clockModel';
 import { LocalWorkerHost } from './hosts/LocalWorkerHost';
 import { RemoteHost } from './hosts/RemoteHost';
@@ -22,6 +26,24 @@ const HUD_INTERVAL_MS = 250;
 const FPS_INTERVAL_MS = 500;
 
 const seasonName = (id: string): string => gameData.seasons.find((s) => s.id === id)?.name ?? id;
+
+/** Lets the browser paint (e.g. a loading message) before a long synchronous step. */
+const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+
+/**
+ * Regenerates the host's world from its seed and checks that it matches exactly. The
+ * world is deterministic, so a mismatch means a different client/server build.
+ */
+export function regenerateWorld(snapshot: SimSnapshot): World {
+  const world = generateWorld({ seed: snapshot.seed, size: snapshot.world.size, data: gameData });
+  if (world.version !== snapshot.world.version || world.hash !== snapshot.world.hash) {
+    throw new Error(
+      `World mismatch: the simulation generated world ${snapshot.world.hash} (v${snapshot.world.version}) ` +
+        `but this client generated ${world.hash} (v${world.version}). Reload the page.`,
+    );
+  }
+  return world;
+}
 
 /**
  * Connects a simulation host, the renderer and the HUD. Owns their lifetimes: create with
@@ -52,18 +74,14 @@ export class GameClient {
     const hud = useHud.getState();
     const settings = useSettings.getState();
 
-    hud.setLoading('Starting renderer…');
-    this.renderer = await GameRenderer.create(canvas, {
-      renderer: settings.renderer,
-      quality: settings.graphicsQuality,
-      cameraSettings: () => useSettings.getState(),
-    });
-    if (this.disposed) return;
-
     hud.setLoading(
       launch.host === 'server' ? 'Connecting to the game server…' : 'Starting simulation…',
     );
-    const snapshot = await this.host.start({ seed: launch.seed, difficulty: launch.difficulty });
+    const snapshot = await this.host.start({
+      seed: launch.seed,
+      difficulty: launch.difficulty,
+      worldSize: launch.worldSize,
+    });
     if (this.disposed) return;
     if (
       snapshot.protocolVersion !== PROTOCOL_VERSION ||
@@ -74,6 +92,24 @@ export class GameClient {
           `this client expects ${PROTOCOL_VERSION} / ${gameData.version}. Reload the page.`,
       );
     }
+
+    hud.setLoading('Generating world…');
+    await nextFrame();
+    if (this.disposed) return;
+    const world = regenerateWorld(snapshot);
+    useWorld.getState().setWorld(world);
+
+    hud.setLoading('Building terrain…');
+    await nextFrame();
+    if (this.disposed) return;
+    this.renderer = await GameRenderer.create(canvas, world, gameData, {
+      renderer: settings.renderer,
+      quality: settings.graphicsQuality,
+      cameraSettings: () => useSettings.getState(),
+      onHover: (tile) => useWorld.getState().setHovered(tile),
+      onSelect: (tile) => useWorld.getState().setSelected(tile),
+    });
+    if (this.disposed) return;
 
     const clock = new ClockModel(snapshot, gameData.timing.ticksPerSecond, performance.now());
     this.clock = clock;
@@ -100,10 +136,12 @@ export class GameClient {
       const hour = (gameSecondsAt(tick, gameData) % 86_400) / 3600;
       const season = gameData.seasons[calendar.seasonIndex] as SeasonDef;
       renderer.applyDaylight(computeDaylight(hour, season));
+      renderer.setSeason(season.id);
 
       if (now - lastHud >= HUD_INTERVAL_MS) {
         lastHud = now;
         useHud.getState().setTime(clock.current, calendar);
+        useWorld.getState().setView(renderer.viewFootprint());
       }
       if (useSettings.getState().showFps && now - lastFps >= FPS_INTERVAL_MS) {
         lastFps = now;
@@ -134,6 +172,17 @@ export class GameClient {
     this.renderer?.camera.rotate(direction);
   }
 
+  /** Moves the camera to look at a ground position (tile coordinates). */
+  focusCamera(x: number, z: number): void {
+    this.renderer?.camera.focusOn(x, z);
+  }
+
+  /** Selects a tile (as if clicked) or clears the selection. */
+  selectTile(tile: number | null): void {
+    this.renderer?.select(tile);
+    useWorld.getState().setSelected(tile);
+  }
+
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
@@ -141,6 +190,7 @@ export class GameClient {
     this.host.dispose();
     this.renderer?.dispose();
     this.renderer = null;
+    useWorld.getState().setWorld(null);
   }
 
   private handleEvent(event: SimEvent): void {

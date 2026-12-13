@@ -7,7 +7,7 @@ import { createWorkerRuntime, WORKER_LOOP_INTERVAL_MS, type Scheduler } from './
 describe('InlineHost', () => {
   it('runs the simulation from elapsed time and publishes deltas', async () => {
     const host = new InlineHost();
-    const snapshot = await host.start({ seed: 'inline', difficulty: 'easy' });
+    const snapshot = await host.start({ seed: 'inline', difficulty: 'easy', worldSize: 'small' });
     expect(snapshot.clock.tick).toBe(0);
     const deltas: SimDelta[] = [];
     host.onDelta((d) => deltas.push(d));
@@ -20,7 +20,7 @@ describe('InlineHost', () => {
 
   it('assigns increasing sequence numbers', async () => {
     const host = new InlineHost();
-    await host.start({ seed: 'inline', difficulty: 'easy' });
+    await host.start({ seed: 'inline', difficulty: 'easy', worldSize: 'small' });
     expect([host.send({ type: 'pause' }), host.send({ type: 'resume' })]).toEqual([1, 2]);
   });
 });
@@ -58,7 +58,7 @@ describe('worker runtime', () => {
     const posted: WorkerToHostMessage[] = [];
     const handle = createWorkerRuntime((m) => posted.push(m), clock.scheduler);
 
-    handle({ type: 'start', config: { seed: 'worker', difficulty: 'normal' } });
+    handle({ type: 'start', config: { seed: 'worker', difficulty: 'normal', worldSize: 'small' } });
     expect(posted[0]).toMatchObject({ type: 'started', snapshot: { seed: 'worker' } });
 
     clock.advance(1000);
@@ -77,7 +77,7 @@ describe('worker runtime', () => {
     const clock = fakeScheduler();
     const post = vi.fn();
     const handle = createWorkerRuntime(post, clock.scheduler);
-    handle({ type: 'start', config: { seed: 'worker', difficulty: 'normal' } });
+    handle({ type: 'start', config: { seed: 'worker', difficulty: 'normal', worldSize: 'small' } });
     handle({ type: 'command', command: { seq: 1, command: { type: 'nope' } } as never });
     expect(post).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'invalidCommand' }));
     expect(clock.running).toBe(true);
@@ -91,7 +91,7 @@ describe('worker runtime', () => {
       clock.scheduler,
     )({
       type: 'start',
-      config: { seed: '', difficulty: 'normal' },
+      config: { seed: '', difficulty: 'normal', worldSize: 'small' },
     });
     expect(post).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
     expect(clock.running).toBe(false);
