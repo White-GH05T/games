@@ -13,6 +13,7 @@ packages/db/src/generated/
 .env
 .env.*
 !.env.example
+!.env.e2e
 
 # test output
 coverage/

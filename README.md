@@ -79,16 +79,16 @@ pnpm --filter @frontier/web dev
 
 ## Scripts
 
-| Command           | What it does                                                    |
-| ----------------- | --------------------------------------------------------------- |
-| `pnpm dev`        | Run every service in watch mode                                 |
-| `pnpm build`      | Build all Node packages and the production web bundle           |
-| `pnpm typecheck`  | Type-check every project                                        |
-| `pnpm lint`       | ESLint (includes the simulation purity rules)                   |
-| `pnpm format`     | Prettier                                                        |
-| `pnpm test`       | Unit and integration tests (API tests need `TEST_DATABASE_URL`) |
-| `pnpm test:e2e`   | Playwright tests against the built app (run `pnpm build` first) |
-| `pnpm db:migrate` | Create/apply a Prisma migration in development                  |
+| Command           | What it does                                                        |
+| ----------------- | ------------------------------------------------------------------- |
+| `pnpm dev`        | Run every service in watch mode                                     |
+| `pnpm build`      | Build all Node packages and the production web bundle               |
+| `pnpm typecheck`  | Type-check every project                                            |
+| `pnpm lint`       | ESLint (includes the simulation purity rules)                       |
+| `pnpm format`     | Prettier                                                            |
+| `pnpm test`       | Unit and integration tests (API tests need `TEST_DATABASE_URL`)     |
+| `pnpm test:e2e`   | Playwright tests against the built app (run `pnpm build:e2e` first) |
+| `pnpm db:migrate` | Create/apply a Prisma migration in development                      |
 
 The Playwright tests start `vite preview` and the game server themselves. To use an
 already installed Chromium instead of Playwright's download, set

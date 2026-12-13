@@ -9,6 +9,8 @@
   "scripts": {
     "build:packages": "tsc -b",
     "build": "tsc -b && pnpm --filter @frontier/web build",
+    "build:web": "pnpm --filter @frontier/web build",
+    "build:e2e": "tsc -b && pnpm --filter @frontier/web build --mode e2e",
     "dev": "tsc -b && concurrently -k -n tsc,api,game,web -c gray,blue,magenta,green \"tsc -b -w --preserveWatchOutput\" \"pnpm --filter @frontier/api dev\" \"pnpm --filter @frontier/game-server dev\" \"pnpm --filter @frontier/web dev\"",
     "typecheck": "tsc -b && pnpm --filter @frontier/web typecheck",
     "lint": "eslint .",

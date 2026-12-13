@@ -2,7 +2,7 @@ import { defineConfig, devices } from '@playwright/test';
 
 /**
  * End-to-end tests run against the production build of the web app (`vite preview`) and
- * the built game server. Run `pnpm build` first.
+ * the built game server. Run `pnpm build:e2e` first (a production build wired to local services).
  */
 const executablePath = process.env.PLAYWRIGHT_CHROMIUM_PATH;
 

@@ -12,7 +12,8 @@ export interface ServiceStatus {
 export const gameServerHttpUrl = (wsUrl: string): string =>
   wsUrl.replace(/^ws(s?):\/\//, 'http$1://');
 
-async function probe(url: string, signal: AbortSignal): Promise<ServiceState> {
+async function probe(url: string | null, signal: AbortSignal): Promise<ServiceState> {
+  if (url === null) return 'offline';
   try {
     const response = await fetch(url, { signal, cache: 'no-store' });
     if (!response.ok) return 'offline';
@@ -36,8 +37,11 @@ export function useServiceStatus(): ServiceStatus {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), TIMEOUT_MS);
       const [api, gameServer] = await Promise.all([
-        probe(`${config.apiUrl}/api/health`, controller.signal),
-        probe(`${gameServerHttpUrl(config.gameServerUrl)}/health`, controller.signal),
+        probe(config.apiUrl && `${config.apiUrl}/api/health`, controller.signal),
+        probe(
+          config.gameServerUrl && `${gameServerHttpUrl(config.gameServerUrl)}/health`,
+          controller.signal,
+        ),
       ]);
       clearTimeout(timeout);
       if (!cancelled) setStatus({ api, gameServer });

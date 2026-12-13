@@ -71,8 +71,13 @@ export class GameClient {
   private constructor(private readonly host: SimulationHost) {}
 
   static async boot(canvas: HTMLCanvasElement, launch: GameLaunchConfig): Promise<GameClient> {
+    if (launch.host === 'server' && !config.gameServerUrl) {
+      throw new Error('This build has no game server configured. Start a single-player game.');
+    }
     const host =
-      launch.host === 'server' ? new RemoteHost(config.gameServerUrl) : new LocalWorkerHost();
+      launch.host === 'server' && config.gameServerUrl
+        ? new RemoteHost(config.gameServerUrl)
+        : new LocalWorkerHost();
     const client = new GameClient(host);
     try {
       await client.init(canvas, launch);

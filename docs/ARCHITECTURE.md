@@ -381,7 +381,11 @@ NestJS modules: `config` (zod-validated env), `health`, `auth`, `users`/`profile
 
 ## 12. Deployment
 
-- `apps/web` → Vercel (static Vite build; env: API URL, game-server WS URL).
+- `apps/web` → Vercel (static Vite build; env: API URL, game-server WS URL). The project's
+  root directory is `apps/web`; `apps/web/vercel.json` installs the workspace and runs
+  `pnpm build:web`. A production build without `VITE_API_URL`/`VITE_GAME_SERVER_URL` runs
+  single-player only and never probes the visitor's machine; `pnpm build:e2e` builds the
+  same bundle wired to local services for the e2e tests.
 - `apps/api` and `apps/game-server` → Dockerfiles for any Node host (Fly.io, Railway, Render,
   or a VM); managed PostgreSQL and Redis.
 - CI on GitHub Actions: typecheck, lint, unit tests, build, API integration, e2e smoke.
