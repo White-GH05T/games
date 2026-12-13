@@ -1,0 +1,178 @@
+import {
+  assertValidGameData,
+  DIFFICULTY_IDS,
+  gameData as builtInGameData,
+  type DifficultyId,
+  type GameData,
+} from '@frontier/game-data';
+import {
+  PROTOCOL_VERSION,
+  type Command,
+  type CommandEnvelope,
+  type PlayerId,
+  type RejectionCode,
+} from '@frontier/shared';
+import { applyCommand } from './commands.js';
+import type { SimEvent } from './events.js';
+import { hashValue } from './hash.js';
+import { RngStreams } from './rng.js';
+import type { ClockView, SimDelta, SimSnapshot, SimState } from './state.js';
+import { calendarSystem } from './systems/calendar-system.js';
+import type { System, SystemContext } from './systems/system.js';
+
+export const MAX_SEED_LENGTH = 64;
+
+export interface NewGameConfig {
+  readonly seed: string;
+  readonly difficulty: DifficultyId;
+}
+
+export interface SimulationOptions extends NewGameConfig {
+  readonly data?: GameData;
+  /**
+   * Decides whether a player may issue a command. Single-player allows everything;
+   * multiplayer rooms supply role-based permissions.
+   */
+  readonly authorize?: (playerId: PlayerId, command: Command) => boolean;
+}
+
+/** Systems in execution order. Order is part of the game rules: do not reorder casually. */
+const SYSTEMS: readonly System[] = [calendarSystem];
+
+const validatedData = new WeakSet<GameData>();
+
+export function normalizeSeed(seed: string): string {
+  const trimmed = seed.trim();
+  if (trimmed.length === 0) throw new RangeError('Seed must not be empty.');
+  if (trimmed.length > MAX_SEED_LENGTH) {
+    throw new RangeError(`Seed must be at most ${MAX_SEED_LENGTH} characters.`);
+  }
+  return trimmed;
+}
+
+/**
+ * The authoritative game simulation. Pure and deterministic: no timers, no I/O, no
+ * global randomness. A host decides when to call `step()`.
+ */
+export class Simulation {
+  readonly data: GameData;
+  private readonly state: SimState;
+  private readonly rng: RngStreams;
+  private readonly authorize: (playerId: PlayerId, command: Command) => boolean;
+  private readonly ctx: SystemContext;
+  private queue: CommandEnvelope[] = [];
+  private pendingEvents: SimEvent[] = [];
+  private lastClock: ClockView;
+  private lastDeltaTick: number;
+
+  constructor(options: SimulationOptions) {
+    this.data = options.data ?? builtInGameData;
+    if (!validatedData.has(this.data)) {
+      assertValidGameData(this.data);
+      validatedData.add(this.data);
+    }
+    if (!DIFFICULTY_IDS.includes(options.difficulty)) {
+      throw new RangeError(`Unknown difficulty "${String(options.difficulty)}".`);
+    }
+    const seed = normalizeSeed(options.seed);
+    this.state = { seed, difficulty: options.difficulty, tick: 0, speed: 1, paused: false };
+    this.rng = new RngStreams(seed);
+    this.authorize = options.authorize ?? (() => true);
+    this.ctx = {
+      data: this.data,
+      rng: this.rng,
+      emit: (event) => this.pendingEvents.push(event),
+    };
+    this.lastClock = this.clock();
+    this.lastDeltaTick = this.state.tick;
+  }
+
+  get tick(): number {
+    return this.state.tick;
+  }
+
+  get paused(): boolean {
+    return this.state.paused;
+  }
+
+  get speed(): SimState['speed'] {
+    return this.state.speed;
+  }
+
+  /** Queues a command to be applied at the next tick boundary. */
+  enqueue(envelope: CommandEnvelope): void {
+    this.queue.push(envelope);
+  }
+
+  /**
+   * Applies queued commands. Called at the start of every tick, and by hosts while the
+   * game is paused so that commands (including "resume") still take effect.
+   */
+  processCommands(): void {
+    if (this.queue.length === 0) return;
+    const queue = this.queue;
+    this.queue = [];
+    for (const envelope of queue) {
+      const reject = (code: RejectionCode, reason: string): void =>
+        this.ctx.emit({
+          type: 'commandRejected',
+          tick: this.state.tick,
+          playerId: envelope.playerId,
+          seq: envelope.seq,
+          command: envelope.command.type,
+          code,
+          reason,
+        });
+      if (!this.authorize(envelope.playerId, envelope.command)) {
+        reject('notPermitted', 'You do not have permission to do that.');
+        continue;
+      }
+      const result = applyCommand(this.state, envelope);
+      if (!result.ok) reject(result.error.code, result.error.reason);
+    }
+  }
+
+  /** Advances the simulation by exactly one tick. */
+  step(): void {
+    this.processCommands();
+    this.state.tick += 1;
+    for (const system of SYSTEMS) system.update(this.state, this.ctx);
+  }
+
+  /** Returns everything that changed since the previous call, or null if nothing did. */
+  takeDelta(): SimDelta | null {
+    const clock = this.clock();
+    const clockChanged =
+      clock.speed !== this.lastClock.speed || clock.paused !== this.lastClock.paused;
+    const tickChanged = this.state.tick !== this.lastDeltaTick;
+    if (!clockChanged && !tickChanged && this.pendingEvents.length === 0) return null;
+    const delta: SimDelta = {
+      tick: this.state.tick,
+      ...(clockChanged ? { clock } : {}),
+      events: this.pendingEvents,
+    };
+    this.pendingEvents = [];
+    this.lastClock = clock;
+    this.lastDeltaTick = this.state.tick;
+    return delta;
+  }
+
+  snapshot(): SimSnapshot {
+    return {
+      protocolVersion: PROTOCOL_VERSION,
+      gameDataVersion: this.data.version,
+      seed: this.state.seed,
+      difficulty: this.state.difficulty,
+      clock: this.clock(),
+    };
+  }
+
+  /** Stable hash of the full authoritative state, including RNG streams. */
+  hash(): string {
+    return hashValue({ state: this.state, rng: this.rng.getState() });
+  }
+
+  private clock(): ClockView {
+    return { tick: this.state.tick, speed: this.state.speed, paused: this.state.paused };
+  }
+}
