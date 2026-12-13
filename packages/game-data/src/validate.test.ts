@@ -64,3 +64,51 @@ describe('validateGameData', () => {
     expect(validateGameData(data).some((i) => i.startsWith('seasons: expected order'))).toBe(true);
   });
 });
+
+describe('world definitions', () => {
+  const clone = (): GameData => structuredClone(gameData) as GameData;
+
+  it('rejects out-of-order elevation levels', () => {
+    const data = clone();
+    (data.worldGen.levels as { rocky: number }).rocky = 0.1;
+    expect(
+      validateGameData(data).some((i) => i.includes('levels must be strictly increasing')),
+    ).toBe(true);
+  });
+
+  it('rejects world sizes that do not fit render chunks', () => {
+    const data = clone();
+    (data.worldGen.sizes as { small: number }).small = 100;
+    expect(validateGameData(data).some((i) => i.startsWith('worldGen.sizes.small'))).toBe(true);
+  });
+
+  it('rejects land vegetation on water and fish on land', () => {
+    const data = clone();
+    (data.worldGen as { vegetation: unknown[] }).vegetation = [
+      { biome: 'lake', node: 'oak', density: 0.1 },
+      { biome: 'forest', node: 'fishShoal', density: 0.1 },
+    ];
+    const issues = validateGameData(data);
+    expect(issues).toContain('worldGen.vegetation[0]: "oak" does not belong on "lake"');
+    expect(issues).toContain('worldGen.vegetation[1]: "fishShoal" does not belong on "forest"');
+  });
+
+  it('rejects vegetation densities above 100% for a biome', () => {
+    const data = clone();
+    (data.worldGen as { vegetation: unknown[] }).vegetation = [
+      { biome: 'forest', node: 'oak', density: 0.7 },
+      { biome: 'forest', node: 'berryBush', density: 0.5 },
+    ];
+    expect(validateGameData(data)).toContain(
+      'worldGen.vegetation: densities for "forest" sum to more than 1',
+    );
+  });
+
+  it('rejects points of interest on water', () => {
+    const data = clone();
+    (data.poiKinds.ruins as { biomes: string[] }).biomes = ['lake'];
+    expect(validateGameData(data)).toContain(
+      'poiKinds.ruins: cannot be placed on water biome "lake"',
+    );
+  });
+});

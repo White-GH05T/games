@@ -2,6 +2,12 @@ import type { z } from 'zod';
 import type { GameData } from './game-data.js';
 import { SEASON_IDS } from './ids.js';
 import {
+  BiomeDefSchema,
+  NodeKindDefSchema,
+  PoiKindDefSchema,
+  WorldGenDefSchema,
+} from './world-schemas.js';
+import {
   DifficultyDefSchema,
   ResourceDefSchema,
   SeasonDefSchema,
@@ -54,6 +60,49 @@ export function validateGameData(data: GameData): string[] {
   }
 
   check('timing', TimingDefSchema, data.timing);
+
+  const keyed = <T extends { id: string }>(
+    table: string,
+    records: Record<string, T>,
+    schema: z.ZodType,
+  ) => {
+    for (const [key, def] of Object.entries(records)) {
+      check(`${table}.${key}`, schema, def);
+      if (def.id !== key) issues.push(`${table}.${key}: id "${def.id}" does not match its key`);
+    }
+  };
+  keyed('biomes', data.biomes, BiomeDefSchema);
+  keyed('nodeKinds', data.nodeKinds, NodeKindDefSchema);
+  keyed('poiKinds', data.poiKinds, PoiKindDefSchema);
+  check('worldGen', WorldGenDefSchema, data.worldGen);
+
+  for (const [key, node] of Object.entries(data.nodeKinds)) {
+    if (!(node.resource in data.resources)) {
+      issues.push(`nodeKinds.${key}: unknown resource "${node.resource}"`);
+    }
+    if (node.amount.min > node.amount.max)
+      issues.push(`nodeKinds.${key}: amount.min exceeds amount.max`);
+  }
+  for (const [key, poi] of Object.entries(data.poiKinds)) {
+    for (const biome of poi.biomes) {
+      if (data.biomes[biome]?.water)
+        issues.push(`poiKinds.${key}: cannot be placed on water biome "${biome}"`);
+    }
+  }
+  data.worldGen.vegetation.forEach((rule, i) => {
+    const biome = data.biomes[rule.biome];
+    const node = data.nodeKinds[rule.node];
+    if (biome && node && biome.water !== (node.id === 'fishShoal')) {
+      issues.push(`worldGen.vegetation[${i}]: "${rule.node}" does not belong on "${rule.biome}"`);
+    }
+  });
+  const perBiome = new Map<string, number>();
+  for (const rule of data.worldGen.vegetation) {
+    perBiome.set(rule.biome, (perBiome.get(rule.biome) ?? 0) + rule.density);
+  }
+  for (const [biome, total] of perBiome) {
+    if (total > 1) issues.push(`worldGen.vegetation: densities for "${biome}" sum to more than 1`);
+  }
 
   return issues;
 }

@@ -28,3 +28,37 @@ export type SeasonId = (typeof SEASON_IDS)[number];
 
 export const AGE_IDS = ['primitive', 'agricultural', 'industrial', 'advanced'] as const;
 export type AgeId = (typeof AGE_IDS)[number];
+
+export const BIOME_IDS = [
+  'lake',
+  'river',
+  'shore',
+  'marsh',
+  'grassland',
+  'meadow',
+  'forest',
+  'pineForest',
+  'rocky',
+  'mountain',
+  'snow',
+] as const;
+export type BiomeId = (typeof BIOME_IDS)[number];
+
+/** Harvestable things placed on the map by world generation. */
+export const NODE_KIND_IDS = [
+  'oak',
+  'pine',
+  'berryBush',
+  'rock',
+  'ironOre',
+  'clayPit',
+  'fishShoal',
+] as const;
+export type NodeKindId = (typeof NODE_KIND_IDS)[number];
+
+/** Points of interest: places to explore (Phase 7) or threats (Phase 8). */
+export const POI_KIND_IDS = ['ruins', 'wolfDen', 'banditCamp'] as const;
+export type PoiKindId = (typeof POI_KIND_IDS)[number];
+
+export const WORLD_SIZE_IDS = ['small', 'medium', 'large'] as const;
+export type WorldSizeId = (typeof WORLD_SIZE_IDS)[number];
