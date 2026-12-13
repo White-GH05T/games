@@ -1,0 +1,330 @@
+# Architecture
+
+Status: **Proposed** (Phase 0 — planning). This document is the source of truth for how the
+game is structured. Update it whenever a decision below changes, and record the reason.
+
+Working title: **Frontier** (placeholder; rename freely).
+
+---
+
+## 1. Guiding principles
+
+1. **One simulation, many hosts.** All gameplay rules live in a single, pure TypeScript
+   simulation package. The same code runs in a browser Web Worker (offline single-player),
+   in a Colyseus room (multiplayer, server-authoritative) and in tests. The UI and renderer
+   never decide game outcomes.
+2. **Clients send intents, never state.** Every player action is a typed, validated
+   *command* (`PlaceBuilding`, `AssignWorker`, …). The simulation validates it and either
+   applies it at a tick boundary or rejects it with a reason. Resource quantities, combat
+   results and research progress are only ever computed by the simulation.
+3. **Data-driven balance.** Buildings, resources, professions, crops, technologies, events
+   and difficulty modifiers are declared in `packages/game-data`, validated by zod schemas.
+   Systems read numbers from definitions; no balance constants in system code.
+4. **Simulation rate ≠ frame rate.** The simulation advances on a fixed tick. The renderer
+   interpolates between simulation states at display rate. React UI updates at a throttled
+   rate (~4 Hz), not per frame.
+5. **Deterministic by construction.** Seeded RNG streams, integer resource arithmetic, no
+   `Math.random`, `Date.now` or iteration over unordered collections inside the simulation.
+   Same seed + same command log ⇒ same state hash.
+6. **Performance is a feature.** Budgets are defined up front (§11) and checked
+   continuously, not at the end.
+
+---
+
+## 2. Repository layout (pnpm workspace monorepo)
+
+```
+games/
+├─ apps/
+│  ├─ web/            React + Vite + Babylon.js + Tailwind + Zustand client (Vercel)
+│  ├─ api/            NestJS REST API: auth, profiles, cloud saves, achievements
+│  └─ game-server/    Colyseus server: multiplayer rooms running the shared simulation
+├─ packages/
+│  ├─ shared/         Cross-cutting types: IDs, Result, command/event protocol, zod helpers
+│  ├─ game-data/      Data definitions + zod schemas + cross-reference validation
+│  ├─ simulation/     Deterministic game simulation (world gen, systems, saves, migrations)
+│  ├─ db/             Prisma schema, migrations and generated client (used by api + game-server)
+│  └─ config/         Shared tsconfig / eslint / vitest presets
+├─ e2e/               Playwright end-to-end tests
+├─ docs/              Architecture, roadmap, ADRs
+├─ docker-compose.yml PostgreSQL + Redis for local development
+└─ .github/workflows  CI (typecheck, lint, test, build, e2e smoke)
+```
+
+Why a monorepo: the simulation and protocol types must be identical in the browser, the
+game server and tests. Workspaces give that without publishing packages. Task running uses
+`pnpm -r` (topological); Turborepo can be added later if build times justify it.
+
+Dependency direction (enforced by lint rules — arrows mean "may import"):
+
+```
+apps/web ─────────┐
+apps/game-server ─┼──► packages/simulation ──► packages/game-data ──► packages/shared
+apps/api ─────────┘            │                                        ▲
+     │                         └────────────────────────────────────────┘
+     └──► packages/db  (game-server also uses db)
+```
+
+`packages/simulation` must never import Babylon, React, DOM APIs, Node APIs, Colyseus or Prisma.
+
+---
+
+## 3. Runtime topology
+
+```
+ ┌──────────────────────────── Browser ────────────────────────────┐
+ │  React UI (screens, HUD)  ◄── Zustand stores (throttled)         │
+ │        │ intents                     ▲                           │
+ │        ▼                             │ view model                │
+ │  GameClient ──commands──► SimulationHost ──deltas/events──┐      │
+ │        │                    │                             │      │
+ │        ▼                    ├─ LocalWorkerHost ──► Web Worker (simulation)   [offline SP]
+ │  Babylon renderer           └─ RemoteHost ──WebSocket──┐  │      │
+ │  (reads view model, interpolates)                      │  │      │
+ └────────────────────────────────────────────────────────┼──┼──────┘
+                                                          ▼
+                       ┌──────────── game-server (Colyseus) ─────────────┐
+                       │ CoopSettlementRoom / CompetitiveWorldRoom        │
+                       │   runs packages/simulation authoritatively       │
+                       │   validates commands, broadcasts deltas          │
+                       └───────┬───────────────────────────┬─────────────┘
+                               │ Prisma (snapshots)        │ presence/driver (scale-out)
+                               ▼                           ▼
+   apps/api (NestJS) ──► PostgreSQL                      Redis
+   auth, profiles, saves, achievements
+```
+
+Authentication: the API issues JWTs signed with an asymmetric key (EdDSA). The game server
+only holds the public key and verifies tokens in Colyseus `onAuth`.
+
+---
+
+## 4. Simulation core (`packages/simulation`)
+
+### 4.1 State model
+
+- **World** — immutable-per-seed terrain (heightmap, biome, moisture, fertility, water,
+  resource deposits) generated from `(seed, worldGenConfig)`, plus a mutable overlay of
+  changes (harvested trees, depleted deposits, built tiles, revealed fog).
+- **Entities** — survivors, buildings, resource nodes, animals, hostile units, expeditions.
+  Survivors and other high-count entities use struct-of-arrays component stores keyed by
+  dense numeric IDs (cache-friendly, cheap to diff). Low-count entities use typed maps.
+- **Economy** — per-settlement stockpiles stored as integers in milli-units (×1000) to avoid
+  float drift; capacity derived from storage buildings.
+- **Settlements** — one per player in competitive mode, one shared in co-op and single-player.
+
+### 4.2 Tick pipeline
+
+Fixed tick (default 10 ticks/s real time at 1× speed; game-time per tick is configured in
+`game-data`). Speed multipliers run more ticks per real second; pause runs none. Systems
+run in a fixed order:
+
+1. Apply queued commands (validated; rejections emitted as events)
+2. Time & calendar (day/night, season)
+3. Weather
+4. Needs (hunger, thirst, energy, health, morale)
+5. AI decision-making — **staggered**: each survivor re-plans every N ticks, bucketed by ID,
+   so cost per tick is constant regardless of population
+6. Pathfinding requests (budgeted per tick; results cached)
+7. Movement
+8. Work & production, construction, agriculture
+9. Threats & combat
+10. Economy settlement (consumption, spoilage, capacity clamps)
+11. Research, exploration, fog of war
+12. Events, notifications, achievements; delta emission
+
+Each system is a module with `(state, ctx) => void` and its own RNG stream
+(`rng.fork('weather')`) so adding a random call in one system does not perturb others.
+
+### 4.3 Commands, events, deltas
+
+- `Command` — discriminated union, zod-validated at the transport boundary *and* checked
+  against game rules inside the simulation (permissions, cost, placement, prerequisites).
+- `SimEvent` — things that happened (building completed, survivor starving, raid spotted).
+  Drives notifications, sound and achievements.
+- `Delta` — changed entities/fields since the last emitted delta. Full `Snapshot` on load,
+  join and reconnect. Both are serializable and transport-agnostic.
+- `stateHash()` — stable hash of the canonical state for determinism tests and desync detection.
+
+### 4.4 Simulation hosts
+
+```ts
+interface SimulationHost {
+  start(init: NewGame | LoadedSave | JoinRoom): Promise<Snapshot>;
+  send(command: Command): void;
+  onDelta(cb: (d: Delta) => void): Unsubscribe;
+  onEvent(cb: (e: SimEvent) => void): Unsubscribe;
+  setSpeed(speed: SimSpeed): void;   // rejected in multiplayer unless host/permitted
+  save(): Promise<SaveFile>;
+  dispose(): void;
+}
+```
+
+- `LocalWorkerHost` — offline single-player; simulation in a Web Worker so rendering stays
+  smooth. Required by the spec: single-player must work without a server.
+- `RemoteHost` — Colyseus client; used for multiplayer and, optionally, server-hosted
+  single-player (which is what makes achievements/leaderboards trustworthy — offline saves
+  are only trusted for the player's own progress).
+- `InlineHost` — same thread, used by unit tests and headless benchmarks.
+
+### 4.5 World generation
+
+Seeded value/simplex noise (implemented in-package, seeded via our PRNG) → layered height,
+moisture and temperature fields → biome classification → hydrology (river carving by
+downhill flow from high sources, lakes at local minima) → resource placement driven by biome
+rules in `game-data` (forests ⇒ wood/game, mountains ⇒ stone/iron/clay, rivers ⇒ water/fish,
+fertile plains ⇒ farmland) → points of interest (abandoned settlements, danger zones) with a
+start-area fairness pass (guaranteed water, wood, stone and farmland within radius).
+Map sizes are configurable (default 256×256 tiles). Terrain is regenerated from the seed on
+load; saves only store the overlay.
+
+### 4.6 Navigation
+
+Tile grid with movement costs per terrain/building. A* with a binary heap for individual
+paths, flow fields for frequent shared destinations (storage, town centre), path caching
+invalidated by chunk version, and a per-tick path-request budget. Hierarchical pathfinding
+(chunk-level abstract graph) if large maps need it.
+
+### 4.7 Saves and migrations
+
+`SaveFile = { formatVersion, gameDataVersion, seed, difficulty, tick, overlay, entities, … }`,
+serialized and gzip-compressed (fflate). Migrations are pure functions `vN → vN+1` chained
+on load, each with a fixture test. Saves are never silently discarded on version mismatch.
+
+---
+
+## 5. Game data (`packages/game-data`)
+
+- TypeScript modules exporting typed definitions: `resources`, `buildings`, `professions`,
+  `crops`, `animals`, `technologies`, `ages`, `weather`, `events`, `threats`, `difficulty`,
+  `achievements`, `worldgen`.
+- zod schemas validate every definition at test/build time, plus cross-reference checks:
+  costs reference existing resources, tech prerequisites form a DAG, every building's
+  production chain is reachable from the tech tree, etc.
+- Definition IDs are string-literal unions, so a typo in a building ID is a compile error.
+- Difficulty is a set of multipliers applied to definitions, never `if (hard)` branches.
+
+---
+
+## 6. Client (`apps/web`)
+
+Layers, each with one responsibility:
+
+| Layer | Responsibility | Talks to |
+|---|---|---|
+| **Screens / UI** (React, Tailwind) | Menus, HUD, panels, dialogs | Zustand stores, GameClient intents |
+| **State** (Zustand) | `appStore` (screen, settings, auth), `hudStore` (throttled economy/pop/time), `selectionStore`, `notificationStore` | Written by GameClient |
+| **GameClient** | Owns the `SimulationHost`, maintains the view model from deltas, turns intents into commands | Host, renderer, stores |
+| **Renderer** (Babylon) | Scene, camera, terrain, instances, lighting, weather FX, interpolation | Reads view model; emits picks |
+| **Input** | Pointer/keyboard → camera moves or intents (select, place, rotate) | Renderer (picking), GameClient |
+
+Rules: React never holds Babylon objects; the renderer never reads React state; per-frame
+data never goes through Zustand.
+
+Rendering approach:
+
+- Engine: WebGPU when supported, WebGL2 fallback. ES-module subpath imports from
+  `@babylonjs/core` for tree-shaking; the game route is code-split from the menus.
+- Camera: isometric `ArcRotateCamera` with locked pitch, 90° rotation snaps (Q/E), zoom
+  limits, WASD/edge/drag panning with smoothing, clamped to map bounds; optional orthographic mode.
+- Terrain: 32×32-tile chunks, one mesh per chunk with vertex colours/splat blend, rebuilt
+  only when a chunk's version changes; per-chunk frustum culling; distant chunks use
+  lower-resolution LODs.
+- Vegetation, rocks, props, crops: thin instances per type per chunk; LOD and impostors at distance.
+- Characters: one skinned base model with baked animation, instanced where possible;
+  animation state driven by simulation task state.
+- Lighting: sun/moon directional light on a day cycle, hemispheric ambient, cascaded shadow
+  map with limited distance, fog tinted by time/weather.
+- Water: custom material (depth tint, scrolling normals, shoreline foam).
+- Weather: GPU particle systems (rain, snow), lightning flashes, wind on vegetation shaders,
+  seasonal palette shifts.
+- Picking: ray-vs-heightmap math on the grid (no mesh picking for terrain); building/unit
+  picking against instance bounds.
+- Art: stylized low-poly; procedural geometry first, then original or CC0 glTF assets
+  compressed with meshopt/Draco and KTX2 textures, lazy-loaded per age/biome.
+
+---
+
+## 7. Backend API (`apps/api`)
+
+NestJS modules: `config` (zod-validated env), `health`, `auth`, `users`/`profiles`,
+`saves`, `achievements`, `worlds` (multiplayer world metadata), `prisma`.
+
+- Passwords: argon2id. Access JWT (15 min) + rotating refresh tokens stored hashed with
+  reuse detection. Guest accounts are real user rows flagged `isGuest`, upgradable to full
+  accounts without losing data.
+- Validation on every DTO, rate limiting, helmet, strict CORS allowlist.
+- Initial Prisma models: `User`, `RefreshToken`, `Profile`, `SaveGame`, `Achievement`,
+  `UserAchievement`, `World`, `WorldMember`. Migrations are committed; never edited after merge.
+
+## 8. Multiplayer (`apps/game-server`)
+
+- Colyseus rooms: built-in lobby, `CoopSettlementRoom`, `CompetitiveWorldRoom`.
+- The room instantiates the shared simulation and runs the tick loop server-side.
+- Sync strategy: Colyseus Schema for room metadata (players, roles, ready state,
+  permissions); simulation world state sent as compact deltas from the shared simulation
+  (msgpack), batched to ~5 Hz, with interest management by viewport/territory in
+  competitive mode. Rationale: mirroring the full simulation into Schema classes would
+  duplicate the model. **To be validated by a spike at the start of Phase 10.**
+- Reconnection via `allowReconnection` with a grace window, full snapshot on rejoin.
+- Anti-cheat: commands only; server-side rule validation; per-client rate limits and
+  sequence numbers; permission checks per role (owner, builder, explorer, military).
+- Persistence: periodic room snapshots to PostgreSQL via `packages/db`.
+- Scale-out: Redis presence/driver when more than one game-server process is needed.
+
+## 9. Persistence summary
+
+| Data | Where |
+|---|---|
+| Offline single-player saves | IndexedDB in the browser (autosave + manual slots) |
+| Cloud saves (logged-in) | PostgreSQL via API |
+| Multiplayer worlds | PostgreSQL snapshots written by game-server |
+| Settings | localStorage (synced to profile when logged in) |
+| Presence / room routing (scale-out) | Redis |
+
+## 10. Testing strategy
+
+- **Vitest** unit tests for every simulation system, world generation (seed stability),
+  game-data validation, save migrations.
+- **Determinism tests**: replay a recorded command log from a seed; assert the state hash.
+- **Simulation benchmarks**: headless `InlineHost` runs (e.g. 200 survivors × 10 game days)
+  with a tick-time budget assertion in CI.
+- **API integration tests** against a real PostgreSQL (docker-compose in dev, service
+  container in CI).
+- **Game-server tests** with `@colyseus/testing`.
+- **Playwright** e2e: menu flow, new game, world renders, simulation clock advances,
+  build-and-produce happy path, save/load round trip.
+
+## 11. Performance budgets
+
+| Metric | Target |
+|---|---|
+| Frame rate | 60 FPS on a mid-range laptop iGPU at 1080p, 150 survivors / 400 buildings |
+| Simulation tick | < 4 ms average at 200 survivors (worker or server) |
+| Draw calls | < 300 in a typical view |
+| Initial JS (menus) | < 300 KB gzip; game route lazy-loaded |
+| Network (co-op) | < 20 KB/s per client in steady state |
+
+## 12. Deployment
+
+- `apps/web` → Vercel (static Vite build; env: API URL, game-server WS URL).
+- `apps/api` and `apps/game-server` → Dockerfiles for any Node host (Fly.io, Railway, Render,
+  or a VM); managed PostgreSQL and Redis.
+- CI on GitHub Actions: typecheck, lint, unit tests, build, API integration, e2e smoke.
+
+## 13. Decisions (ADR-lite)
+
+| # | Decision | Reason |
+|---|---|---|
+| 1 | pnpm workspace monorepo | Shared simulation/protocol across browser, server, tests |
+| 2 | Pure deterministic simulation package with pluggable hosts | Offline SP + authoritative MP from one codebase |
+| 3 | Offline SP runs the sim in a Web Worker | Keeps the render thread free; works without a server |
+| 4 | Integer milli-unit resources, seeded RNG streams | Determinism, no float drift |
+| 5 | Custom deltas for world state, Schema for room metadata | Avoid duplicating the model in Schema (pending Phase 10 spike) |
+| 6 | Asymmetric JWT signing | Game server verifies without holding the signing secret |
+| 7 | Saves store overlay, not terrain | Small saves; terrain regenerates from seed |
+| 8 | Prisma 7.x (stable), not 8.0 RC | Avoid release-candidate ORM in a long-lived project |
+
+## 14. Technical risks
+
+See `docs/ROADMAP.md` § Risks.
