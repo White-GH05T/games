@@ -1,0 +1,61 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-display: 'Georgia', 'Iowan Old Style', 'Palatino Linotype', ui-serif, serif;
+
+  --color-night: #0d1114;
+  --color-surface: #151b20;
+  --color-panel: rgb(18 23 28 / 0.86);
+  --color-edge: rgb(214 190 150 / 0.16);
+  --color-edge-strong: rgb(214 190 150 / 0.32);
+  --color-ink: #ece4d6;
+  --color-ink-muted: #a8a093;
+  --color-ink-faint: #6f6a61;
+  --color-ember: #e0a64b;
+  --color-ember-strong: #f0b95c;
+  --color-moss: #7fae6b;
+  --color-frost: #8cb8d8;
+  --color-danger: #e0735a;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    margin: 0;
+    background: var(--color-night);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+    user-select: none;
+  }
+  input,
+  select {
+    user-select: text;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-ember);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  .panel {
+    background: var(--color-panel);
+    border: 1px solid var(--color-edge);
+    border-radius: 0.75rem;
+    box-shadow: 0 10px 30px rgb(0 0 0 / 0.35);
+    backdrop-filter: blur(8px);
+  }
+  .menu-backdrop {
+    background:
+      radial-gradient(ellipse 80% 60% at 70% 20%, rgb(224 166 75 / 0.14), transparent 60%),
+      radial-gradient(ellipse 70% 70% at 15% 90%, rgb(127 174 107 / 0.12), transparent 60%),
+      linear-gradient(180deg, #11171b 0%, #0b0e10 100%);
+  }
+}

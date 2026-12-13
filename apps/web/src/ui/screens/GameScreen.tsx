@@ -1,0 +1,152 @@
+import type { SimSpeed } from '@frontier/shared';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { GameClient } from '../../game/GameClient';
+import { useApp } from '../../state/appStore';
+import { useHud } from '../../state/hudStore';
+import { useSettings } from '../../state/settingsStore';
+import { Button } from '../components/Button';
+import { InGameMenu } from '../hud/InGameMenu';
+import { Notifications } from '../hud/Notifications';
+import { StatusCorner } from '../hud/StatusCorner';
+import { TopBar } from '../hud/TopBar';
+
+const SPEED_KEYS: Record<string, SimSpeed> = { Digit1: 1, Digit2: 2, Digit3: 4 };
+
+export default function GameScreen() {
+  const launch = useApp((s) => s.launch);
+  const exitToMenu = useApp((s) => s.exitToMenu);
+  const status = useHud((s) => s.status);
+  const loadingStage = useHud((s) => s.loadingStage);
+  const error = useHud((s) => s.error);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const clientRef = useRef<GameClient | null>(null);
+  const pausedByMenu = useRef(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  // Boot the game. Each boot gets its own canvas so an aborted boot (e.g. React StrictMode's
+  // double effect in development) can never share a rendering context with the live one.
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!launch || !container) return;
+    const canvas = document.createElement('canvas');
+    canvas.className = 'block h-full w-full outline-none';
+    canvas.setAttribute('aria-label', 'Game world');
+    canvas.dataset.testid = 'game-canvas';
+    canvas.tabIndex = 0;
+    container.appendChild(canvas);
+
+    let cancelled = false;
+    useHud.getState().reset();
+    useHud.getState().setLoading('Preparing…');
+    GameClient.boot(canvas, launch).then(
+      (client) => {
+        if (cancelled) client.dispose();
+        else clientRef.current = client;
+      },
+      (err: unknown) => {
+        if (!cancelled)
+          useHud.getState().setError(err instanceof Error ? err.message : String(err));
+      },
+    );
+    return () => {
+      cancelled = true;
+      clientRef.current?.dispose();
+      clientRef.current = null;
+      canvas.remove();
+      useHud.getState().reset();
+    };
+  }, [launch]);
+
+  const openMenu = useCallback(() => {
+    const client = clientRef.current;
+    if (
+      client &&
+      launch?.host === 'local' &&
+      useSettings.getState().pauseOnMenu &&
+      !client.paused
+    ) {
+      client.send({ type: 'pause' });
+      pausedByMenu.current = true;
+    }
+    setMenuOpen(true);
+  }, [launch]);
+
+  const closeMenu = useCallback(() => {
+    if (pausedByMenu.current) clientRef.current?.send({ type: 'resume' });
+    pausedByMenu.current = false;
+    setMenuOpen(false);
+  }, []);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+      if (e.code === 'Escape') {
+        e.preventDefault();
+        if (menuOpen) closeMenu();
+        else openMenu();
+        return;
+      }
+      const client = clientRef.current;
+      if (!client || menuOpen) return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        client.togglePause();
+      } else if (e.code in SPEED_KEYS) {
+        client.setSpeed(SPEED_KEYS[e.code] as SimSpeed);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [menuOpen, openMenu, closeMenu]);
+
+  return (
+    <div className="relative h-full w-full bg-night">
+      <div ref={containerRef} className="absolute inset-0" />
+
+      {status === 'running' ? (
+        <>
+          <TopBar
+            onTogglePause={() => clientRef.current?.togglePause()}
+            onSetSpeed={(speed) => clientRef.current?.setSpeed(speed)}
+            onOpenMenu={openMenu}
+          />
+          <Notifications />
+          <StatusCorner />
+        </>
+      ) : null}
+
+      {status === 'loading' || status === 'idle' ? (
+        <div className="menu-backdrop absolute inset-0 grid place-items-center" role="status">
+          <div className="text-center">
+            <div className="font-display text-3xl">Founding your settlement</div>
+            <div className="mt-3 text-sm text-ink-muted" data-testid="loading-stage">
+              {loadingStage}
+            </div>
+            <div className="mx-auto mt-6 h-1 w-48 overflow-hidden rounded-full bg-white/10">
+              <div className="h-full w-1/3 animate-pulse rounded-full bg-ember" />
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {status === 'error' ? (
+        <div className="absolute inset-0 grid place-items-center bg-night/80 p-4">
+          <div className="panel max-w-md p-6" role="alert">
+            <h2 className="font-display text-2xl">Something went wrong</h2>
+            <p className="mt-3 text-sm text-ink-muted">{error}</p>
+            <div className="mt-6">
+              <Button variant="primary" onClick={exitToMenu}>
+                Back to main menu
+              </Button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {menuOpen && status === 'running' ? (
+        <InGameMenu onResume={closeMenu} onExit={exitToMenu} />
+      ) : null}
+    </div>
+  );
+}
