@@ -3,6 +3,9 @@
   "references": [
     { "path": "packages/shared" },
     { "path": "packages/game-data" },
-    { "path": "packages/simulation" }
+    { "path": "packages/simulation" },
+    { "path": "packages/db" },
+    { "path": "apps/api" },
+    { "path": "apps/game-server" }
   ]
 }

@@ -6,3 +6,8 @@ onlyBuiltDependencies:
   - '@prisma/engines'
   - prisma
   - esbuild
+  - msgpackr-extract
+
+# Optional peers (e.g. Colyseus's PM2/auth integrations) are installed explicitly when
+# needed instead of automatically.
+autoInstallPeers: false
