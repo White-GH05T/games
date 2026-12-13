@@ -17,3 +17,7 @@ export * from './world/generate.js';
 export * from './economy/economy.js';
 export * from './economy/ledger.js';
 export * from './economy/modifiers.js';
+export * from './buildings/buildings.js';
+export * from './buildings/placement.js';
+export * from './buildings/operations.js';
+export * from './commands.js';

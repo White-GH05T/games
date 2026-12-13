@@ -27,9 +27,14 @@ export const STORAGE_LABELS: Record<StorageKindId, string> = {
 };
 
 export const SOURCE_LABELS: Record<FlowSource, string> = {
+  production: 'Production',
+  crafting: 'Crafting',
   meals: 'Meals',
   heating: 'Heating',
   spoilage: 'Spoilage',
+  construction: 'Construction',
+  maintenance: 'Maintenance',
+  demolition: 'Demolition refunds',
   overflow: 'No storage room',
 };
 

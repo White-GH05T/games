@@ -25,7 +25,7 @@ describe('economy HUD model', () => {
   });
 
   it('shows held and primitive resources but hides later ones that are empty', () => {
-    const view = economyView(createEconomy('normal', gameData, 1), gameData);
+    const view = economyView(createEconomy('normal', gameData, 1));
     const visible = visibleResources(view, gameData);
     expect(visible).toContain('wood');
     expect(visible).toContain('food');
@@ -38,7 +38,7 @@ describe('economy HUD model', () => {
   });
 
   it('estimates days of supply at the current rates', () => {
-    const view = economyView(createEconomy('normal', gameData, 1), gameData);
+    const view = economyView(createEconomy('normal', gameData, 1));
     const [food, water, heat] = supplyOutlook(view, gameData, season('spring'), 'normal');
     const { startingResources, startingSurvivors } = gameData.difficulties.normal;
     const nutrition = (startingResources.food ?? 0) * (gameData.resources.food.nutrition ?? 0);
@@ -52,7 +52,7 @@ describe('economy HUD model', () => {
     recordFlow(economy.ledger, 'food', 'meals', -2_000);
     rollLedger(economy.ledger, 2);
     recordFlow(economy.ledger, 'food', 'spoilage', -500);
-    const view = economyView(economy, gameData);
+    const view = economyView(economy);
     const food = ledgerRows(view).find((r) => r.resource === 'food');
     expect(food).toMatchObject({ today: -500, yesterday: -2_000, bySource: { spoilage: -500 } });
     expect(usedSources(view.today)).toEqual(['spoilage']);

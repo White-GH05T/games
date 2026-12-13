@@ -31,6 +31,8 @@ export interface EconomyState {
    */
   survivors: number;
   ledger: LedgerState;
+  /** Milli-units each storage kind holds: the sum over completed buildings. */
+  capacity: Record<StorageKindId, number>;
   /** Incremented on every change; hosts use it to decide when to send the economy. */
   revision: number;
 }
@@ -43,13 +45,27 @@ export function createEconomy(difficulty: DifficultyId, data: GameData, day: num
     stock,
     survivors: def.startingSurvivors,
     ledger: { today: emptyDay(day), yesterday: null },
+    capacity: campCapacity(data),
     revision: 0,
   };
 }
 
-/** Milli-units a storage kind can hold. Storage buildings add to this in Phase 4. */
-export function capacityOf(kind: StorageKindId, data: GameData): number {
-  return toMilli(data.economy.campStorage[kind] ?? 0);
+/** Storage of the starting camp, before any other building completes. */
+export function campCapacity(data: GameData): Record<StorageKindId, number> {
+  const storage = data.buildings.camp.levels[0]?.storage ?? {};
+  return Object.fromEntries(
+    STORAGE_KIND_IDS.map((kind) => [kind, toMilli(storage[kind] ?? 0)]),
+  ) as Record<StorageKindId, number>;
+}
+
+/** Milli-units a storage kind can hold. */
+export const capacityOf = (state: EconomyState, kind: StorageKindId): number =>
+  state.capacity[kind];
+
+/** Milli-units of free room for a resource in its storage kind. */
+export function freeSpaceFor(state: EconomyState, data: GameData, resource: ResourceId): number {
+  const kind = data.resources[resource].storage;
+  return Math.max(0, capacityOf(state, kind) - storedIn(state, kind, data));
 }
 
 /** Milli-units currently held in a storage kind (all of its resources together). */
@@ -74,8 +90,7 @@ export function addResource(
     throw new RangeError(`addResource: amount must be a non-negative integer, got ${amount}`);
   }
   if (amount === 0) return 0;
-  const kind = data.resources[resource].storage;
-  const free = Math.max(0, capacityOf(kind, data) - storedIn(state, kind, data));
+  const free = freeSpaceFor(state, data, resource);
   const stored = Math.min(amount, free);
   state.stock[resource] += stored;
   recordFlow(state.ledger, resource, source, stored);
@@ -123,12 +138,10 @@ const copyDay = (day: LedgerDay): LedgerDay => ({
   unmet: { ...day.unmet },
 });
 
-export function economyView(state: EconomyState, data: GameData): EconomyView {
+export function economyView(state: EconomyState): EconomyView {
   return {
     stock: { ...state.stock },
-    capacity: Object.fromEntries(
-      STORAGE_KIND_IDS.map((kind) => [kind, capacityOf(kind, data)]),
-    ) as Record<StorageKindId, number>,
+    capacity: { ...state.capacity },
     survivors: state.survivors,
     today: copyDay(state.ledger.today),
     yesterday: state.ledger.yesterday ? copyDay(state.ledger.yesterday) : null,

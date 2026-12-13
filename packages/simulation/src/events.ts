@@ -1,4 +1,4 @@
-import type { SeasonId } from '@frontier/game-data';
+import type { BuildingId, NodeKindId, SeasonId } from '@frontier/game-data';
 import type { CommandType, PlayerId, RejectionCode } from '@frontier/shared';
 import type { NeedId } from './economy/ledger.js';
 
@@ -27,6 +27,31 @@ export type SimEvent =
       readonly tick: number;
       readonly need: NeedId;
       readonly missing: number;
+    }
+  | {
+      readonly type: 'constructionCompleted';
+      readonly tick: number;
+      readonly building: number;
+      readonly buildingType: BuildingId;
+      readonly level: number;
+    }
+  | {
+      readonly type: 'buildingCollapsed';
+      readonly tick: number;
+      readonly building: number;
+      readonly buildingType: BuildingId;
+    }
+  | {
+      /** Buildings whose maintenance could not be paid at midnight. */
+      readonly type: 'maintenanceUnpaid';
+      readonly tick: number;
+      readonly buildings: readonly number[];
+    }
+  | {
+      readonly type: 'nodeDepleted';
+      readonly tick: number;
+      readonly node: number;
+      readonly kind: NodeKindId;
     };
 
 export type SimEventType = SimEvent['type'];

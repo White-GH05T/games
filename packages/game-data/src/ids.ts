@@ -64,5 +64,32 @@ export type NodeKindId = (typeof NODE_KIND_IDS)[number];
 export const POI_KIND_IDS = ['ruins', 'wolfDen', 'banditCamp'] as const;
 export type PoiKindId = (typeof POI_KIND_IDS)[number];
 
+/** Buildings. `camp` is the pre-placed starting camp; the rest are built by players. */
+export const BUILDING_IDS = [
+  'camp',
+  'shelter',
+  'woodcutter',
+  'quarry',
+  'forager',
+  'fishingHut',
+  'waterCollector',
+  'clayDigger',
+  'toolWorkshop',
+  'stockpileYard',
+  'granary',
+  'cistern',
+  'storehouse',
+] as const;
+export type BuildingId = (typeof BUILDING_IDS)[number];
+
+export const BUILDING_CATEGORY_IDS = [
+  'camp',
+  'housing',
+  'gathering',
+  'workshop',
+  'storage',
+] as const;
+export type BuildingCategoryId = (typeof BUILDING_CATEGORY_IDS)[number];
+
 export const WORLD_SIZE_IDS = ['small', 'medium', 'large'] as const;
 export type WorldSizeId = (typeof WORLD_SIZE_IDS)[number];

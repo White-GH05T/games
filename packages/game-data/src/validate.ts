@@ -1,5 +1,6 @@
 import type { z } from 'zod';
 import type { GameData } from './game-data.js';
+import { BuildingDefSchema, ConstructionDefSchema } from './building-schemas.js';
 import { EconomyDefSchema } from './economy-schemas.js';
 import { SEASON_IDS, STORAGE_KIND_IDS } from './ids.js';
 import {
@@ -74,7 +75,7 @@ export function validateGameData(data: GameData): string[] {
         const resource = data.resources[resourceId as keyof typeof data.resources];
         if (resource?.storage === kind) total += amount ?? 0;
       }
-      const capacity = data.economy.campStorage[kind] ?? 0;
+      const capacity = data.buildings.camp?.levels[0]?.storage[kind] ?? 0;
       if (total > capacity) {
         issues.push(
           `difficulties.${key}.startingResources: ${total} units need ${kind} storage but the camp holds ${capacity}`,
@@ -124,6 +125,39 @@ export function validateGameData(data: GameData): string[] {
   }
   for (const [biome, total] of perBiome) {
     if (total > 1) issues.push(`worldGen.vegetation: densities for "${biome}" sum to more than 1`);
+  }
+
+  check('construction', ConstructionDefSchema, data.construction);
+  keyed('buildings', data.buildings, BuildingDefSchema);
+  for (const [key, def] of Object.entries(data.buildings)) {
+    if (def.buildable === (key === 'camp')) {
+      issues.push(
+        `buildings.${key}: ${key === 'camp' ? 'the starting camp must not be buildable' : 'must be buildable'}`,
+      );
+    }
+    def.levels?.forEach((level, i) => {
+      const where = `buildings.${key}.levels[${i}]`;
+      if (level.workers > 0 !== (level.production !== undefined)) {
+        issues.push(`${where}: buildings have workers exactly when they produce something`);
+      }
+      if (i > 0 && Object.keys(level.cost).length === 0) {
+        issues.push(`${where}: upgrades must cost something`);
+      }
+      const production = level.production;
+      if (production?.type === 'craft') {
+        if (Object.keys(production.inputs).length === 0)
+          issues.push(`${where}: craft needs inputs`);
+        if (Object.keys(production.outputs).length === 0)
+          issues.push(`${where}: craft needs outputs`);
+      }
+      if (production?.type === 'collect' && def.placement.nearWater === undefined) {
+        issues.push(`${where}: collecting buildings must be placed near water`);
+      }
+    });
+  }
+  const camp = data.buildings.camp;
+  if (camp && (camp.footprint.width > 5 || camp.footprint.depth > 5)) {
+    issues.push('buildings.camp: footprint must fit the 5×5 flat area world generation clears');
   }
 
   return issues;

@@ -145,14 +145,20 @@ describe('Simulation', () => {
   it('exposes a snapshot without hidden state', () => {
     const sim = newSim();
     expect(sim.snapshot()).toEqual({
-      protocolVersion: 3,
-      gameDataVersion: 3,
+      protocolVersion: 4,
+      gameDataVersion: 4,
       seed: 'test-seed',
       difficulty: 'normal',
+      age: 'primitive',
       world: { size: 'small', version: sim.world.version, hash: sim.world.hash },
       clock: { tick: 0, speed: 1, paused: false },
       economy: sim.economy(),
+      buildings: sim.buildings(),
+      nodes: {},
     });
+    expect(sim.buildings()).toEqual([
+      expect.objectContaining({ id: 1, type: 'camp', level: 1, construction: null }),
+    ]);
   });
 });
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { gameData, type GameData } from './game-data.js';
-import { RESOURCE_IDS } from './ids.js';
+import { BUILDING_IDS, RESOURCE_IDS } from './ids.js';
 import { validateGameData } from './validate.js';
 
 describe('built-in game data', () => {
@@ -10,6 +10,11 @@ describe('built-in game data', () => {
 
   it('defines every resource required by the design', () => {
     expect(Object.keys(gameData.resources).sort()).toEqual([...RESOURCE_IDS].sort());
+  });
+
+  it('defines every building, with the camp as the only one players cannot build', () => {
+    expect(Object.keys(gameData.buildings).sort()).toEqual([...BUILDING_IDS].sort());
+    expect(Object.values(gameData.buildings).filter((b) => !b.buildable)).toHaveLength(1);
   });
 
   it('orders difficulties from most to least forgiving', () => {
@@ -114,7 +119,7 @@ describe('world definitions', () => {
 
   it('rejects starting stockpiles that do not fit in camp storage', () => {
     const data = clone();
-    (data.economy.campStorage as Record<string, number>).granary = 10;
+    (data.buildings.camp.levels[0]!.storage as Record<string, number>).granary = 10;
     expect(validateGameData(data).some((i) => i.includes('need granary storage'))).toBe(true);
   });
 
@@ -125,5 +130,28 @@ describe('world definitions', () => {
     const issues = validateGameData(data);
     expect(issues.some((i) => i.includes('mealHours'))).toBe(true);
     expect(issues).toContain('economy.heating.fuels: unknown resource "peat"');
+  });
+
+  it('rejects buildings whose workers and production disagree, and buildable camps', () => {
+    const data = clone();
+    const hut = data.buildings.woodcutter.levels[0] as { workers: number };
+    hut.workers = 0;
+    (data.buildings.camp as { buildable: boolean }).buildable = true;
+    const issues = validateGameData(data);
+    expect(issues).toContain(
+      'buildings.woodcutter.levels[0]: buildings have workers exactly when they produce something',
+    );
+    expect(issues).toContain('buildings.camp: the starting camp must not be buildable');
+  });
+
+  it('rejects water collectors that can be placed away from water, and bad work hours', () => {
+    const data = clone();
+    (data.buildings.waterCollector as { placement: object }).placement = {};
+    (data.construction as { workHours: object }).workHours = { start: 18, end: 7 };
+    const issues = validateGameData(data);
+    expect(issues).toContain(
+      'buildings.waterCollector.levels[0]: collecting buildings must be placed near water',
+    );
+    expect(issues.some((i) => i.startsWith('construction.workHours'))).toBe(true);
   });
 });

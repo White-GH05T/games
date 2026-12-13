@@ -1,12 +1,7 @@
 import { z } from 'zod';
-import { RESOURCE_IDS, STORAGE_KIND_IDS } from './ids.js';
+import { RESOURCE_IDS } from './ids.js';
 
 export const EconomyDefSchema = z.strictObject({
-  /**
-   * Whole units each storage kind holds at the starting camp, before storage buildings
-   * (Phase 4) add more. Capacity is shared by every resource of that storage kind.
-   */
-  campStorage: z.record(z.enum(STORAGE_KIND_IDS), z.number().int().nonnegative()),
   needs: z.strictObject({
     /** Food energy (resource `nutrition` points) each survivor eats per day. */
     nutritionPerSurvivorPerDay: z.number().positive().max(100),
