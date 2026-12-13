@@ -150,11 +150,63 @@ phases add gameplay instead of rewiring the foundation.
   bandit threats are Phase 8. Fog of war is Phase 7.
 - Weather effects (rain, snow particles) arrive with weather in Phase 6.
 
-## Phase 3 — Core simulation (next)
+## Phase 3 — Core simulation ✅ (complete)
 
-Planned scope: the 14 resources as simulation state (integer milli-units), stockpiles and
-storage capacity, a production/consumption ledger with difficulty modifiers, and a HUD
-resource bar driven by live simulation values.
+### Delivered
+
+- **Economy data** (`packages/game-data`, data version 3): starting-camp storage capacity per
+  storage kind (stockpile, granary, warehouse, cistern), survivor needs (6 nutrition and 2
+  water per survivor per day, eaten at 07:00, 12:00 and 19:00), heating fuels in order
+  (fuel, then wood), and per-season spoilage multipliers and heating rates. Validation
+  rejects unordered meal hours, unknown heating fuels and difficulty stockpiles that do not
+  fit the camp's storage.
+- **Stockpile** (`packages/simulation/src/economy`): every resource held as integer
+  milli-units; capacity is shared by all resources of a storage kind; additions beyond the
+  free capacity are lost and recorded as overflow; removals never go negative; non-integer
+  amounts throw.
+- **Ledger**: signed flows per resource per source (meals, heating, spoilage, overflow) and
+  unmet needs (food in nutrition, water, heat), for today and yesterday, rolled at midnight.
+- **Modifiers**: named multipliers derived from difficulty (production, consumption) and
+  season (spoilage), never stored, omitted when neutral, listed in the UI.
+- **Upkeep system**, on the hour: midnight spoilage (`floor(stock × rate × season factor)`);
+  meals that eat the most perishable food first; water at meals; night-time heating from
+  sunset to sunrise at the season's rate. Shortfalls are recorded and emitted as `shortage`
+  events.
+- **Protocol 3**: snapshots carry the economy; deltas carry it only when it changed. The
+  state hash covers it.
+- **HUD**: a resource bar with survivors, days of food, water and heating fuel left at the
+  current rate (amber under 5 days, red under 2), and a chip per held, moving or
+  primitive-age resource with today's net change. Each chip's tooltip shows the
+  description, storage use, nutrition, spoilage, today's flows by source and yesterday's
+  net. A ledger panel (L, or from the bar) shows every resource by source for today and
+  yesterday, unmet needs, storage fill per kind and the modifiers in effect. Shortages
+  raise one warning per need per day. The minimap moved to the bottom-left to make room.
+- **Tests**: stockpile, ledger, modifiers, meals and eating order, the consumption modifier,
+  heating order, midnight spoilage and ledger roll, shortages, delta behaviour, a
+  season-long determinism check, data validation and HUD model tests; an e2e test that
+  watches food fall at the midday meal and opens the ledger. 123 unit/integration + 7 e2e
+  tests pass.
+
+### Deviations from the plan
+
+- **Nothing produces resources yet.** Gathering, harvesting nodes and production buildings
+  arrive in Phases 4–5. Until then stocks only fall: on Normal the camp runs out of water in
+  about 5 days and food in about 7. The ledger panel says so in the game.
+- **Survivors are a head count**, not entities, until Phase 5. Heating is per camp, not
+  per survivor or per building, until housing arrives in Phase 4.
+- **Shortages have no consequences yet.** Hunger, thirst and cold feed health, morale and
+  death once survivor needs arrive in Phases 5–6.
+- **Days of supply ignore spoilage**, so perishable food lasts a little less than shown.
+
+### Pending (moved to later phases)
+
+- Storage buildings that add capacity, and production sources in the ledger (Phase 4–5).
+- Trade value and markets (Phase 9).
+
+## Phase 4 — Construction (next)
+
+Planned scope: building placement with grid, collision and terrain validation, rotation,
+construction sites, costs, progress, upgrades, health, maintenance and demolition.
 
 ---
 

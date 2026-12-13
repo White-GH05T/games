@@ -216,14 +216,31 @@ the hash of a reference seed so accidental changes fail CI. The world is never s
 the network: snapshots carry `{ size, version, hash }`, clients regenerate it and compare
 hashes. Saves will store only the mutable overlay (Phase 9).
 
-### 4.6 Navigation
+### 4.6 Economy
+
+`economy/` holds the stockpile (`Record<ResourceId, milli-units>`), the survivor count and a
+two-day ledger. Every change goes through `addResource`/`takeResource`, which clamp to
+capacity and to zero and record a signed flow by source, so the ledger always adds up to the
+stock change. Capacity is per storage kind (`economy.campStorage`, later plus storage
+buildings) and shared by every resource stored there. Modifiers are derived on demand from
+difficulty and season (`activeModifiers`) and multiplied per target (`factorFor`); nothing
+stores a modifier, so they cannot go stale.
+
+The economy system runs on hour boundaries only (`secondOfDay % 3600 === 0`; the timing
+schema guarantees ticks land on every hour). At midnight it rolls the ledger and applies
+spoilage. At meal hours it feeds survivors, most perishable food first, and gives them water.
+At night it burns the heating fuels in data order. Shortfalls go into the ledger's unmet
+needs and out as `shortage` events. An economy `revision` counter decides when a delta
+carries the economy view.
+
+### 4.7 Navigation
 
 Tile grid with movement costs per terrain/building. A* with a binary heap for individual
 paths, flow fields for frequent shared destinations (storage, town centre), path caching
 invalidated by chunk version, and a per-tick path-request budget. Hierarchical pathfinding
 (chunk-level abstract graph) if large maps need it.
 
-### 4.7 Saves and migrations
+### 4.8 Saves and migrations
 
 `SaveFile = { formatVersion, gameDataVersion, seed, difficulty, tick, overlay, entities, … }`,
 serialized and gzip-compressed (fflate). Migrations are pure functions `vN → vN+1` chained
@@ -248,13 +265,13 @@ on load, each with a fixture test. Saves are never silently discarded on version
 
 Layers, each with one responsibility:
 
-| Layer                              | Responsibility                                                                                                                               | Talks to                           |
-| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
-| **Screens / UI** (React, Tailwind) | Menus, HUD, panels, dialogs                                                                                                                  | Zustand stores, GameClient intents |
-| **State** (Zustand)                | `appStore` (screen, settings, auth), `hudStore` (throttled time, notifications), `worldStore` (world, hovered/selected tile, view footprint) | Written by GameClient              |
-| **GameClient**                     | Owns the `SimulationHost`, maintains the view model from deltas, turns intents into commands                                                 | Host, renderer, stores             |
-| **Renderer** (Babylon)             | Scene, camera, terrain, instances, lighting, weather FX, interpolation                                                                       | Reads view model; emits picks      |
-| **Input**                          | Pointer/keyboard → camera moves or intents (select, place, rotate)                                                                           | Renderer (picking), GameClient     |
+| Layer                              | Responsibility                                                                                                                                                       | Talks to                           |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| **Screens / UI** (React, Tailwind) | Menus, HUD, panels, dialogs                                                                                                                                          | Zustand stores, GameClient intents |
+| **State** (Zustand)                | `appStore` (screen, settings, auth), `hudStore` (throttled time, economy, notifications, ledger toggle), `worldStore` (world, hovered/selected tile, view footprint) | Written by GameClient              |
+| **GameClient**                     | Owns the `SimulationHost`, maintains the view model from deltas, turns intents into commands                                                                         | Host, renderer, stores             |
+| **Renderer** (Babylon)             | Scene, camera, terrain, instances, lighting, weather FX, interpolation                                                                                               | Reads view model; emits picks      |
+| **Input**                          | Pointer/keyboard → camera moves or intents (select, place, rotate)                                                                                                   | Renderer (picking), GameClient     |
 
 Rules: React never holds Babylon objects; the renderer never reads React state; per-frame
 data never goes through Zustand.
@@ -386,6 +403,7 @@ NestJS modules: `config` (zod-validated env), `health`, `auth`, `users`/`profile
 | 11  | Time controls are simulation commands                      | Speed/pause stay authoritative and permission-checked in MP    |
 | 12  | Clients regenerate the world from the seed, verify by hash | Tiny snapshots; a mismatched build fails loudly, not subtly    |
 | 13  | World gen uses only exactly-rounded float ops              | `sqrt`/arithmetic agree across engines; `sin`/`exp` may not    |
+| 14  | Economy runs on hour boundaries, modifiers are derived     | Cheap ticks, readable ledgers, no stale stored multipliers     |
 
 ## 14. Technical risks
 
