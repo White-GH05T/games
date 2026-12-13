@@ -33,3 +33,46 @@ export function hashString(input: string, seed = 0): string {
 }
 
 export const hashValue = (value: unknown): string => hashString(stableStringify(value));
+
+/** Incremental cyrb53-style hasher over bytes, for large typed arrays. */
+export class ByteHasher {
+  private h1 = 0xdeadbeef;
+  private h2 = 0x41c6ce57;
+
+  update(bytes: Uint8Array): this {
+    let { h1, h2 } = this;
+    for (let i = 0; i < bytes.length; i++) {
+      const b = bytes[i] as number;
+      h1 = Math.imul(h1 ^ b, 2654435761);
+      h2 = Math.imul(h2 ^ b, 1597334677);
+    }
+    this.h1 = h1;
+    this.h2 = h2;
+    return this;
+  }
+
+  /** Hashes a typed array by its underlying bytes. */
+  updateView(view: ArrayBufferView): this {
+    return this.update(new Uint8Array(view.buffer, view.byteOffset, view.byteLength));
+  }
+
+  updateString(text: string): this {
+    const bytes = new Uint8Array(text.length * 2);
+    for (let i = 0; i < text.length; i++) {
+      const c = text.charCodeAt(i);
+      bytes[i * 2] = c & 0xff;
+      bytes[i * 2 + 1] = c >>> 8;
+    }
+    return this.update(bytes);
+  }
+
+  digest(): string {
+    let { h1, h2 } = this;
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507);
+    h1 ^= Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507);
+    h2 ^= Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    const value = 4294967296 * (2097151 & h2) + (h1 >>> 0);
+    return value.toString(16).padStart(14, '0');
+  }
+}

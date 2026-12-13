@@ -12,3 +12,5 @@ export * from './host/emitter.js';
 export * from './host/inline-host.js';
 export * from './host/worker-protocol.js';
 export * from './host/worker-runtime.js';
+export * from './world/world.js';
+export * from './world/generate.js';
