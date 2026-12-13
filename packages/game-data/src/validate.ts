@@ -1,6 +1,7 @@
 import type { z } from 'zod';
 import type { GameData } from './game-data.js';
-import { SEASON_IDS } from './ids.js';
+import { EconomyDefSchema } from './economy-schemas.js';
+import { SEASON_IDS, STORAGE_KIND_IDS } from './ids.js';
 import {
   BiomeDefSchema,
   NodeKindDefSchema,
@@ -60,6 +61,27 @@ export function validateGameData(data: GameData): string[] {
   }
 
   check('timing', TimingDefSchema, data.timing);
+
+  check('economy', EconomyDefSchema, data.economy);
+  for (const fuel of data.economy.heating.fuels) {
+    if (!(fuel in data.resources)) issues.push(`economy.heating.fuels: unknown resource "${fuel}"`);
+  }
+  // Every difficulty's starting stockpile must fit in the camp's storage.
+  for (const [key, def] of Object.entries(data.difficulties)) {
+    for (const kind of STORAGE_KIND_IDS) {
+      let total = 0;
+      for (const [resourceId, amount] of Object.entries(def.startingResources)) {
+        const resource = data.resources[resourceId as keyof typeof data.resources];
+        if (resource?.storage === kind) total += amount ?? 0;
+      }
+      const capacity = data.economy.campStorage[kind] ?? 0;
+      if (total > capacity) {
+        issues.push(
+          `difficulties.${key}.startingResources: ${total} units need ${kind} storage but the camp holds ${capacity}`,
+        );
+      }
+    }
+  }
 
   const keyed = <T extends { id: string }>(
     table: string,

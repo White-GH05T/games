@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AGE_IDS, DIFFICULTY_IDS, RESOURCE_IDS, SEASON_IDS } from './ids.js';
+import { AGE_IDS, DIFFICULTY_IDS, RESOURCE_IDS, SEASON_IDS, STORAGE_KIND_IDS } from './ids.js';
 
 const positive = z.number().positive();
 const fraction = z.number().min(0).max(1);
@@ -11,7 +11,7 @@ export const ResourceDefSchema = z.strictObject({
   /** Broad grouping used by the UI and by storage rules. */
   category: z.enum(['raw', 'food', 'processed', 'advanced']),
   /** Which kind of storage holds this resource (storage buildings arrive in Phase 4). */
-  storage: z.enum(['stockpile', 'granary', 'warehouse', 'cistern']),
+  storage: z.enum(STORAGE_KIND_IDS),
   /** Base trade value in coins per unit, before market modifiers. */
   baseValue: z.number().int().positive(),
   /** Food energy per unit; only edible resources define it. */
@@ -54,6 +54,10 @@ export const SeasonDefSchema = z
     sunsetHour: z.number().min(0).max(24),
     /** Multiplier on crop growth (Phase 6). */
     cropGrowth: z.number().min(0).max(3),
+    /** Multiplier on food and water spoilage (heat speeds decay). */
+    spoilage: z.number().min(0).max(5),
+    /** Fuel units the camp burns per hour of darkness to keep survivors warm. */
+    heatingFuelPerHour: z.number().min(0).max(20),
   })
   .refine((s) => s.sunriseHour < s.sunsetHour, {
     message: 'sunriseHour must be before sunsetHour',
@@ -72,7 +76,7 @@ export const TimingDefSchema = z
     /** Maximum ticks a host may run to catch up in one step, to avoid a spiral of death. */
     maxCatchUpTicks: z.number().int().min(1).max(1000),
   })
-  .refine((t) => 86_400 % t.gameSecondsPerTick === 0, {
-    message: 'gameSecondsPerTick must divide 86400 so days start exactly on a tick',
+  .refine((t) => 3600 % t.gameSecondsPerTick === 0, {
+    message: 'gameSecondsPerTick must divide 3600 so every hour (and day) starts on a tick',
   });
 export type TimingDef = z.infer<typeof TimingDefSchema>;

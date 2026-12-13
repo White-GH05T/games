@@ -111,4 +111,19 @@ describe('world definitions', () => {
       'poiKinds.ruins: cannot be placed on water biome "lake"',
     );
   });
+
+  it('rejects starting stockpiles that do not fit in camp storage', () => {
+    const data = clone();
+    (data.economy.campStorage as Record<string, number>).granary = 10;
+    expect(validateGameData(data).some((i) => i.includes('need granary storage'))).toBe(true);
+  });
+
+  it('rejects unordered meal hours and unknown heating fuels', () => {
+    const data = clone();
+    (data.economy.needs as { mealHours: number[] }).mealHours = [12, 7];
+    (data.economy.heating as { fuels: string[] }).fuels = ['peat'];
+    const issues = validateGameData(data);
+    expect(issues.some((i) => i.includes('mealHours'))).toBe(true);
+    expect(issues).toContain('economy.heating.fuels: unknown resource "peat"');
+  });
 });

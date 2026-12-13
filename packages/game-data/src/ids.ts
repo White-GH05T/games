@@ -20,6 +20,10 @@ export const RESOURCE_IDS = [
 ] as const;
 export type ResourceId = (typeof RESOURCE_IDS)[number];
 
+/** Kinds of storage. Each resource is kept in one kind; capacity is shared per kind. */
+export const STORAGE_KIND_IDS = ['stockpile', 'granary', 'warehouse', 'cistern'] as const;
+export type StorageKindId = (typeof STORAGE_KIND_IDS)[number];
+
 export const DIFFICULTY_IDS = ['easy', 'normal', 'hard'] as const;
 export type DifficultyId = (typeof DIFFICULTY_IDS)[number];
 
