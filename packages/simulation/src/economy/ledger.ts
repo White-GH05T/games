@@ -1,10 +1,21 @@
 import type { ResourceId } from '@frontier/game-data';
 
 /**
- * Where a change to the stockpile came from. Production sources (buildings, gathering)
- * join this list as those systems arrive in later phases.
+ * Where a change to the stockpile came from. `production` is output from buildings,
+ * `crafting` the inputs workshops use up, `construction` building and upgrade costs,
+ * `demolition` refunds.
  */
-export const FLOW_SOURCES = ['meals', 'heating', 'spoilage', 'overflow'] as const;
+export const FLOW_SOURCES = [
+  'production',
+  'crafting',
+  'meals',
+  'heating',
+  'spoilage',
+  'construction',
+  'maintenance',
+  'demolition',
+  'overflow',
+] as const;
 export type FlowSource = (typeof FLOW_SOURCES)[number];
 
 /** Signed milli-unit changes per resource per source. */

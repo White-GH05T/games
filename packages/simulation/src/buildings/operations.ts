@@ -1,0 +1,202 @@
+import { STORAGE_KIND_IDS, type GameData, type ResourceId } from '@frontier/game-data';
+import { addResource, takeResource, toMilli, type EconomyState } from '../economy/economy.js';
+import type { SimState } from '../state.js';
+import type { World } from '../world/world.js';
+import { buildOccupancy, levelCost, levelDef, type Building, type Rotation } from './buildings.js';
+import {
+  checkPlacement,
+  remainingIn,
+  type PlacementContext,
+  type PlacementResult,
+} from './placement.js';
+
+/** Milli-units left in a node: untouched nodes still hold their generated amount. */
+export function nodeRemaining(state: SimState, world: World, nodeId: number): number {
+  return remainingIn(world, state.nodes, nodeId);
+}
+
+export function placementContext(state: SimState, world: World, data: GameData): PlacementContext {
+  return {
+    world,
+    data,
+    age: state.age,
+    occupancy: buildOccupancy(world.size, state.buildings.list, data),
+    nodeRemaining: (id) => nodeRemaining(state, world, id),
+  };
+}
+
+export const findBuilding = (state: SimState, id: number): Building | undefined =>
+  state.buildings.list.find((b) => b.id === id);
+
+/** Survivors assigned to jobs, across all buildings. */
+export const assignedWorkers = (state: SimState): number =>
+  state.buildings.list.reduce((sum, b) => sum + b.workers, 0);
+
+const constructionFactor = (state: SimState, data: GameData): number =>
+  data.difficulties[state.difficulty].modifiers.constructionCost;
+
+/** The first resource short for a cost, or null if the stockpile covers it. */
+export function missingFor(
+  economy: EconomyState,
+  cost: Partial<Record<ResourceId, number>>,
+): ResourceId | null {
+  for (const [id, amount] of Object.entries(cost) as [ResourceId, number][]) {
+    if (economy.stock[id] < amount) return id;
+  }
+  return null;
+}
+
+function pay(economy: EconomyState, cost: Partial<Record<ResourceId, number>>): void {
+  for (const [id, amount] of Object.entries(cost) as [ResourceId, number][]) {
+    takeResource(economy, id, amount, 'construction');
+  }
+}
+
+export type OperationResult = { ok: true; building: Building } | { ok: false; reason: string };
+
+const failure = (reason: string): OperationResult => ({ ok: false, reason });
+
+function shortfall(data: GameData, resource: ResourceId): string {
+  return `Not enough ${data.resources[resource].name.toLowerCase()}.`;
+}
+
+/** Validates, pays for and lays out a construction site. */
+export function placeBuilding(
+  state: SimState,
+  world: World,
+  data: GameData,
+  type: string,
+  x: number,
+  z: number,
+  rotation: Rotation,
+): OperationResult | (PlacementResult & { ok: false }) {
+  const placement = checkPlacement(placementContext(state, world, data), type, x, z, rotation);
+  if (!placement.ok) return placement;
+  const def = data.buildings[type as Building['type']];
+  const cost = levelCost(data, def, 1, constructionFactor(state, data));
+  const missing = missingFor(state.economy, cost);
+  if (missing) return failure(shortfall(data, missing));
+  pay(state.economy, cost);
+  const building: Building = {
+    id: state.buildings.nextId++,
+    type: def.id,
+    x,
+    z,
+    rotation,
+    level: 0,
+    construction: { targetLevel: 1, progress: 0, paid: cost },
+    workers: 0,
+    builders: 0,
+    health: def.maxHealth,
+    invested: {},
+    craftProgress: 0,
+    status: 'waitingForBuilders',
+  };
+  state.buildings.list.push(building);
+  state.buildings.revision++;
+  return { ok: true, building };
+}
+
+export function upgradeBuilding(state: SimState, data: GameData, id: number): OperationResult {
+  const building = findBuilding(state, id);
+  if (!building) return failure('That building no longer exists.');
+  const def = data.buildings[building.type];
+  if (building.construction) return failure(`${def.name} is already under construction.`);
+  const next = levelDef(def, building.level + 1);
+  if (!next || !def.buildable) return failure(`${def.name} cannot be upgraded further.`);
+  const cost = levelCost(data, def, building.level + 1, constructionFactor(state, data));
+  const missing = missingFor(state.economy, cost);
+  if (missing) return failure(shortfall(data, missing));
+  pay(state.economy, cost);
+  building.construction = { targetLevel: building.level + 1, progress: 0, paid: cost };
+  building.status = 'waitingForBuilders';
+  state.buildings.revision++;
+  return { ok: true, building };
+}
+
+/**
+ * Removes a building. The cost of an unfinished construction is refunded in full; of
+ * everything already built, the `demolitionRefund` share comes back. Refunds need
+ * storage room like any other delivery.
+ */
+export function demolishBuilding(state: SimState, data: GameData, id: number): OperationResult {
+  const building = findBuilding(state, id);
+  if (!building) return failure('That building no longer exists.');
+  const def = data.buildings[building.type];
+  if (!def.buildable) return failure(`${def.name} cannot be demolished.`);
+  removeBuilding(state, data, building);
+  const refund: Partial<Record<ResourceId, number>> = {};
+  const add = (id: ResourceId, amount: number) => {
+    if (amount > 0) refund[id] = (refund[id] ?? 0) + amount;
+  };
+  for (const [res, amount] of Object.entries(building.invested) as [ResourceId, number][]) {
+    add(res, Math.floor(amount * data.construction.demolitionRefund));
+  }
+  for (const [res, amount] of Object.entries(building.construction?.paid ?? {}) as [
+    ResourceId,
+    number,
+  ][]) {
+    add(res, amount);
+  }
+  for (const [res, amount] of Object.entries(refund) as [ResourceId, number][]) {
+    addResource(state.economy, data, res, amount, 'demolition');
+  }
+  return { ok: true, building };
+}
+
+export function setWorkers(
+  state: SimState,
+  data: GameData,
+  id: number,
+  workers: number,
+): OperationResult {
+  const building = findBuilding(state, id);
+  if (!building) return failure('That building no longer exists.');
+  const def = data.buildings[building.type];
+  const level = levelDef(def, building.level);
+  if (!level) return failure(`${def.name} is not finished yet.`);
+  if (workers > level.workers) {
+    return failure(`${level.name} has room for ${level.workers} workers.`);
+  }
+  if (workers === building.workers) return failure(`${level.name} already has ${workers} workers.`);
+  const others = assignedWorkers(state) - building.workers;
+  if (others + workers > state.economy.survivors) {
+    return failure('There are not enough free survivors.');
+  }
+  building.workers = workers;
+  state.buildings.revision++;
+  return { ok: true, building };
+}
+
+/** Takes a building off the map and releases its workers and storage. */
+export function removeBuilding(state: SimState, data: GameData, building: Building): void {
+  state.buildings.list = state.buildings.list.filter((b) => b !== building);
+  state.buildings.revision++;
+  refreshCapacity(state, data);
+}
+
+/** Recomputes storage capacity from completed buildings. */
+export function refreshCapacity(state: SimState, data: GameData): void {
+  const capacity = Object.fromEntries(STORAGE_KIND_IDS.map((k) => [k, 0])) as Record<
+    (typeof STORAGE_KIND_IDS)[number],
+    number
+  >;
+  for (const building of state.buildings.list) {
+    const level = levelDef(data.buildings[building.type], building.level);
+    if (!level) continue;
+    for (const kind of STORAGE_KIND_IDS) capacity[kind] += toMilli(level.storage[kind] ?? 0);
+  }
+  const changed = STORAGE_KIND_IDS.some((k) => capacity[k] !== state.economy.capacity[k]);
+  if (changed) {
+    state.economy.capacity = capacity;
+    state.economy.revision++;
+  }
+}
+
+/** Survivors the settlement's finished buildings house. */
+export function housingCapacity(state: SimState, data: GameData): number {
+  let total = 0;
+  for (const b of state.buildings.list)
+    total += levelDef(data.buildings[b.type], b.level)?.housing ?? 0;
+  return total;
+}

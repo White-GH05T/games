@@ -70,12 +70,18 @@ test('world: tiles can be inspected and the minimap moves the camera', async ({ 
 
   const canvas = page.getByTestId('game-canvas');
   const box = (await canvas.boundingBox())!;
-  // The camera starts centred on the camp, which always stands on buildable ground.
+  // The camera starts centred on the survivor camp: clicking it shows the building.
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  const panel = page.getByTestId('building-panel');
+  await expect(panel).toContainText('Survivor camp');
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeHidden();
+
+  // Away from the camp, clicking inspects the tile.
+  await page.mouse.click(box.x + box.width * 0.2, box.y + box.height * 0.8);
   const inspector = page.getByTestId('tile-inspector');
   await expect(inspector).toBeVisible();
   await expect(inspector).toContainText('Tile');
-  await expect(inspector).toContainText('Buildable');
 
   // Escape clears the selection before it opens the menu.
   await page.keyboard.press('Escape');
@@ -132,4 +138,54 @@ test('resource bar shows live stocks and the ledger explains them', async ({ pag
   await expect(ledger).toContainText('Meals');
   await page.keyboard.press('Escape');
   await expect(ledger).toBeHidden();
+});
+
+test('construction: place a building, watch it built, then put it to work', async ({ page }) => {
+  test.setTimeout(150_000);
+  await startGame(page, { seed: 'e2e-build' });
+  await page.getByTestId('pause-button').click();
+
+  await page.keyboard.press('KeyB');
+  await expect(page.getByTestId('build-menu')).toBeVisible();
+  await page.getByTestId('build-woodcutter').click();
+  const hint = page.getByTestId('placement-hint');
+  await expect(hint).toBeVisible();
+
+  // Sweep the pointer outwards from the camp until the shared placement check accepts a site.
+  const box = (await page.getByTestId('game-canvas').boundingBox())!;
+  const cx = box.x + box.width / 2;
+  const cy = box.y + box.height / 2;
+  let site: { x: number; y: number } | null = null;
+  search: for (let r = 60; r < Math.min(box.width, box.height) / 2; r += 30) {
+    for (let a = 0; a < 16; a++) {
+      const x = cx + Math.cos((a / 16) * Math.PI * 2) * r;
+      const y = cy + Math.sin((a / 16) * Math.PI * 2) * r * 0.7;
+      await page.mouse.move(x, y);
+      if ((await hint.getAttribute('data-state')) === 'valid') {
+        site = { x, y };
+        break search;
+      }
+    }
+  }
+  expect(site, 'a valid woodcutter site near the camp').not.toBeNull();
+  await expect(page.getByTestId('placement-reason')).toHaveText('Good site. Click to build.');
+  await page.mouse.click(site!.x, site!.y);
+  await expect(hint).toBeHidden();
+
+  // The order is paid for and a construction site appears where we clicked.
+  await expect(page.getByTestId('resource-wood-amount')).toHaveText('65');
+  await page.mouse.click(site!.x, site!.y);
+  const panel = page.getByTestId('building-panel');
+  await expect(panel).toContainText("Woodcutter's hut");
+  await expect(page.getByTestId('building-construction')).toBeVisible();
+
+  // Idle survivors build it during working hours; on completion it takes on workers.
+  await page.getByRole('button', { name: '4×' }).click();
+  await expect(page.getByTestId('building-status')).toHaveText('Working', { timeout: 90_000 });
+  await expect(page.getByTestId('building-worker-count')).toHaveText('2 / 2');
+  await expect(page.getByTestId('idle-survivors')).toContainText('6');
+
+  // Workers can be taken off the job.
+  await page.getByRole('button', { name: 'Remove a worker' }).click();
+  await expect(page.getByTestId('building-worker-count')).toHaveText('1 / 2');
 });

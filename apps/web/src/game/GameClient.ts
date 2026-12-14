@@ -1,10 +1,12 @@
-import { gameData, type SeasonDef } from '@frontier/game-data';
+import { gameData, type BuildingId, type SeasonDef } from '@frontier/game-data';
 import { PROTOCOL_VERSION, type Command, type SimSpeed } from '@frontier/shared';
 import {
   calendarAt,
   gameSecondsAt,
   generateWorld,
+  type BuildingView,
   type NeedId,
+  type PlacementResult,
   type SimEvent,
   type SimSnapshot,
   type SimulationHost,
@@ -19,6 +21,7 @@ import { useHud } from '../state/hudStore';
 import { useSettings } from '../state/settingsStore';
 import { useWorld } from '../state/worldStore';
 import { ClockModel } from './clockModel';
+import { anchorAt, nextRotation, SettlementModel } from './placementModel';
 import { LocalWorkerHost } from './hosts/LocalWorkerHost';
 import { RemoteHost } from './hosts/RemoteHost';
 
@@ -27,6 +30,10 @@ const HUD_INTERVAL_MS = 250;
 const FPS_INTERVAL_MS = 500;
 
 const seasonName = (id: string): string => gameData.seasons.find((s) => s.id === id)?.name ?? id;
+const buildingName = (type: BuildingId): string => gameData.buildings[type].name;
+
+const sameCheck = (a: PlacementResult | null, b: PlacementResult): boolean =>
+  a !== null && a.ok === b.ok && (a.ok || (!b.ok && a.reason === b.reason));
 
 const SHORTAGE_MESSAGES: Record<NeedId, { title: string; body: string }> = {
   food: { title: 'Food has run out', body: 'Survivors went hungry. Gather or grow more food.' },
@@ -67,6 +74,8 @@ export class GameClient {
   /** Day on which each shortage was last announced; one warning per need per day. */
   private readonly shortageNotified = new Map<NeedId, number>();
   private difficulty: SimSnapshot['difficulty'] = 'normal';
+  private settlement: SettlementModel | null = null;
+  private world: World | null = null;
 
   private constructor(private readonly host: SimulationHost) {}
 
@@ -115,7 +124,9 @@ export class GameClient {
     await nextFrame();
     if (this.disposed) return;
     const world = regenerateWorld(snapshot);
-    useWorld.getState().setWorld(world);
+    this.world = world;
+    useWorld.getState().setWorld(world, snapshot.age);
+    this.settlement = new SettlementModel(world, gameData, snapshot.age);
 
     hud.setLoading('Building terrain…');
     await nextFrame();
@@ -124,10 +135,15 @@ export class GameClient {
       renderer: settings.renderer,
       quality: settings.graphicsQuality,
       cameraSettings: () => useSettings.getState(),
-      onHover: (tile) => useWorld.getState().setHovered(tile),
-      onSelect: (tile) => useWorld.getState().setSelected(tile),
+      onHover: (tile) => {
+        useWorld.getState().setHovered(tile);
+        this.refreshPointer();
+      },
+      onClick: (click) => this.handleClick(click),
     });
     if (this.disposed) return;
+    this.applyBuildings(snapshot.buildings);
+    this.applyNodes(snapshot.nodes);
 
     const clock = new ClockModel(snapshot, gameData.timing.ticksPerSecond, performance.now());
     this.clock = clock;
@@ -137,6 +153,8 @@ export class GameClient {
       this.host.onDelta((delta) => {
         clock.apply(delta, performance.now());
         if (delta.economy) useHud.getState().setEconomy(delta.economy, this.difficulty);
+        if (delta.buildings) this.applyBuildings(delta.buildings);
+        if (delta.nodes) this.applyNodes(delta.nodes);
         for (const event of delta.events) this.handleEvent(event);
       }),
       this.host.onError((message) => useHud.getState().setError(message)),
@@ -200,8 +218,46 @@ export class GameClient {
 
   /** Selects a tile (as if clicked) or clears the selection. */
   selectTile(tile: number | null): void {
-    this.renderer?.select(tile);
-    useWorld.getState().setSelected(tile);
+    useWorld.getState().setSelection(tile === null ? null : { tile });
+    this.refreshPointer();
+  }
+
+  /** Selects a building or clears the selection. */
+  selectBuilding(id: number | null): void {
+    useWorld.getState().setSelection(id === null ? null : { building: id });
+    this.refreshPointer();
+  }
+
+  /** Enters placement mode: the building follows the pointer until placed or cancelled. */
+  startPlacement(type: BuildingId): void {
+    const world = useWorld.getState();
+    world.setSelection(null);
+    world.setPlacement({ type, rotation: world.placement?.rotation ?? 0, at: null, check: null });
+    this.refreshPointer();
+  }
+
+  rotatePlacement(): void {
+    const { placement, setPlacement } = useWorld.getState();
+    if (!placement) return;
+    setPlacement({ ...placement, rotation: nextRotation(placement.rotation) });
+    this.refreshPointer();
+  }
+
+  cancelPlacement(): void {
+    useWorld.getState().setPlacement(null);
+    this.refreshPointer();
+  }
+
+  upgradeBuilding(id: number): void {
+    this.send({ type: 'upgradeBuilding', id });
+  }
+
+  demolishBuilding(id: number): void {
+    this.send({ type: 'demolishBuilding', id });
+  }
+
+  setWorkers(id: number, workers: number): void {
+    this.send({ type: 'setWorkers', id, workers: Math.max(0, workers) });
   }
 
   dispose(): void {
@@ -211,7 +267,9 @@ export class GameClient {
     this.host.dispose();
     this.renderer?.dispose();
     this.renderer = null;
-    useWorld.getState().setWorld(null);
+    // A client aborted during boot (e.g. React StrictMode's double effect in development)
+    // can finish after its replacement started: only clear the store if it is still ours.
+    if (this.world && useWorld.getState().world === this.world) useWorld.getState().setWorld(null);
   }
 
   private handleEvent(event: SimEvent): void {
@@ -243,6 +301,142 @@ export class GameClient {
       case 'commandRejected':
         notify({ tone: 'warning', title: 'Not possible', body: event.reason });
         break;
+      case 'constructionCompleted': {
+        const def = gameData.buildings[event.buildingType];
+        const level = def.levels[event.level - 1];
+        notify({
+          tone: 'highlight',
+          title: event.level === 1 ? `${def.name} built` : `${def.name} upgraded`,
+          ...(level ? { body: level.name } : {}),
+        });
+        break;
+      }
+      case 'buildingCollapsed':
+        notify({
+          tone: 'warning',
+          title: `${buildingName(event.buildingType)} collapsed`,
+          body: 'It fell apart after going without maintenance.',
+        });
+        break;
+      case 'maintenanceUnpaid': {
+        const n = event.buildings.length;
+        notify({
+          tone: 'warning',
+          title: 'Maintenance unpaid',
+          body: `${n} building${n === 1 ? '' : 's'} went without upkeep and lost condition. Stock what they need.`,
+        });
+        break;
+      }
+      case 'nodeDepleted':
+        // Shown on the map (the node disappears) and on the gathering building's status.
+        break;
+    }
+  }
+
+  private applyBuildings(buildings: readonly BuildingView[]): void {
+    const settlement = this.settlement;
+    if (!settlement) return;
+    settlement.setBuildings(buildings);
+    useWorld.getState().setBuildings(buildings);
+    this.renderer?.buildingsView.sync(buildings);
+    this.renderer?.worldView.setHiddenNodes(settlement.hiddenNodes());
+    this.refreshPointer();
+  }
+
+  private applyNodes(changes: Readonly<Record<number, number>>): void {
+    const settlement = this.settlement;
+    if (!settlement) return;
+    useWorld.getState().setNodes(settlement.updateNodes(changes));
+    this.renderer?.worldView.setHiddenNodes(settlement.hiddenNodes());
+    this.refreshPointer();
+  }
+
+  private handleClick(click: { tile: number | null; secondary: boolean; shift: boolean }): void {
+    const world = useWorld.getState();
+    const settlement = this.settlement;
+    if (world.placement) {
+      if (click.secondary) this.cancelPlacement();
+      else this.place(click.shift);
+      return;
+    }
+    if (click.secondary || click.tile === null || !settlement) {
+      this.selectTile(null);
+      return;
+    }
+    const building = settlement.buildingAtTile(click.tile);
+    if (building) this.selectBuilding(world.selectedBuilding === building.id ? null : building.id);
+    else this.selectTile(world.selected === click.tile ? null : click.tile);
+  }
+
+  /** Orders the previewed building, if the local check allows it. Shift keeps placing. */
+  private place(keepPlacing: boolean): void {
+    const { placement } = useWorld.getState();
+    if (!placement?.at || !placement.check) return;
+    if (!placement.check.ok) {
+      useHud.getState().notify({
+        tone: 'warning',
+        title: 'Cannot build here',
+        body: placement.check.reason,
+      });
+      return;
+    }
+    this.send({
+      type: 'placeBuilding',
+      building: placement.type,
+      x: placement.at.x,
+      z: placement.at.z,
+      rotation: placement.rotation,
+    });
+    if (!keepPlacing) this.cancelPlacement();
+  }
+
+  /** Updates the placement preview, or the hover/selection outline, after any change. */
+  private refreshPointer(): void {
+    const renderer = this.renderer;
+    const settlement = this.settlement;
+    if (!renderer || !settlement) return;
+    const world = useWorld.getState();
+    const { placement, hovered } = world;
+    const size = settlement.world.size;
+
+    if (placement) {
+      renderer.setMarker(null);
+      if (hovered === null) {
+        renderer.setPlacementPreview(null);
+        if (placement.at) world.setPlacement({ ...placement, at: null, check: null });
+        return;
+      }
+      const def = gameData.buildings[placement.type];
+      const at = anchorAt(def, placement.rotation, hovered % size, Math.floor(hovered / size));
+      const check = settlement.check(placement.type, at.x, at.z, placement.rotation);
+      const unchanged =
+        placement.at?.x === at.x && placement.at.z === at.z && sameCheck(placement.check, check);
+      if (!unchanged) world.setPlacement({ ...placement, at, check });
+      renderer.setPlacementPreview({
+        type: placement.type,
+        ...at,
+        rotation: placement.rotation,
+        valid: check.ok,
+      });
+      return;
+    }
+
+    renderer.setPlacementPreview(null);
+    const selected =
+      world.selectedBuilding !== null ? settlement.building(world.selectedBuilding) : undefined;
+    if (selected) {
+      renderer.setMarker(settlement.rectOf(selected), 'select', true);
+    } else if (world.selected !== null) {
+      renderer.setMarker(
+        { x: world.selected % size, z: Math.floor(world.selected / size), w: 1, d: 1 },
+        'select',
+      );
+    } else if (hovered !== null) {
+      const under = settlement.buildingAtTile(hovered);
+      if (under) renderer.setMarker(settlement.rectOf(under), 'hover', true);
+      else renderer.setMarker({ x: hovered % size, z: Math.floor(hovered / size), w: 1, d: 1 });
+    } else {
+      renderer.setMarker(null);
     }
   }
 }

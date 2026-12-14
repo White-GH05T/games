@@ -1,16 +1,37 @@
+import type { GameData } from '@frontier/game-data';
 import type { Command, CommandEnvelope, RejectionCode } from '@frontier/shared';
 import { err, ok, type Result } from '@frontier/shared';
+import {
+  demolishBuilding,
+  placeBuilding,
+  setWorkers,
+  upgradeBuilding,
+  type OperationResult,
+} from './buildings/operations.js';
 import type { SimState } from './state.js';
+import type { World } from './world/world.js';
 
 export interface Rejection {
   readonly code: RejectionCode;
   readonly reason: string;
 }
 
-type Handler<C extends Command> = (state: SimState, command: C) => Result<void, Rejection>;
+export interface CommandContext {
+  readonly data: GameData;
+  readonly world: World;
+}
+
+type Handler<C extends Command> = (
+  state: SimState,
+  command: C,
+  ctx: CommandContext,
+) => Result<void, Rejection>;
 type HandlerMap = { [K in Command['type']]: Handler<Extract<Command, { type: K }>> };
 
 const notApplicable = (reason: string) => err<Rejection>({ code: 'notApplicable', reason });
+
+const fromOperation = (result: OperationResult | { ok: false; reason: string }) =>
+  result.ok ? ok(undefined) : notApplicable(result.reason);
 
 /**
  * Game-rule validation and application for every command type. Schema validation has
@@ -32,9 +53,27 @@ const handlers: HandlerMap = {
     state.speed = command.speed;
     return ok(undefined);
   },
+  placeBuilding(state, command, { data, world }) {
+    return fromOperation(
+      placeBuilding(state, world, data, command.building, command.x, command.z, command.rotation),
+    );
+  },
+  upgradeBuilding(state, command, { data }) {
+    return fromOperation(upgradeBuilding(state, data, command.id));
+  },
+  demolishBuilding(state, command, { data }) {
+    return fromOperation(demolishBuilding(state, data, command.id));
+  },
+  setWorkers(state, command, { data }) {
+    return fromOperation(setWorkers(state, data, command.id, command.workers));
+  },
 };
 
-export function applyCommand(state: SimState, envelope: CommandEnvelope): Result<void, Rejection> {
+export function applyCommand(
+  state: SimState,
+  envelope: CommandEnvelope,
+  ctx: CommandContext,
+): Result<void, Rejection> {
   const handler = handlers[envelope.command.type] as Handler<Command>;
-  return handler(state, envelope.command);
+  return handler(state, envelope.command, ctx);
 }

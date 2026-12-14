@@ -1,4 +1,5 @@
-import type { DifficultyId, WorldSizeId } from '@frontier/game-data';
+import type { AgeId, DifficultyId, WorldSizeId } from '@frontier/game-data';
+import type { BuildingView, BuildingsState } from './buildings/buildings.js';
 import type { SimSpeed } from '@frontier/shared';
 import type { EconomyState, EconomyView } from './economy/economy.js';
 import type { SimEvent } from './events.js';
@@ -11,7 +12,15 @@ export interface SimState {
   tick: number;
   speed: SimSpeed;
   paused: boolean;
+  /** Technology age; research (Phase 9) advances it. */
+  age: AgeId;
   economy: EconomyState;
+  buildings: BuildingsState;
+  /**
+   * Milli-units left in resource nodes that have been harvested. Untouched nodes still
+   * hold their generated amount (see `nodeRemaining`).
+   */
+  nodes: Record<number, number>;
 }
 
 /** Time-control portion of the state, sent to clients whenever it changes. */
@@ -30,6 +39,8 @@ export interface SimSnapshot {
   readonly gameDataVersion: number;
   readonly seed: string;
   readonly difficulty: DifficultyId;
+  /** Technology age; decides which buildings can be placed. Fixed until research (Phase 9). */
+  readonly age: AgeId;
   /**
    * Identifies the generated world. Clients regenerate it from the seed (it is far
    * smaller to send a seed than terrain) and compare hashes to detect any divergence.
@@ -37,6 +48,9 @@ export interface SimSnapshot {
   readonly world: { readonly size: WorldSizeId; readonly version: number; readonly hash: string };
   readonly clock: ClockView;
   readonly economy: EconomyView;
+  readonly buildings: readonly BuildingView[];
+  /** Milli-units left in every harvested node (untouched nodes are full). */
+  readonly nodes: Readonly<Record<number, number>>;
 }
 
 /** Changes since the previous delta. Empty deltas are never emitted. */
@@ -46,5 +60,9 @@ export interface SimDelta {
   readonly clock?: ClockView;
   /** Present only when the stockpile, ledger or population changed. */
   readonly economy?: EconomyView;
+  /** Every building, present only when any building changed. */
+  readonly buildings?: readonly BuildingView[];
+  /** Milli-units left in nodes harvested since the previous delta. */
+  readonly nodes?: Readonly<Record<number, number>>;
   readonly events: readonly SimEvent[];
 }

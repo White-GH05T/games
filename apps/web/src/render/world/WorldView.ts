@@ -4,8 +4,6 @@ import { Texture } from '@babylonjs/core/Materials/Textures/texture';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
 import { Matrix, Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector';
-import { CreateLines } from '@babylonjs/core/Meshes/Builders/linesBuilder';
-import type { LinesMesh } from '@babylonjs/core/Meshes/linesMesh';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { VertexBuffer } from '@babylonjs/core/Buffers/buffer';
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
@@ -20,6 +18,8 @@ import { surfaceHeightAt } from './terrainPick';
 /** Height of the water surface above the carved bed it covers, for z-fighting margin. */
 const WATER_OFFSET = 0.02;
 const SKIRT_DEPTH = 3;
+
+const ZERO_SCALE = Matrix.Scaling(0, 0, 0);
 
 const FOLIAGE_KIND: Partial<Record<NodeKindId, 'broadleaf' | 'conifer' | 'bush'>> = {
   oak: 'broadleaf',
@@ -36,8 +36,10 @@ export class WorldView {
   private readonly nodeMaterials = new Map<NodeKindId, StandardMaterial>();
   private readonly waterMaterial: StandardMaterial;
   private readonly waterBump: DynamicTexture;
-  private readonly highlight: Mesh;
-  private readonly highlightOutline: LinesMesh;
+  /** Where each node is drawn: its chunk mesh, instance index and original matrix. */
+  private readonly nodeInstances = new Map<number, { mesh: Mesh; index: number }>();
+  private readonly nodeMatrices = new Map<number, Float32Array>();
+  private readonly hiddenNodes = new Set<number>();
   private readonly disposables: { dispose(): void }[] = [];
   /** Meshes that should cast shadows. */
   readonly casters: Mesh[] = [];
@@ -160,6 +162,8 @@ export class WorldView {
         position.set(x, y, z);
         Matrix.ComposeToRef(scaling, rotation, position, matrix);
         matrix.copyToArray(buffer, k * 16);
+        this.nodeInstances.set(id, { mesh, index: k });
+        this.nodeMatrices.set(id, buffer.slice(k * 16, k * 16 + 16));
       });
       mesh.thinInstanceSetBuffer('matrix', buffer, 16, true);
       mesh.thinInstanceRefreshBoundingInfo();
@@ -192,32 +196,6 @@ export class WorldView {
       this.casters.push(mesh);
     }
 
-    // Hover / selection highlight.
-    this.highlight = new Mesh('tile-highlight', scene);
-    const hl = new VertexData();
-    hl.positions = new Float32Array(12);
-    hl.indices = [1, 3, 2, 0, 1, 2];
-    hl.normals = [0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0];
-    hl.applyToMesh(this.highlight, true);
-    const hlMat = new StandardMaterial('tile-highlight-mat', scene);
-    hlMat.disableLighting = true;
-    hlMat.emissiveColor = new Color3(1, 0.85, 0.45);
-    hlMat.alpha = 0.28;
-    hlMat.backFaceCulling = false;
-    hlMat.zOffset = -2;
-    this.highlight.material = hlMat;
-    this.highlight.isPickable = false;
-    this.highlight.setEnabled(false);
-    this.highlightOutline = CreateLines(
-      'tile-highlight-outline',
-      { points: Array.from({ length: 5 }, () => new Vector3()), updatable: true },
-      scene,
-    );
-    this.highlightOutline.color = new Color3(1, 0.9, 0.55);
-    this.highlightOutline.isPickable = false;
-    this.highlightOutline.setEnabled(false);
-    this.disposables.push(hlMat);
-
     this.setSeason('spring');
   }
 
@@ -239,38 +217,25 @@ export class WorldView {
     }
   }
 
-  /** Highlights a tile (or hides the highlight for null). */
-  setHighlight(tile: number | null): void {
-    if (tile === null) {
-      this.highlight.setEnabled(false);
-      this.highlightOutline.setEnabled(false);
-      return;
-    }
-    const n = this.world.size;
-    const x = tile % n;
-    const z = (tile - x) / n;
-    const corners: [number, number][] = [
-      [x, z],
-      [x + 1, z],
-      [x, z + 1],
-      [x + 1, z + 1],
-    ];
-    const lift = 0.05;
-    const water = this.world.waterSurface[tile] as number;
-    const y = (cx: number, cz: number) =>
-      water >= 0
-        ? water * this.world.heightScale + WATER_OFFSET + lift
-        : terrainHeightAt(this.world, cx, cz) + lift;
-    const positions = corners.flatMap(([cx, cz]) => [cx, y(cx, cz), cz]);
-    this.highlight.updateVerticesData(VertexBuffer.PositionKind, positions);
-    this.highlight.refreshBoundingInfo();
-    const loop = [0, 1, 3, 2, 0].map((k) => {
-      const [cx, cz] = corners[k] as [number, number];
-      return new Vector3(cx, y(cx, cz) + 0.01, cz);
-    });
-    CreateLines('tile-highlight-outline', { points: loop, instance: this.highlightOutline });
-    this.highlight.setEnabled(true);
-    this.highlightOutline.setEnabled(true);
+  /**
+   * Hides the given resource nodes (depleted, or covered by a building) and shows all
+   * others again. Only instances whose visibility changed are touched.
+   */
+  setHiddenNodes(hidden: ReadonlySet<number>): void {
+    const touched = new Set<Mesh>();
+    const apply = (id: number, hide: boolean) => {
+      const instance = this.nodeInstances.get(id);
+      const original = this.nodeMatrices.get(id);
+      if (!instance || !original) return;
+      const m = hide ? ZERO_SCALE : Matrix.FromArray(original);
+      instance.mesh.thinInstanceSetMatrixAt(instance.index, m, false);
+      touched.add(instance.mesh);
+      if (hide) this.hiddenNodes.add(id);
+      else this.hiddenNodes.delete(id);
+    };
+    for (const id of [...this.hiddenNodes]) if (!hidden.has(id)) apply(id, false);
+    for (const id of hidden) if (!this.hiddenNodes.has(id)) apply(id, true);
+    for (const mesh of touched) mesh.thinInstanceBufferUpdated('matrix');
   }
 
   /** Per-frame animation (water ripples). */

@@ -1,0 +1,107 @@
+import { BUILDING_IDS, gameData } from '@frontier/game-data';
+import {
+  createEconomy,
+  economyView,
+  type BuildingStatus,
+  type BuildingView,
+} from '@frontier/simulation';
+import { describe, expect, it } from 'vitest';
+import {
+  STATUS_INFO,
+  buildMenu,
+  costLines,
+  describeLevel,
+  describeProduction,
+  formatCost,
+  labour,
+  nextLevel,
+} from './buildingModel';
+
+const view = (overrides: Partial<BuildingView>): BuildingView => ({
+  id: 2,
+  type: 'woodcutter',
+  x: 0,
+  z: 0,
+  rotation: 0,
+  level: 1,
+  construction: null,
+  workers: 0,
+  builders: 0,
+  health: 120,
+  maxHealth: 120,
+  status: 'noWorkers',
+  ...overrides,
+});
+
+describe('building HUD model', () => {
+  it('offers every buildable building, grouped by category, and never the camp', () => {
+    const offered = buildMenu(gameData).flatMap((g) => g.buildings.map((b) => b.id));
+    expect(offered).not.toContain('camp');
+    expect(offered.sort()).toEqual(BUILDING_IDS.filter((id) => id !== 'camp').sort());
+    expect(buildMenu(gameData)[0]?.category).toBe('housing');
+  });
+
+  it('scales costs by difficulty and checks them against the stockpile', () => {
+    const economy = economyView(createEconomy('normal', gameData, 1));
+    const normal = costLines(gameData, gameData.buildings.woodcutter, 1, 'normal', economy);
+    expect(normal).toEqual([
+      { resource: 'wood', name: 'Wood', amount: 15_000, affordable: true },
+      { resource: 'stone', name: 'Stone', amount: 5_000, affordable: true },
+    ]);
+    expect(formatCost(normal)).toBe('15 wood, 5 stone');
+    const easy = costLines(gameData, gameData.buildings.woodcutter, 1, 'easy', null);
+    expect(easy[0]).toMatchObject({ amount: 12_000, affordable: false });
+    expect(formatCost([])).toBe('Free');
+  });
+
+  it('describes what each kind of production does', () => {
+    const gather = gameData.buildings.woodcutter.levels[0]!.production!;
+    expect(describeProduction(gameData, gather)).toBe(
+      'Gathers wood from oak tree or pine tree within 8 tiles · 1.5 per worker-hour',
+    );
+    const craft = gameData.buildings.toolWorkshop.levels[0]!.production!;
+    expect(describeProduction(gameData, craft)).toBe(
+      'Makes 1 tools from 2 wood + 1 stone every 4 worker-hours',
+    );
+    const lines = describeLevel(gameData, gameData.buildings.stockpileYard.levels[0]!);
+    expect(lines).toContain('Stores 300 stockpile');
+  });
+
+  it('counts workers, idle survivors and beds', () => {
+    const buildings = [
+      view({ id: 1, type: 'camp', level: 1, workers: 0, status: 'passive' }),
+      view({ workers: 2 }),
+      view({
+        id: 3,
+        type: 'shelter',
+        level: 0,
+        construction: { targetLevel: 1, progress: 0, required: 8000 },
+      }),
+    ];
+    expect(labour(gameData, buildings, 8)).toEqual({
+      survivors: 8,
+      workers: 2,
+      idle: 6,
+      housing: gameData.buildings.camp.levels[0]!.housing,
+    });
+  });
+
+  it('knows when a building can be upgraded', () => {
+    expect(nextLevel(gameData, view({}))?.name).toBe('Logging camp');
+    expect(nextLevel(gameData, view({ type: 'quarry', level: 2 }))).toBeUndefined();
+  });
+
+  it('explains every status', () => {
+    const statuses: BuildingStatus[] = [
+      'constructing',
+      'waitingForBuilders',
+      'operating',
+      'noWorkers',
+      'exhausted',
+      'missingInputs',
+      'storageFull',
+      'passive',
+    ];
+    for (const status of statuses) expect(STATUS_INFO[status].label).toBeTruthy();
+  });
+});

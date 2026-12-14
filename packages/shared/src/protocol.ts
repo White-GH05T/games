@@ -6,12 +6,18 @@ import { err, ok, type Result } from './result.js';
  * Bumped whenever the wire format of commands, snapshots or deltas changes incompatibly.
  * Clients and servers with different protocol versions refuse to talk to each other.
  */
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 
 export const SIM_SPEEDS = [1, 2, 4] as const;
 export type SimSpeed = (typeof SIM_SPEEDS)[number];
 
 const SimSpeedSchema = z.union([z.literal(1), z.literal(2), z.literal(4)]);
+const TileCoordSchema = z.number().int().min(0).max(4095);
+const EntityIdSchema = z
+  .number()
+  .int()
+  .positive()
+  .max(2 ** 31 - 1);
 
 /**
  * Every player action is a command. Commands carry intent only — never quantities or
@@ -21,6 +27,22 @@ export const CommandSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('pause') }),
   z.strictObject({ type: z.literal('resume') }),
   z.strictObject({ type: z.literal('setSpeed'), speed: SimSpeedSchema }),
+  z.strictObject({
+    type: z.literal('placeBuilding'),
+    /** Building definition id; the simulation checks it exists and may be built. */
+    building: z.string().min(1).max(32),
+    /** Top-left tile of the rotated footprint. */
+    x: TileCoordSchema,
+    z: TileCoordSchema,
+    rotation: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]),
+  }),
+  z.strictObject({ type: z.literal('upgradeBuilding'), id: EntityIdSchema }),
+  z.strictObject({ type: z.literal('demolishBuilding'), id: EntityIdSchema }),
+  z.strictObject({
+    type: z.literal('setWorkers'),
+    id: EntityIdSchema,
+    workers: z.number().int().min(0).max(100),
+  }),
 ]);
 export type Command = z.infer<typeof CommandSchema>;
 export type CommandType = Command['type'];

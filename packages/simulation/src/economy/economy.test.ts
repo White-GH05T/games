@@ -50,10 +50,10 @@ describe('stockpile', () => {
 
   it('stores up to capacity and records the rest as overflow', () => {
     const economy = createEconomy('normal', gameData, 1);
-    const free = capacityOf('stockpile', gameData) - storedIn(economy, 'stockpile', gameData);
+    const free = capacityOf(economy, 'stockpile') - storedIn(economy, 'stockpile', gameData);
     const stored = addResource(economy, gameData, 'stone', free + 5_000, 'meals');
     expect(stored).toBe(free);
-    expect(storedIn(economy, 'stockpile', gameData)).toBe(capacityOf('stockpile', gameData));
+    expect(storedIn(economy, 'stockpile', gameData)).toBe(capacityOf(economy, 'stockpile'));
     expect(economy.ledger.today.flows.stone).toEqual({ meals: free + 5_000, overflow: -5_000 });
     expect(netFlow(economy.ledger.today, 'stone')).toBe(free);
   });

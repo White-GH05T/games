@@ -14,6 +14,14 @@ import {
   type PlayerId,
   type RejectionCode,
 } from '@frontier/shared';
+import {
+  buildingView,
+  type Building,
+  type BuildingView,
+  type Rotation,
+} from './buildings/buildings.js';
+import { placementContext } from './buildings/operations.js';
+import { checkPlacement, type PlacementResult } from './buildings/placement.js';
 import { applyCommand } from './commands.js';
 import type { SimEvent } from './events.js';
 import { hashValue } from './hash.js';
@@ -22,6 +30,7 @@ import type { ClockView, SimDelta, SimSnapshot, SimState } from './state.js';
 import { calendarAt } from './calendar.js';
 import { createEconomy, economyView } from './economy/economy.js';
 import { calendarSystem } from './systems/calendar-system.js';
+import { buildingSystem } from './systems/building-system.js';
 import { economySystem } from './systems/economy-system.js';
 import type { System, SystemContext } from './systems/system.js';
 import { generateWorld } from './world/generate.js';
@@ -45,7 +54,7 @@ export interface SimulationOptions extends NewGameConfig {
 }
 
 /** Systems in execution order. Order is part of the game rules: do not reorder casually. */
-const SYSTEMS: readonly System[] = [calendarSystem, economySystem];
+const SYSTEMS: readonly System[] = [calendarSystem, economySystem, buildingSystem];
 
 const validatedData = new WeakSet<GameData>();
 
@@ -75,6 +84,8 @@ export class Simulation {
   private lastClock: ClockView;
   private lastDeltaTick: number;
   private lastEconomyRevision: number;
+  private lastBuildingsRevision: number;
+  private changedNodes = new Set<number>();
 
   constructor(options: SimulationOptions) {
     this.data = options.data ?? builtInGameData;
@@ -97,18 +108,24 @@ export class Simulation {
       tick: 0,
       speed: 1,
       paused: false,
+      age: 'primitive',
       economy: createEconomy(options.difficulty, this.data, calendarAt(0, this.data).day),
+      buildings: { list: [this.startingCamp()], nextId: 2, revision: 0 },
+      nodes: {},
     };
     this.rng = new RngStreams(seed);
     this.authorize = options.authorize ?? (() => true);
     this.ctx = {
       data: this.data,
       rng: this.rng,
+      world: this.world,
       emit: (event) => this.pendingEvents.push(event),
+      nodeChanged: (id) => this.changedNodes.add(id),
     };
     this.lastClock = this.clock();
     this.lastDeltaTick = this.state.tick;
     this.lastEconomyRevision = this.state.economy.revision;
+    this.lastBuildingsRevision = this.state.buildings.revision;
   }
 
   get tick(): number {
@@ -151,7 +168,7 @@ export class Simulation {
         reject('notPermitted', 'You do not have permission to do that.');
         continue;
       }
-      const result = applyCommand(this.state, envelope);
+      const result = applyCommand(this.state, envelope, { data: this.data, world: this.world });
       if (!result.ok) reject(result.error.code, result.error.reason);
     }
   }
@@ -170,19 +187,32 @@ export class Simulation {
       clock.speed !== this.lastClock.speed || clock.paused !== this.lastClock.paused;
     const tickChanged = this.state.tick !== this.lastDeltaTick;
     const economyChanged = this.state.economy.revision !== this.lastEconomyRevision;
-    if (!clockChanged && !tickChanged && !economyChanged && this.pendingEvents.length === 0) {
+    const buildingsChanged = this.state.buildings.revision !== this.lastBuildingsRevision;
+    const nodesChanged = this.changedNodes.size > 0;
+    if (
+      !clockChanged &&
+      !tickChanged &&
+      !economyChanged &&
+      !buildingsChanged &&
+      !nodesChanged &&
+      this.pendingEvents.length === 0
+    ) {
       return null;
     }
     const delta: SimDelta = {
       tick: this.state.tick,
       ...(clockChanged ? { clock } : {}),
-      ...(economyChanged ? { economy: economyView(this.state.economy, this.data) } : {}),
+      ...(economyChanged ? { economy: economyView(this.state.economy) } : {}),
+      ...(buildingsChanged ? { buildings: this.buildings() } : {}),
+      ...(nodesChanged ? { nodes: this.nodeView([...this.changedNodes]) } : {}),
       events: this.pendingEvents,
     };
     this.pendingEvents = [];
     this.lastClock = clock;
     this.lastDeltaTick = this.state.tick;
     this.lastEconomyRevision = this.state.economy.revision;
+    this.lastBuildingsRevision = this.state.buildings.revision;
+    this.changedNodes = new Set();
     return delta;
   }
 
@@ -192,20 +222,71 @@ export class Simulation {
       gameDataVersion: this.data.version,
       seed: this.state.seed,
       difficulty: this.state.difficulty,
+      age: this.state.age,
       world: { size: this.world.sizeId, version: this.world.version, hash: this.world.hash },
       clock: this.clock(),
-      economy: economyView(this.state.economy, this.data),
+      economy: economyView(this.state.economy),
+      buildings: this.buildings(),
+      nodes: this.nodeView(Object.keys(this.state.nodes).map(Number)),
     };
+  }
+
+  /** Whether a building may be placed there now (the same check placement commands run). */
+  checkPlacement(type: string, x: number, z: number, rotation: Rotation): PlacementResult {
+    return checkPlacement(
+      placementContext(this.state, this.world, this.data),
+      type,
+      x,
+      z,
+      rotation,
+    );
+  }
+
+  /** Every building as clients see it. */
+  buildings(): BuildingView[] {
+    return this.state.buildings.list.map((b) => buildingView(b, this.data));
+  }
+
+  /** Milli-units left in harvested nodes. */
+  nodes(): Record<number, number> {
+    return { ...this.state.nodes };
   }
 
   /** Live economy view (a copy). */
   economy(): ReturnType<typeof economyView> {
-    return economyView(this.state.economy, this.data);
+    return economyView(this.state.economy);
   }
 
   /** Stable hash of the full authoritative state, including RNG streams. */
   hash(): string {
     return hashValue({ state: this.state, world: this.world.hash, rng: this.rng.getState() });
+  }
+
+  private nodeView(ids: readonly number[]): Record<number, number> {
+    const out: Record<number, number> = {};
+    for (const id of [...ids].sort((a, b) => a - b)) out[id] = this.state.nodes[id] as number;
+    return out;
+  }
+
+  /** The pre-placed starting camp, centred on the world's start tile. */
+  private startingCamp(): Building {
+    const def = this.data.buildings.camp;
+    const { width, depth } = def.footprint;
+    return {
+      id: 1,
+      type: 'camp',
+      x: this.world.start.x - Math.floor(width / 2),
+      z: this.world.start.z - Math.floor(depth / 2),
+      rotation: 0,
+      level: 1,
+      construction: null,
+      workers: 0,
+      builders: 0,
+      health: def.maxHealth,
+      invested: {},
+      craftProgress: 0,
+      status: 'passive',
+    };
   }
 
   private clock(): ClockView {

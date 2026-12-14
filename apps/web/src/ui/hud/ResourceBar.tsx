@@ -1,5 +1,7 @@
 import { gameData, type SeasonDef } from '@frontier/game-data';
 import { useHud } from '../../state/hudStore';
+import { useWorld } from '../../state/worldStore';
+import { labour } from './buildingModel';
 import {
   NEED_LABELS,
   SOURCE_LABELS,
@@ -27,9 +29,11 @@ export function ResourceBar() {
   const difficulty = useHud((s) => s.difficulty);
   const calendar = useHud((s) => s.calendar);
   const toggleLedger = useHud((s) => s.toggleLedger);
+  const buildings = useWorld((s) => s.buildings);
   if (!economy || !difficulty || !calendar) return null;
   const season = gameData.seasons[calendar.seasonIndex] as SeasonDef;
   const outlook = supplyOutlook(economy, gameData, season, difficulty);
+  const work = labour(gameData, buildings, economy.survivors);
 
   return (
     <div
@@ -40,6 +44,24 @@ export function ResourceBar() {
         <span title="Survivors in the settlement" data-testid="survivors">
           <span className="text-ink-faint">Survivors </span>
           <span className="font-mono tabular-nums">{economy.survivors}</span>
+        </span>
+        <span
+          title={`${work.workers} at building jobs. ${work.idle} free to build between 07:00 and 18:00.`}
+          data-testid="idle-survivors"
+        >
+          <span className="text-ink-faint">Idle </span>
+          <span className="font-mono tabular-nums">{work.idle}</span>
+        </span>
+        <span
+          title="Beds in finished buildings. Survivors without a bed will matter once population arrives (Phase 5)."
+          data-testid="housing"
+        >
+          <span className="text-ink-faint">Beds </span>
+          <span
+            className={`font-mono tabular-nums ${work.housing < economy.survivors ? 'text-ember' : ''}`}
+          >
+            {work.housing}
+          </span>
         </span>
         {outlook.map((o) => (
           <span
