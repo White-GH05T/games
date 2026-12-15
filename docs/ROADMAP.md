@@ -20,7 +20,7 @@ Prisma 7.10, PostgreSQL 16, Vitest 5, Playwright 1.66.
 | 2   | 3D environment ✅  | Seeded world gen (biomes, rivers, lakes, mountains, deposits, POIs), chunked terrain, instanced trees/rocks, water, day/night lighting, minimap                 | Same seed ⇒ same map (tested); 256×256 map at 60 FPS budget      |
 | 3   | Core simulation ✅ | Calendar, resource definitions (all 14), stockpiles, capacity, production/consumption ledger, modifiers, HUD resource bar                                       | Ledger tests; HUD shows live sim values                          |
 | 4   | Construction ✅    | Placement with grid/collision/terrain validation, rotation, construction sites, costs, progress, upgrades, health, maintenance, demolition                      | Build → construct → operate loop playable                        |
-| 5   | Survivors          | Survivor entities with full attribute set, needs, professions/skills/XP, job assignment, A*/flow-field navigation, animated characters, selection/inspect panel | 100 survivors self-organize; tick budget met                     |
+| 5   | Survivors ✅       | Survivor entities with full attribute set, needs, professions/skills/XP, job assignment, A*/flow-field navigation, animated characters, selection/inspect panel | 100 survivors self-organize; tick budget met                     |
 | 6   | Survival           | Agriculture (crops, irrigation, growth, harvest, husbandry, storage), seasons, weather affecting sim, health/disease/medicine, wildlife threats                 | Settlement can starve or thrive depending on choices             |
 | 7   | Exploration        | Fog of war, scouting, expeditions consuming supplies with risk outcomes, discoveries, territory expansion                                                       | Expedition loop playable and tested                              |
 | 8   | Combat             | Wildlife, bandits, factions, raids, walls/towers/guards/patrols, weapons, stat-based tactical resolution                                                        | Raids resolved purely by mechanics; balance tests                |
@@ -276,6 +276,86 @@ phases add gameplay instead of rewiring the foundation.
 - Tool wear for gathering buildings beyond their daily upkeep, and per-profession output
   (Phase 5).
 - Moving a building, repairing on demand, and building damage from threats (Phase 8).
+
+## Phase 5 — Survivors ✅ (complete)
+
+### Delivered
+
+- **Survivor data** (`packages/game-data`, data version 5): seven skills, nine professions
+  (each production building names the profession it employs), and a survivors block with
+  names, ages, skill levels and their work-speed bonus, walking speed, the need rates,
+  thresholds, meal times and bedtimes, mood effects, immigration rules and the pathfinding
+  budget. Validation checks that every job has a trade, that builders train construction,
+  that survivors are awake through working hours, and more.
+- **Survivors** (`packages/simulation/src/survivors`): every survivor has a unique id, name,
+  age, health, hunger, thirst, energy, happiness, morale, profession, experience per skill,
+  current task, job, home and route. Skill levels come from hours of practice; work speed
+  combines skill, morale and tiredness.
+- **Job assignment** (`jobs.ts`): stable assignments; food and water buildings are staffed
+  first; each opening goes to the survivor with the most practice in that trade; whoever is
+  left builds sites in order, the best builders first. The player sets how many workers a
+  building wants (`setWorkers` now sets a target); assignment fills it as people are free.
+  Homes are handed out from buildings with free beds.
+- **Daily routine**: work 07:00–18:00 at the job or site, home in the evening, asleep from
+  21:00 to 06:00; the exhausted rest. Labour is real: a building produces from the
+  worker-hours of survivors standing at it, and a site is built by the builder-hours of
+  builders present. Gatherers walk to the trees, bushes or rocks they harvest; fishers work
+  from the hut.
+- **Navigation** (`navigation.ts`): a cost grid from terrain and buildings (camp and
+  stockpile yard can be walked through, other buildings cannot, water cannot), and A* with
+  an octile heuristic, no corner cutting, goal rectangles and its own binary heap. Searches
+  share a per-tick node budget, so a burst of requests is spread over ticks. A route is a
+  list of corners with arrival times: position is a pure function of the tick, so the
+  server only checks arrival and the client interpolates smoothly between deltas.
+  Unreachable workplaces are flagged and the building says so.
+- **Needs**: hunger and thirst rise every hour; meals at 07:00, 12:00 and 19:00 relieve them
+  in proportion to the rations available. Energy falls with work and walking and recovers
+  with rest and sleep (better in a bed). Severe hunger or thirst and cold nights (worse
+  without a bed) cost health; the well fed heal. Survivors die of starvation, dehydration or
+  exposure, and the settlement mourns.
+- **Mood**: happiness moves towards a target set by beds, food, water, rest, warmth, health
+  and employment; morale follows happiness, less grief. Morale changes work speed.
+- **Newcomers**: at midday, a settlement with free beds, three days of food and water and
+  good morale attracts one or two survivors, who walk in from the edge of the clearing.
+- **Regrowth**: berry bushes and fish shoals recover a little each day.
+- **Protocol 5**: snapshots carry survivors; deltas carry changed survivors and the ids of
+  those who died. Events: survivor died, survivors arrived.
+- **Client**: animated low-poly figures (one thin-instanced mesh per body part, shirts in the
+  colour of the profession) that walk, chop, build, stand and sleep, and face the way they
+  last walked; people with an indoor home disappear inside at night. Click a survivor to
+  select it (a ring marks it); the survivor panel shows the task, destination, needs,
+  skills, job and home. The population list (P) shows everyone with their job and needs.
+  The building panel names its workers and builders and sets the number wanted. The
+  resource bar shows morale; notifications report deaths and arrivals.
+- **Tests**: navigation (costs, walls, water, corners, budgets), routines, labour, needs,
+  death, newcomers, homelessness, regrowth, determinism; a hundred survivors with eight
+  buildings self-organize (staffed, building, fed, alive) within the tick budget (mean
+  < 4 ms per tick asserted; measured about 0.01 ms mean, 5 ms worst); HUD model tests; an e2e
+  test that opens the population list and inspects a survivor.
+
+### Deviations from the plan
+
+- **No flow fields yet.** A* with a shared budget handles 100+ survivors well inside the tick
+  budget, so flow fields and hierarchical paths wait until larger maps or crowds need them.
+- **Meals are eaten wherever the survivor is**: no walking to a kitchen, and no hauling of
+  goods between buildings; production goes straight into shared storage.
+- **Routes are fixed when planned**: a building placed across a route mid-walk is walked
+  through until the next route.
+- **Gathering takes from the nearest nodes in range**, as in Phase 4, not exactly from the
+  node a worker stands at; workers spread over the nearest few so it looks right.
+- **Survivors are objects in a list**, not struct-of-arrays stores: at the population sizes
+  tested this costs nothing measurable.
+- **Characters are procedural**, not a skinned base model; poses are computed per frame.
+- **Regrowth** of berries and fish was added for balance, and the starting-survivor limit was
+  raised to 200 for tests and benchmarks.
+
+### Pending (moved to later phases)
+
+- Medicine, disease and injuries (Phase 6); food types and diet quality (Phase 6).
+- Ageing, births and family ties (Phase 9 or later).
+- Manual job assignment of a named survivor, priorities between buildings (Phase 12 polish).
+- Hauling and carriers between storage buildings (later, if storage becomes local).
+- Tool wear for gathering buildings beyond their daily upkeep (Phase 6).
 
 ---
 

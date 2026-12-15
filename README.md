@@ -4,7 +4,7 @@ A browser-based 3D isometric survival strategy game. Lead a handful of survivors
 wilderness camp to a thriving civilization — single-player in the browser, with
 cooperative and competitive multiplayer on an authoritative server.
 
-> **Status:** Phases 1–4 (foundation, 3D environment, core economy, construction) complete. See [`docs/ROADMAP.md`](docs/ROADMAP.md) for
+> **Status:** Phases 1–5 (foundation, 3D environment, core economy, construction, survivors) complete. See [`docs/ROADMAP.md`](docs/ROADMAP.md) for
 > what is playable now and what comes next, and [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
 > for how it is built.
 
@@ -75,8 +75,9 @@ pnpm --filter @frontier/web dev
 | Rotate 90°         | Q / E                                      |
 | Pause / resume     | Space                                      |
 | Speed 1× / 2× / 4× | 1 / 2 / 3                                  |
-| Inspect            | Click a tile or building                   |
+| Inspect            | Click a survivor, tile or building         |
 | Ledger             | L                                          |
+| Population list    | P                                          |
 | Build menu         | B                                          |
 | Rotate building    | R (while placing)                          |
 | Place building     | Click; Shift+click to place several        |

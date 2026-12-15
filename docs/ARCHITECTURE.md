@@ -119,8 +119,9 @@ only holds the public key and verifies tokens in Colyseus `onAuth`.
   resource deposits) generated from `(seed, worldGenConfig)`, plus a mutable overlay of
   changes (harvested trees, depleted deposits, built tiles, revealed fog).
 - **Entities** — survivors, buildings, resource nodes, animals, hostile units, expeditions.
-  Survivors and other high-count entities use struct-of-arrays component stores keyed by
-  dense numeric IDs (cache-friendly, cheap to diff). Low-count entities use typed maps.
+  Survivors are plain objects in an id-ordered list with dense numeric ids; a hundred cost
+  about 0.01 ms per tick, so struct-of-arrays stores wait until profiling asks for them.
+  Buildings are a list too; nodes are an overlay over the world's immutable node table.
 - **Economy** — per-settlement stockpiles stored as integers in milli-units (×1000) to avoid
   float drift; capacity derived from storage buildings.
 - **Settlements** — one per player in competitive mode, one shared in co-op and single-player.
@@ -147,6 +148,13 @@ run in a fixed order:
 
 Each system is a module with `(state, ctx) => void` and its own RNG stream
 (`rng.fork('weather')`) so adding a random call in one system does not perturb others.
+
+Implemented today (Phase 5): commands, then `calendarSystem`, `economySystem` (hourly:
+ledger roll, spoilage, heating, regrowth), `survivorSystem` (hourly needs, meals and
+arrivals; job assignment when something changed; every tick each survivor's goal, arrival,
+task and labour, then budgeted path planning) and `buildingSystem` (hourly construction and
+production from the labour survivors delivered; upkeep at midnight). Weather, threats,
+research and exploration slot in with their phases.
 
 ### 4.3 Commands, events, deltas
 
@@ -228,8 +236,9 @@ stores a modifier, so they cannot go stale.
 
 The economy system runs on hour boundaries only (`secondOfDay % 3600 === 0`; the timing
 schema guarantees ticks land on every hour). At midnight it rolls the ledger and applies
-spoilage. At meal hours it feeds survivors, most perishable food first, and gives them water.
-At night it burns the heating fuels in data order. Shortfalls go into the ledger's unmet
+spoilage. At night it burns the heating fuels in data order, and records whether the
+settlement went cold. (Meals moved to the survivor system in Phase 5: each survivor eats
+from the shared stock, most perishable food first, and drinks.) Shortfalls go into the ledger's unmet
 needs and out as `shortage` events. An economy `revision` counter decides when a delta
 carries the economy view.
 
@@ -248,9 +257,9 @@ building 1, pre-placed on the world's start.
 - **Operations** (`operations.ts`) are the only writers: place (pay, then add a site),
   upgrade, demolish (refund), set workers. Each returns a reason on failure, which commands
   turn into `commandRejected` events. Every change bumps `buildings.revision`.
-- **The building system** runs hourly after the economy. During working hours it assigns
-  idle survivors to sites in id order (up to each level's maximum builders) and completes
-  levels, then runs production in id order: gathering takes from the nearest nodes in range
+- **The building system** runs hourly after the survivors. It turns the builder-hours
+  delivered by builders on site into construction and completes levels, then runs
+  production from the worker-hours delivered by workers present in id order: gathering takes from the nearest nodes in range
   (doubled integer distances, ties by id), collecting draws an unlimited resource, crafting
   accumulates worker-hours into batches. Output is scaled by difficulty and condition and
   limited by free storage. At midnight it charges upkeep (all or nothing per building),
@@ -259,12 +268,41 @@ building 1, pre-placed on the world's start.
   harvested ones only. Deltas carry the ids that changed; a depleted blocking node no
   longer blocks placement.
 
-### 4.8 Navigation
+### 4.8 Survivors and navigation
 
-Tile grid with movement costs per terrain/building. A* with a binary heap for individual
-paths, flow fields for frequent shared destinations (storage, town centre), path caching
-invalidated by chunk version, and a per-tick path-request budget. Hierarchical pathfinding
-(chunk-level abstract graph) if large maps need it.
+`survivors/` holds the survivors (`survivors.ts`: attributes in milli-points, skills as
+milli-hours of practice, task, goal, route, job, home), routes (`routes.ts`), navigation
+(`navigation.ts`), job and home assignment (`jobs.ts`) and needs and mood (`needs.ts`).
+
+- **Assignment** runs when something changed (a building finished, a target moved, someone
+  died) and every hour. It is stable: survivors keep their jobs unless released (newest
+  hire first). Vital buildings are filled first; each opening takes the survivor with the
+  most practice in that trade. The unassigned build sites in id order. Profession follows the job.
+- **Goals**: the schedule (work hours, evening, bedtime, rest when exhausted) picks a goal per
+  survivor each tick: work at the job, build at a site, home, or the camp. A gatherer's goal
+  is a node in range of the hut; a changed goal discards the route.
+- **Navigation grid**: per-tile step cost from the biome's movement cost (water impassable),
+  blocking nodes cost more, building footprints are impassable unless the building is
+  walkable (camp, stockpile yard). It is rebuilt when buildings or depleted nodes change.
+- **A\*** (`Pathfinder`): octile heuristic, no corner cutting, rectangular goals, its own
+  binary heap with priorities captured at push (decrease-key by re-push), stamp-based
+  scratch arrays so a search allocates nothing. Searches draw on a per-tick node budget
+  (`pathBudgetPerTick`) and each is capped (`maxSearchNodes`); survivors who were not served
+  wait for the next tick. Straight runs are merged into one segment.
+- **Routes** are corner points with arrival times in milli-ticks. Position is a pure function
+  of the route and the tick (`positionAt`), so the simulation only compares the tick with the
+  arrival time and the client interpolates the same route every frame: smooth movement with
+  deltas sent only when a route or task changes.
+- **Labour**: a survivor at their workplace during working hours adds their work speed
+  (skill × morale × tiredness, in permille) to the building every tick; the building system
+  spends it as worker-hours each hour.
+- **Needs** update hourly (hunger, thirst, energy by task, health from starvation,
+  dehydration and cold, healing); meals at set hours; happiness tends to a target and morale
+  to happiness less grief. Death removes the survivor and is sent as `departed` in the delta.
+- **Immigration** at midday when there are free beds, enough supplies and good morale.
+
+Flow fields and hierarchical paths are deferred: the measured cost of A* with a shared
+budget is far inside the tick budget at 100+ survivors.
 
 ### 4.9 Saves and migrations
 
@@ -291,13 +329,13 @@ on load, each with a fixture test. Saves are never silently discarded on version
 
 Layers, each with one responsibility:
 
-| Layer                              | Responsibility                                                                                                                                                                                                                         | Talks to                           |
-| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
-| **Screens / UI** (React, Tailwind) | Menus, HUD, panels, dialogs                                                                                                                                                                                                            | Zustand stores, GameClient intents |
-| **State** (Zustand)                | `appStore` (screen, settings, auth), `hudStore` (throttled time, economy, notifications, ledger toggle), `worldStore` (world, buildings, node amounts, hovered/selected tile or building, placement draft, build menu, view footprint) | Written by GameClient              |
-| **GameClient**                     | Owns the `SimulationHost`, maintains the view model from deltas, turns intents into commands                                                                                                                                           | Host, renderer, stores             |
-| **Renderer** (Babylon)             | Scene, camera, terrain, instances, lighting, weather FX, interpolation                                                                                                                                                                 | Reads view model; emits picks      |
-| **Input**                          | Pointer/keyboard → camera moves or intents (select, place, rotate)                                                                                                                                                                     | Renderer (picking), GameClient     |
+| Layer                              | Responsibility                                                                                                                                                                                                                                                               | Talks to                           |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| **Screens / UI** (React, Tailwind) | Menus, HUD, panels, dialogs                                                                                                                                                                                                                                                  | Zustand stores, GameClient intents |
+| **State** (Zustand)                | `appStore` (screen, settings, auth), `hudStore` (throttled time, economy, notifications, ledger toggle), `worldStore` (world, buildings, survivors, node amounts, hovered/selected tile, building or survivor, placement draft, build menu, population list, view footprint) | Written by GameClient              |
+| **GameClient**                     | Owns the `SimulationHost`, maintains the view model from deltas, turns intents into commands                                                                                                                                                                                 | Host, renderer, stores             |
+| **Renderer** (Babylon)             | Scene, camera, terrain, instances, lighting, weather FX, interpolation                                                                                                                                                                                                       | Reads view model; emits picks      |
+| **Input**                          | Pointer/keyboard → camera moves or intents (select, place, rotate)                                                                                                                                                                                                           | Renderer (picking), GameClient     |
 
 Rules: React never holds Babylon objects; the renderer never reads React state; per-frame
 data never goes through Zustand.
@@ -326,8 +364,11 @@ Rendering approach:
   translucent green or red material over a `FootprintMarker` (a terrain-following tile
   rectangle with an outline, also used for hover and selection). Depleted nodes and nodes
   under buildings are hidden by zero-scaling their thin instances.
-- Characters: one skinned base model with baked animation, instanced where possible;
-  animation state driven by simulation task state.
+- Characters (built): `SurvivorsView` draws every survivor with four thin-instanced meshes
+  (torso, head, arm, leg); each figure writes six instance matrices per frame from a pose
+  (`survivorPose.ts`: walk, chop, build, stand, sleep, hidden) chosen by the simulation task.
+  Shirts take the profession's colour and heads a per-survivor skin and hair tone. Positions
+  come from the routes, interpolated every frame; a ring marks the selected survivor.
 - Lighting: sun/moon directional light on a day cycle, hemispheric ambient, cascaded shadow
   map with limited distance, fog tinted by time/weather.
 - Water (built, basic): per-tile quads at the generated surface height, StandardMaterial
@@ -338,7 +379,8 @@ Rendering approach:
 - Picking (built): rays from the camera are clipped to the map box and marched against the
   terrain/water surface, then refined by bisection (`render/world/terrainPick.ts`, unit
   tested). Buildings are picked through the client's occupancy grid (the building on the
-  tile under the pointer); unit picking comes with survivors.
+  tile under the pointer). Survivors are picked first, in screen space: a click within
+  about a body's width of the line from a figure's feet to its head selects it.
 - Minimap (built): a canvas painted once from the world grids, with an SVG overlay of the
   camera's ground footprint; clicking moves the camera.
 - Art: stylized low-poly; procedural geometry first, then original or CC0 glTF assets
@@ -457,6 +499,9 @@ NestJS modules: `config` (zod-validated env), `health`, `auth`, `users`/`profile
 | 14  | Economy runs on hour boundaries, modifiers are derived     | Cheap ticks, readable ledgers, no stale stored multipliers      |
 | 15  | One placement validator shared by simulation and client    | The preview can never disagree with the authoritative verdict   |
 | 16  | Construction cost paid upfront; sites need idle survivors  | Simple, legible economy until survivors become agents (Phase 5) |
+| 17  | Routes as timed corner lists; position is a pure function  | Server checks arrival only; clients interpolate without traffic |
+| 18  | A\* with a per-tick node budget, no flow fields yet        | Measured far inside the tick budget at 100+ survivors           |
+| 19  | Labour delivered by present survivors drives production    | Distance, skill, morale and fatigue all matter through one path |
 
 ## 14. Technical risks
 
