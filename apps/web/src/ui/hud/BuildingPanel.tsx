@@ -9,7 +9,6 @@ import {
   currentLevel,
   describeLevel,
   formatCost,
-  labour,
   nextLevel,
 } from './buildingModel';
 
@@ -17,7 +16,9 @@ export interface BuildingActions {
   close(): void;
   upgrade(id: number): void;
   demolish(id: number): void;
+  /** Sets how many of the building's jobs should be filled. */
   setWorkers(id: number, workers: number): void;
+  selectSurvivor(id: number): void;
 }
 
 const toneClass = {
@@ -42,7 +43,7 @@ function Bar({ value, tone }: { value: number; tone: string }) {
 export function BuildingPanel({ actions }: { actions: BuildingActions }) {
   const id = useWorld((s) => s.selectedBuilding);
   const building = useWorld((s) => s.buildings.find((b) => b.id === s.selectedBuilding));
-  const buildings = useWorld((s) => s.buildings);
+  const survivors = useWorld((s) => s.survivors);
   const economy = useHud((s) => s.economy);
   const difficulty = useHud((s) => s.difficulty);
   const [confirming, setConfirming] = useState(false);
@@ -56,10 +57,26 @@ export function BuildingPanel({ actions }: { actions: BuildingActions }) {
   const target = construction ? def.levels[construction.targetLevel - 1] : undefined;
   const status = STATUS_INFO[building.status];
   const health = building.health / building.maxHealth;
-  const free = labour(gameData, buildings, economy?.survivors ?? 0).idle;
   const upgradeCost = next ? costLines(gameData, def, building.level + 1, difficulty, economy) : [];
   const canUpgrade = !!next && !construction && upgradeCost.every((c) => c.affordable);
   const slots = level?.workers ?? 0;
+  const staff = survivors.filter((s) => s.job === building.id);
+  const crew = survivors.filter((s) => s.site === building.id);
+  const people = (list: typeof staff, testid: string) =>
+    list.length > 0 ? (
+      <div className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5" data-testid={testid}>
+        {list.map((s) => (
+          <button
+            key={s.id}
+            type="button"
+            className="text-ink-muted underline decoration-dotted underline-offset-2 hover:text-ember"
+            onClick={() => actions.selectSurvivor(s.id)}
+          >
+            {s.name}
+          </button>
+        ))}
+      </div>
+    ) : null;
 
   return (
     <aside
@@ -110,10 +127,11 @@ export function BuildingPanel({ actions }: { actions: BuildingActions }) {
           <Bar value={construction.progress / construction.required} tone="bg-ember" />
           <div className="mt-1 text-ink-faint">
             {building.builders > 0
-              ? `${building.builders} builder${building.builders === 1 ? '' : 's'} at work`
-              : 'No builders this hour'}{' '}
+              ? `${building.builders} builder${building.builders === 1 ? '' : 's'} assigned`
+              : 'No builders free'}{' '}
             · up to {target.maxBuilders}
           </div>
+          {people(crew, 'building-builder-names')}
         </div>
       ) : null}
 
@@ -134,31 +152,40 @@ export function BuildingPanel({ actions }: { actions: BuildingActions }) {
       </div>
 
       {slots > 0 ? (
-        <div className="mt-3 flex items-center justify-between" data-testid="building-workers">
-          <span className="text-ink-faint">Workers</span>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              aria-label="Remove a worker"
-              disabled={building.workers === 0}
-              onClick={() => actions.setWorkers(building.id, building.workers - 1)}
-              className="h-6 w-6 rounded border border-edge hover:border-ember/60 disabled:opacity-40"
-            >
-              −
-            </button>
-            <span className="w-10 text-center font-mono" data-testid="building-worker-count">
-              {building.workers} / {slots}
+        <div className="mt-3" data-testid="building-workers">
+          <div className="flex items-center justify-between">
+            <span className="text-ink-faint" title="Workers employed / jobs">
+              Workers
             </span>
-            <button
-              type="button"
-              aria-label="Add a worker"
-              disabled={building.workers >= slots || free === 0}
-              onClick={() => actions.setWorkers(building.id, building.workers + 1)}
-              className="h-6 w-6 rounded border border-edge hover:border-ember/60 disabled:opacity-40"
-            >
-              +
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                aria-label="Want one worker fewer"
+                disabled={building.workerTarget === 0}
+                onClick={() => actions.setWorkers(building.id, building.workerTarget - 1)}
+                className="h-6 w-6 rounded border border-edge hover:border-ember/60 disabled:opacity-40"
+              >
+                −
+              </button>
+              <span className="w-10 text-center font-mono" data-testid="building-worker-count">
+                {building.workers} / {slots}
+              </span>
+              <button
+                type="button"
+                aria-label="Want one worker more"
+                disabled={building.workerTarget >= slots}
+                onClick={() => actions.setWorkers(building.id, building.workerTarget + 1)}
+                className="h-6 w-6 rounded border border-edge hover:border-ember/60 disabled:opacity-40"
+              >
+                +
+              </button>
+            </div>
           </div>
+          <div className="mt-0.5 text-ink-faint" data-testid="building-worker-target">
+            {building.workerTarget < slots ? `${building.workerTarget} wanted` : 'All jobs wanted'}
+            {building.workers < building.workerTarget ? ' · nobody free to hire' : ''}
+          </div>
+          {people(staff, 'building-worker-names')}
         </div>
       ) : null}
 

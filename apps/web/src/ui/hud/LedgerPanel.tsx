@@ -156,8 +156,8 @@ export function LedgerPanel() {
       )}
 
       <p className="mt-4 text-ink-faint">
-        Nothing produces resources yet. Gathering and buildings arrive in Phases 4–5, so stocks only
-        fall for now.
+        Production comes from staffed gathering huts and workshops during working hours (07:00 to
+        18:00), less whatever does not fit in storage.
       </p>
     </aside>
   );

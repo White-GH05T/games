@@ -38,10 +38,14 @@ export const STATUS_INFO: Record<BuildingStatus, StatusInfo> = {
   waitingForBuilders: {
     label: 'Waiting for builders',
     tone: 'warning',
-    hint: 'Idle survivors build between 07:00 and 18:00. Free some workers to speed it up.',
+    hint: 'Survivors without a job build between 07:00 and 18:00. Lower the workers wanted elsewhere to free some.',
   },
   operating: { label: 'Working', tone: 'good' },
-  noWorkers: { label: 'No workers', tone: 'warning', hint: 'Assign workers to start production.' },
+  noWorkers: {
+    label: 'No workers',
+    tone: 'warning',
+    hint: 'Nobody is free for these jobs. Raise the workers wanted, or wait for newcomers.',
+  },
   exhausted: {
     label: 'Nothing left to gather',
     tone: 'danger',
@@ -56,6 +60,11 @@ export const STATUS_INFO: Record<BuildingStatus, StatusInfo> = {
     label: 'Storage full',
     tone: 'warning',
     hint: 'Build storage for what this building produces.',
+  },
+  unreachable: {
+    label: 'Unreachable',
+    tone: 'danger',
+    hint: 'Survivors cannot find a way here. It is tried again when buildings change and at midnight.',
   },
   passive: { label: 'In use', tone: 'good' },
 };
@@ -148,9 +157,11 @@ export function describeLevel(data: GameData, level: BuildingLevel): string[] {
 
 export interface Labour {
   survivors: number;
-  /** Assigned to building jobs. */
+  /** Employed in building jobs. */
   workers: number;
-  /** Free to build (and, from Phase 5, to do other work). */
+  /** Assigned to construction sites. */
+  builders: number;
+  /** Neither employed nor building. */
   idle: number;
   /** Beds in finished buildings. */
   housing: number;
@@ -162,12 +173,20 @@ export function labour(
   survivors: number,
 ): Labour {
   let workers = 0;
+  let builders = 0;
   let housing = 0;
   for (const b of buildings) {
     workers += b.workers;
+    builders += b.builders;
     housing += data.buildings[b.type].levels[b.level - 1]?.housing ?? 0;
   }
-  return { survivors, workers, idle: Math.max(0, survivors - workers), housing };
+  return {
+    survivors,
+    workers,
+    builders,
+    idle: Math.max(0, survivors - workers - builders),
+    housing,
+  };
 }
 
 /** The level whose numbers apply now (undefined while the first construction runs). */

@@ -26,6 +26,7 @@ const view = (overrides: Partial<BuildingView>): BuildingView => ({
   level: 1,
   construction: null,
   workers: 0,
+  workerTarget: 2,
   builders: 0,
   health: 120,
   maxHealth: 120,
@@ -81,6 +82,7 @@ describe('building HUD model', () => {
     expect(labour(gameData, buildings, 8)).toEqual({
       survivors: 8,
       workers: 2,
+      builders: 0,
       idle: 6,
       housing: gameData.buildings.camp.levels[0]!.housing,
     });
@@ -100,6 +102,7 @@ describe('building HUD model', () => {
       'exhausted',
       'missingInputs',
       'storageFull',
+      'unreachable',
       'passive',
     ];
     for (const status of statuses) expect(STATUS_INFO[status].label).toBeTruthy();

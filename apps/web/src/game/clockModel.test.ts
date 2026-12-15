@@ -4,8 +4,8 @@ import { createEconomy, economyView, type SimSnapshot } from '@frontier/simulati
 import { ClockModel } from './clockModel';
 
 const snapshot: SimSnapshot = {
-  protocolVersion: 4,
-  gameDataVersion: 4,
+  protocolVersion: 5,
+  gameDataVersion: 5,
   seed: 's',
   difficulty: 'normal',
   age: 'primitive',
@@ -13,6 +13,7 @@ const snapshot: SimSnapshot = {
   clock: { tick: 100, speed: 1, paused: false },
   economy: economyView(createEconomy('normal', gameData, 1)),
   buildings: [],
+  survivors: [],
   nodes: {},
 };
 

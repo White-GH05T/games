@@ -2,6 +2,7 @@ import { gameData, type SeasonDef } from '@frontier/game-data';
 import { useHud } from '../../state/hudStore';
 import { useWorld } from '../../state/worldStore';
 import { labour } from './buildingModel';
+import { populationSummary } from './survivorModel';
 import {
   NEED_LABELS,
   SOURCE_LABELS,
@@ -30,10 +31,13 @@ export function ResourceBar() {
   const calendar = useHud((s) => s.calendar);
   const toggleLedger = useHud((s) => s.toggleLedger);
   const buildings = useWorld((s) => s.buildings);
+  const survivors = useWorld((s) => s.survivors);
+  const togglePopulation = useWorld((s) => s.togglePopulation);
   if (!economy || !difficulty || !calendar) return null;
   const season = gameData.seasons[calendar.seasonIndex] as SeasonDef;
   const outlook = supplyOutlook(economy, gameData, season, difficulty);
   const work = labour(gameData, buildings, economy.survivors);
+  const people = populationSummary(survivors);
 
   return (
     <div
@@ -41,19 +45,36 @@ export function ResourceBar() {
       data-testid="resource-bar"
     >
       <div className="panel pointer-events-auto flex items-center gap-3 px-3 py-1.5 text-xs">
-        <span title="Survivors in the settlement" data-testid="survivors">
+        <button
+          type="button"
+          onClick={() => togglePopulation()}
+          title="Survivors in the settlement (P for the population list)"
+          data-testid="survivors"
+          className="hover:text-ember"
+        >
           <span className="text-ink-faint">Survivors </span>
           <span className="font-mono tabular-nums">{economy.survivors}</span>
-        </span>
+        </button>
         <span
-          title={`${work.workers} at building jobs. ${work.idle} free to build between 07:00 and 18:00.`}
+          title={`${work.workers} employed, ${work.builders} building. ${work.idle} without work wait at the camp.`}
           data-testid="idle-survivors"
         >
           <span className="text-ink-faint">Idle </span>
           <span className="font-mono tabular-nums">{work.idle}</span>
         </span>
         <span
-          title="Beds in finished buildings. Survivors without a bed will matter once population arrives (Phase 5)."
+          title="Average morale. Low morale slows work and keeps newcomers away."
+          data-testid="morale"
+        >
+          <span className="text-ink-faint">Morale </span>
+          <span
+            className={`font-mono tabular-nums ${people.morale < 30 ? 'text-danger' : people.morale < 50 ? 'text-ember' : ''}`}
+          >
+            {people.total > 0 ? people.morale : '—'}
+          </span>
+        </span>
+        <span
+          title="Beds in finished buildings. Survivors without one sleep rough and rest poorly; spare beds draw newcomers."
           data-testid="housing"
         >
           <span className="text-ink-faint">Beds </span>

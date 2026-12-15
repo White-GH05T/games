@@ -185,7 +185,36 @@ test('construction: place a building, watch it built, then put it to work', asyn
   await expect(page.getByTestId('building-worker-count')).toHaveText('2 / 2');
   await expect(page.getByTestId('idle-survivors')).toContainText('6');
 
-  // Workers can be taken off the job.
-  await page.getByRole('button', { name: 'Remove a worker' }).click();
+  // The workers are named; one fewer can be wanted, and the newest hire goes back to idle.
+  await expect(page.getByTestId('building-worker-names').getByRole('button')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Want one worker fewer' }).click();
   await expect(page.getByTestId('building-worker-count')).toHaveText('1 / 2');
+  await expect(page.getByTestId('building-worker-target')).toHaveText('1 wanted');
+});
+
+test('survivors: list the population and inspect one', async ({ page }) => {
+  await startGame(page, { seed: 'e2e-people' });
+  await expect(page.getByTestId('survivors')).toContainText('8');
+
+  await page.keyboard.press('KeyP');
+  const population = page.getByTestId('population-panel');
+  await expect(population).toBeVisible();
+  await expect(page.getByTestId('population-summary')).toContainText('8 survivors');
+  const rows = page.getByTestId('population-row');
+  await expect(rows).toHaveCount(8);
+  const name = (await rows.first().locator('td').first().innerText()).trim();
+
+  // Choosing a row selects that survivor and shows everything about them.
+  await rows.first().click();
+  const panel = page.getByTestId('survivor-panel');
+  await expect(panel).toBeVisible();
+  await expect(page.getByTestId('survivor-name')).toHaveText(name);
+  await expect(page.getByTestId('survivor-profession')).toHaveText('Labourer');
+  await expect(page.getByTestId('survivor-needs').locator('li')).toHaveCount(6);
+  await expect(page.getByTestId('survivor-skills').locator('li')).toHaveCount(7);
+
+  await page.keyboard.press('Escape'); // closes the list
+  await expect(population).toBeHidden();
+  await page.keyboard.press('Escape'); // then the selection
+  await expect(panel).toBeHidden();
 });

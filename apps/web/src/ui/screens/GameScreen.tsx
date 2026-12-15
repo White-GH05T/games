@@ -13,6 +13,8 @@ import { LedgerPanel } from '../hud/LedgerPanel';
 import { Minimap } from '../hud/Minimap';
 import { Notifications } from '../hud/Notifications';
 import { PlacementHint } from '../hud/PlacementHint';
+import { PopulationPanel } from '../hud/PopulationPanel';
+import { SurvivorPanel, type SurvivorActions } from '../hud/SurvivorPanel';
 import { ResourceBar } from '../hud/ResourceBar';
 import { StatusCorner } from '../hud/StatusCorner';
 import { TileInspector } from '../hud/TileInspector';
@@ -71,6 +73,21 @@ export default function GameScreen() {
       upgrade: (id) => clientRef.current?.upgradeBuilding(id),
       demolish: (id) => clientRef.current?.demolishBuilding(id),
       setWorkers: (id, workers) => clientRef.current?.setWorkers(id, workers),
+      selectSurvivor: (id) => clientRef.current?.focusSurvivor(id),
+    }),
+    [],
+  );
+
+  const survivorActions = useMemo<SurvivorActions>(
+    () => ({
+      close: () => clientRef.current?.selectSurvivor(null),
+      showBuilding: (id) => {
+        const client = clientRef.current;
+        const building = useWorld.getState().buildings.find((b) => b.id === id);
+        if (!client || !building) return;
+        client.focusCamera(building.x + 1, building.z + 1);
+        client.selectBuilding(id);
+      },
     }),
     [],
   );
@@ -106,7 +123,12 @@ export default function GameScreen() {
         else if (world.placement) clientRef.current?.cancelPlacement();
         else if (world.buildMenuOpen) world.toggleBuildMenu(false);
         else if (useHud.getState().ledgerOpen) useHud.getState().toggleLedger(false);
-        else if (world.selected !== null || world.selectedBuilding !== null)
+        else if (world.populationOpen) world.togglePopulation(false);
+        else if (
+          world.selected !== null ||
+          world.selectedBuilding !== null ||
+          world.selectedSurvivor !== null
+        )
           clientRef.current?.selectTile(null);
         else openMenu();
         return;
@@ -118,6 +140,8 @@ export default function GameScreen() {
         client.togglePause();
       } else if (e.code === 'KeyL') {
         useHud.getState().toggleLedger();
+      } else if (e.code === 'KeyP') {
+        useWorld.getState().togglePopulation();
       } else if (e.code === 'KeyB') {
         useWorld.getState().toggleBuildMenu();
       } else if (e.code === 'KeyR' && useWorld.getState().placement) {
@@ -145,8 +169,10 @@ export default function GameScreen() {
           <Notifications />
           <Minimap onNavigate={(x, z) => clientRef.current?.focusCamera(x, z)} />
           <LedgerPanel />
+          <PopulationPanel onSelect={(id) => clientRef.current?.focusSurvivor(id)} />
           <TileInspector onClose={() => clientRef.current?.selectTile(null)} />
           <BuildingPanel actions={buildingActions} />
+          <SurvivorPanel actions={survivorActions} />
           <PlacementHint onCancel={() => clientRef.current?.cancelPlacement()} />
           <BuildMenu
             onChoose={(type) => {

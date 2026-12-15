@@ -16,6 +16,7 @@ import { IsoCameraController, type CameraInputSettings } from './IsoCameraContro
 import { pickTile, surfaceHeightAt, type Vec3 } from './world/terrainPick';
 import { BuildingsView, type GhostSpec } from './world/BuildingsView';
 import { FootprintMarker, type TileRect } from './world/FootprintMarker';
+import { FIGURE_HEIGHT, SurvivorsView } from './world/SurvivorsView';
 import { WorldView } from './world/WorldView';
 
 const QUALITY: Record<GraphicsQuality, { maxDpr: number; shadowMapSize: number | null }> = {
@@ -26,6 +27,9 @@ const QUALITY: Record<GraphicsQuality, { maxDpr: number; shadowMapSize: number |
 
 /** Pointer travel (px) below which a press-release counts as a click, not a drag. */
 const CLICK_SLOP_PX = 5;
+/** Screen distance (px) within which a click picks a survivor. */
+/** Least half-width of a survivor's clickable body in CSS pixels, however far out the camera is. */
+const SURVIVOR_PICK_PX = 6;
 
 export interface RendererOptions {
   renderer: RendererPreference;
@@ -35,9 +39,17 @@ export interface RendererOptions {
   onHover?: (tile: number | null) => void;
   /**
    * Called when the player clicks (without dragging). `tile` is null off the map;
-   * `secondary` is a right click; `shift` whether Shift was held.
+   * `survivor` the survivor clicked, if any; `secondary` is a right click; `shift`
+   * whether Shift was held.
    */
-  onClick?: (click: { tile: number | null; secondary: boolean; shift: boolean }) => void;
+  onClick?: (click: ClickInfo) => void;
+}
+
+export interface ClickInfo {
+  tile: number | null;
+  survivor: number | null;
+  secondary: boolean;
+  shift: boolean;
 }
 
 /** Ground-plane polygon covered by the view, in tile coordinates (for the minimap). */
@@ -51,6 +63,7 @@ export class GameRenderer {
   readonly camera: IsoCameraController;
   readonly worldView: WorldView;
   readonly buildingsView: BuildingsView;
+  readonly survivorsView: SurvivorsView;
   /** Hover and selection outline. */
   private readonly marker: FootprintMarker;
   /** Footprint of a building being placed. */
@@ -87,6 +100,7 @@ export class GameRenderer {
     this.sun.shadowMaxZ = 400;
     this.worldView = new WorldView(scene, world, data);
     this.buildingsView = new BuildingsView(scene, world, data);
+    this.survivorsView = new SurvivorsView(scene, world, data);
     this.marker = new FootprintMarker(scene, world, 'marker');
     this.placementMarker = new FootprintMarker(scene, world, 'placement-marker');
     this.setQuality(options.quality);
@@ -201,6 +215,7 @@ export class GameRenderer {
       this.shadows = shadows;
     }
     this.buildingsView.setShadowGenerator(this.shadows);
+    this.survivorsView.setShadowGenerator(this.shadows);
     this.sun.shadowEnabled = shadowMapSize !== null;
     this.sun.specular = Color3.Black();
   }
@@ -216,6 +231,7 @@ export class GameRenderer {
     this.marker.dispose();
     this.placementMarker.dispose();
     this.buildingsView.dispose();
+    this.survivorsView.dispose();
     this.worldView.dispose();
     this.scene.dispose();
     this.engine.dispose();
@@ -249,6 +265,42 @@ export class GameRenderer {
       this.camera.camera.getProjectionMatrix(),
     );
     return { origin: ray.origin, direction: ray.direction };
+  }
+
+  /** The survivor drawn nearest a screen point (CSS pixels), within a small radius. */
+  survivorAt(cssX: number, cssY: number): number | null {
+    const width = this.engine.getRenderWidth();
+    const height = this.engine.getRenderHeight();
+    const scaleX = width / Math.max(1, this.canvas.clientWidth);
+    const scaleY = height / Math.max(1, this.canvas.clientHeight);
+    const transform = this.scene.getTransformMatrix();
+    const viewport = this.camera.camera.viewport.toGlobal(width, height);
+    const feet = new Vector3();
+    const head = new Vector3();
+    let best: number | null = null;
+    let bestDistance = Infinity;
+    for (const s of this.survivorsView.positions()) {
+      if (!s.visible) continue;
+      // The clickable area follows the figure from its feet to the top of its head, a
+      // little wider than the body, so clicks beside a crowd still reach the ground.
+      feet.set(s.x, s.y, s.z);
+      head.set(s.x, s.y + FIGURE_HEIGHT, s.z);
+      const a = Vector3.Project(feet, Matrix.IdentityReadOnly, transform, viewport);
+      const b = Vector3.Project(head, Matrix.IdentityReadOnly, transform, viewport);
+      if (a.z < 0 || a.z > 1) continue;
+      const ax = a.x / scaleX;
+      const ay = a.y / scaleY;
+      const bx = b.x / scaleX;
+      const by = b.y / scaleY;
+      const length = Math.hypot(bx - ax, by - ay);
+      const tolerance = Math.max(SURVIVOR_PICK_PX, length * 0.25);
+      const distance = distanceToSegment(cssX, cssY, ax, ay, bx, by);
+      if (distance <= tolerance && distance < bestDistance) {
+        bestDistance = distance;
+        best = s.id;
+      }
+    }
+    return best;
   }
 
   private tileAt(cssX: number, cssY: number): number | null {
@@ -294,9 +346,27 @@ export class GameRenderer {
       if (moved > CLICK_SLOP_PX) return;
       this.options.onClick?.({
         tile: this.tileAt(p.x, p.y),
+        survivor: press.button === 0 ? this.survivorAt(p.x, p.y) : null,
         secondary: press.button === 2,
         shift: e.shiftKey,
       });
     });
   }
+}
+
+/** Distance from (px, py) to the segment from (ax, ay) to (bx, by). */
+function distanceToSegment(
+  px: number,
+  py: number,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+): number {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const lengthSq = dx * dx + dy * dy;
+  const t =
+    lengthSq === 0 ? 0 : Math.min(1, Math.max(0, ((px - ax) * dx + (py - ay) * dy) / lengthSq));
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
 }
