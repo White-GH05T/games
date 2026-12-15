@@ -26,6 +26,7 @@ export const buildings: Record<BuildingId, BuildingDef> = {
     unlockedInAge: 'primitive',
     footprint: { width: 5, depth: 5 },
     maxHealth: 500,
+    walkable: true,
     placement: {},
     levels: [
       {
@@ -82,6 +83,7 @@ export const buildings: Record<BuildingId, BuildingDef> = {
     unlockedInAge: 'primitive',
     footprint: { width: 2, depth: 2 },
     maxHealth: 120,
+    profession: 'woodcutter',
     placement: {},
     levels: [
       {
@@ -122,6 +124,7 @@ export const buildings: Record<BuildingId, BuildingDef> = {
     unlockedInAge: 'primitive',
     footprint: { width: 2, depth: 2 },
     maxHealth: 150,
+    profession: 'stonecutter',
     placement: {},
     levels: [
       {
@@ -157,6 +160,7 @@ export const buildings: Record<BuildingId, BuildingDef> = {
     unlockedInAge: 'primitive',
     footprint: { width: 2, depth: 2 },
     maxHealth: 100,
+    profession: 'forager',
     placement: {},
     levels: [
       {
@@ -192,6 +196,7 @@ export const buildings: Record<BuildingId, BuildingDef> = {
     unlockedInAge: 'primitive',
     footprint: { width: 2, depth: 2 },
     maxHealth: 100,
+    profession: 'fisher',
     placement: { nearWater: 2 },
     levels: [
       {
@@ -216,6 +221,7 @@ export const buildings: Record<BuildingId, BuildingDef> = {
     unlockedInAge: 'primitive',
     footprint: { width: 2, depth: 2 },
     maxHealth: 100,
+    profession: 'waterCarrier',
     placement: { nearWater: 2 },
     levels: [
       {
@@ -251,6 +257,7 @@ export const buildings: Record<BuildingId, BuildingDef> = {
     unlockedInAge: 'primitive',
     footprint: { width: 2, depth: 2 },
     maxHealth: 100,
+    profession: 'clayDigger',
     placement: {},
     levels: [
       {
@@ -275,6 +282,7 @@ export const buildings: Record<BuildingId, BuildingDef> = {
     unlockedInAge: 'primitive',
     footprint: { width: 2, depth: 2 },
     maxHealth: 120,
+    profession: 'toolmaker',
     placement: {},
     levels: [
       {
@@ -304,6 +312,7 @@ export const buildings: Record<BuildingId, BuildingDef> = {
     unlockedInAge: 'primitive',
     footprint: { width: 3, depth: 3 },
     maxHealth: 100,
+    walkable: true,
     placement: {},
     levels: [
       {

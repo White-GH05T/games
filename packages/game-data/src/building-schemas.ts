@@ -3,6 +3,7 @@ import {
   AGE_IDS,
   BUILDING_CATEGORY_IDS,
   BUILDING_IDS,
+  PROFESSION_IDS,
   NODE_KIND_IDS,
   RESOURCE_IDS,
   STORAGE_KIND_IDS,
@@ -83,6 +84,10 @@ export const BuildingDefSchema = z.strictObject({
     depth: z.number().int().min(1).max(8),
   }),
   maxHealth: z.number().int().min(1).max(10_000),
+  /** The trade of the building's workers; required when any level has jobs. */
+  profession: z.enum(PROFESSION_IDS).optional(),
+  /** Survivors may walk across the footprint (open camps and yards). */
+  walkable: z.boolean().optional(),
   placement: z.strictObject({
     /** Requires a water tile within this many tiles of the footprint. */
     nearWater: z.number().int().min(1).max(20).optional(),

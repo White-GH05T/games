@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { gameData, type GameData } from './game-data.js';
-import { BUILDING_IDS, RESOURCE_IDS } from './ids.js';
+import { BUILDING_IDS, PROFESSION_IDS, RESOURCE_IDS, SKILL_IDS } from './ids.js';
 import { validateGameData } from './validate.js';
 
 describe('built-in game data', () => {
@@ -15,6 +15,14 @@ describe('built-in game data', () => {
   it('defines every building, with the camp as the only one players cannot build', () => {
     expect(Object.keys(gameData.buildings).sort()).toEqual([...BUILDING_IDS].sort());
     expect(Object.values(gameData.buildings).filter((b) => !b.buildable)).toHaveLength(1);
+  });
+
+  it('gives every skill and profession a definition, and every trade a skill', () => {
+    expect(Object.keys(gameData.skills).sort()).toEqual([...SKILL_IDS].sort());
+    expect(Object.keys(gameData.professions).sort()).toEqual([...PROFESSION_IDS].sort());
+    for (const def of Object.values(gameData.buildings)) {
+      if (def.levels.some((l) => l.workers > 0)) expect(def.profession).toBeDefined();
+    }
   });
 
   it('orders difficulties from most to least forgiving', () => {
@@ -153,5 +161,22 @@ describe('world definitions', () => {
       'buildings.waterCollector.levels[0]: collecting buildings must be placed near water',
     );
     expect(issues.some((i) => i.startsWith('construction.workHours'))).toBe(true);
+  });
+
+  it('rejects jobs without a trade, bad survivor rules and duplicate names', () => {
+    const data = clone();
+    delete (data.buildings.quarry as { profession?: string }).profession;
+    (data.buildings.forager as { profession?: string }).profession = 'builder';
+    (data.survivors.needs as { bedtimeHour: number }).bedtimeHour = 17;
+    (data.survivors.needs as { rested: number }).rested = 10;
+    (data.survivors as { names: string[] }).names.push('Ada');
+    const issues = validateGameData(data);
+    expect(issues).toContain(
+      'buildings.quarry.levels[0]: buildings with jobs must name the profession of their workers',
+    );
+    expect(issues).toContain('buildings.forager: "builder" is not a building trade');
+    expect(issues).toContain('survivors.needs: survivors must be awake through the working hours');
+    expect(issues).toContain('survivors: needs.exhausted must be below needs.rested');
+    expect(issues).toContain('survivors.names: duplicate names');
   });
 });

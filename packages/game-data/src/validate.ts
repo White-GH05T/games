@@ -2,6 +2,7 @@ import type { z } from 'zod';
 import type { GameData } from './game-data.js';
 import { BuildingDefSchema, ConstructionDefSchema } from './building-schemas.js';
 import { EconomyDefSchema } from './economy-schemas.js';
+import { ProfessionDefSchema, SkillDefSchema, SurvivorDefSchema } from './survivor-schemas.js';
 import { SEASON_IDS, STORAGE_KIND_IDS } from './ids.js';
 import {
   BiomeDefSchema,
@@ -150,11 +151,34 @@ export function validateGameData(data: GameData): string[] {
         if (Object.keys(production.outputs).length === 0)
           issues.push(`${where}: craft needs outputs`);
       }
+      if (level.workers > 0 && !def.profession) {
+        issues.push(`${where}: buildings with jobs must name the profession of their workers`);
+      }
       if (production?.type === 'collect' && def.placement.nearWater === undefined) {
         issues.push(`${where}: collecting buildings must be placed near water`);
       }
     });
   }
+  for (const [key, def] of Object.entries(data.buildings)) {
+    if (def.profession === 'labourer' || def.profession === 'builder') {
+      issues.push(`buildings.${key}: "${def.profession}" is not a building trade`);
+    }
+  }
+
+  keyed('skills', data.skills, SkillDefSchema);
+  keyed('professions', data.professions, ProfessionDefSchema);
+  check('survivors', SurvivorDefSchema, data.survivors);
+  if (data.professions.builder?.skill !== 'construction') {
+    issues.push('professions.builder: builders must train construction');
+  }
+  const { bedtimeHour, wakeHour } = data.survivors.needs;
+  const { start, end } = data.construction.workHours;
+  if (!(wakeHour <= start && end <= bedtimeHour)) {
+    issues.push('survivors.needs: survivors must be awake through the working hours');
+  }
+  const names = new Set(data.survivors.names);
+  if (names.size !== data.survivors.names.length) issues.push('survivors.names: duplicate names');
+
   const camp = data.buildings.camp;
   if (camp && (camp.footprint.width > 5 || camp.footprint.depth > 5)) {
     issues.push('buildings.camp: footprint must fit the 5×5 flat area world generation clears');

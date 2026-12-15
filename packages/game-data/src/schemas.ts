@@ -37,7 +37,7 @@ export const DifficultyDefSchema = z.strictObject({
   id: z.enum(DIFFICULTY_IDS),
   name: z.string().min(1),
   description: z.string().min(1),
-  startingSurvivors: z.number().int().min(1).max(50),
+  startingSurvivors: z.number().int().min(1).max(200),
   /** Whole units of each resource in the starting stockpile. */
   startingResources: z.partialRecord(z.enum(RESOURCE_IDS), z.number().int().nonnegative()),
   modifiers: DifficultyModifiersSchema,
