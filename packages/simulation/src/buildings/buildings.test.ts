@@ -12,6 +12,20 @@ const DAY = 24 * HOUR;
 
 const clone = (): GameData => structuredClone(gameData) as GameData;
 
+/**
+ * Game data where every survivor works at exactly full speed (no skill, morale or
+ * tiredness effects) and walks fast, so a full working hour delivers exactly one
+ * worker-hour per worker and the walk to work takes only a few ticks.
+ */
+function steady(data: GameData = clone()): GameData {
+  data.survivors.skillBonusPerLevel = 0;
+  data.survivors.mood.workSpeedAtZeroMorale = 1;
+  data.survivors.mood.workSpeedAtFullMorale = 1;
+  data.survivors.mood.tiredWorkSpeed = 1;
+  data.survivors.walkTilesPerHour = 240;
+  return data;
+}
+
 const newSim = (data: GameData = gameData, seed = 'builders') =>
   new Simulation({ seed, difficulty: 'normal', worldSize: 'small', data });
 
@@ -136,19 +150,22 @@ describe('construction', () => {
   });
 
   it('is built by idle survivors during working hours only', () => {
-    const sim = newSim();
+    const sim = newSim(steady());
     const shelter = place(sim, 'shelter'); // 8 builder-hours, up to 2 builders
-    run(sim, HOUR - 1); // to 08:00: the first working hour is credited
-    expect(building(sim, shelter.id)).toMatchObject({
-      builders: 2,
-      status: 'constructing',
-      construction: { progress: 2_000, required: 8_000 },
-    });
-    const events = run(sim, 3 * HOUR); // to 11:00
+    run(sim, HOUR - 1); // to 08:00: the builders walked over, then built
+    const first = building(sim, shelter.id);
+    expect(first).toMatchObject({ builders: 2, status: 'constructing' });
+    expect(first?.construction?.progress).toBeGreaterThan(1_500);
+    expect(first?.construction?.progress).toBeLessThan(2_000);
+    run(sim, HOUR); // to 09:00: a full hour on site adds exactly two builder-hours
+    expect(building(sim, shelter.id)?.construction?.progress).toBe(
+      (first?.construction?.progress ?? 0) + 2_000,
+    );
+    const events = run(sim, 3 * HOUR); // to 12:00
     expect(events).toContainEqual(
       expect.objectContaining({ type: 'constructionCompleted', building: shelter.id, level: 1 }),
     );
-    expect(building(sim, shelter.id)).toMatchObject({ level: 1, construction: null });
+    expect(building(sim, shelter.id)).toMatchObject({ level: 1, construction: null, builders: 0 });
   });
 
   it('pauses outside working hours', () => {
@@ -172,11 +189,11 @@ describe('construction', () => {
 
 describe('production', () => {
   it('fills new jobs from free survivors and harvests nodes in range until they run out', () => {
-    const data = clone();
+    const data = steady();
     const level = data.buildings.woodcutter.levels[0]!;
     level.production = { type: 'gather', nodeKinds: ['oak', 'pine'], radius: 3, perWorkerHour: 30 };
     const sim = newSim(data);
-    const hut = place(sim, 'woodcutter'); // done at 12:00
+    const hut = place(sim, 'woodcutter'); // 10 builder-hours: done before 13:00
     const inRange = nodesInRange(
       sim.world,
       ['oak', 'pine'],
@@ -187,17 +204,25 @@ describe('production', () => {
       2,
       (id) => (sim.world.nodes[id]?.amount ?? 0) * 1000,
     );
-    const available = inRange.reduce((sum, id) => sum + sim.world.nodes[id]!.amount * 1000, 0);
-    run(sim, 5 * HOUR - 1);
-    expect(building(sim, hut.id)).toMatchObject({ level: 1, workers: 2, status: 'operating' });
+    expect(inRange.length).toBeGreaterThan(0);
+    const earlier = run(sim, 6 * HOUR);
+    expect(building(sim, hut.id)).toMatchObject({ level: 1, workers: 2, workerTarget: 2 });
+    const woodcutters = sim.survivors().filter((s) => s.job === hut.id);
+    expect(woodcutters.map((s) => s.profession)).toEqual(['woodcutter', 'woodcutter']);
+    // The best woodcutters were hired.
+    const practice = (s: { experience: { woodcutting: number } }) => s.experience.woodcutting;
+    const others = sim.survivors().filter((s) => s.job !== hut.id);
+    expect(Math.min(...woodcutters.map(practice))).toBeGreaterThanOrEqual(
+      Math.max(...others.map(practice)) - 1_000 * 6, // allowing for the hours since
+    );
     const wood = sim.economy().stock.wood;
-    const firstEvents = run(sim, HOUR); // 13:00: two workers × 30
-    const firstHour = Math.min(60_000, available);
-    expect(sim.economy().stock.wood).toBe(wood + firstHour);
-    expect(sim.economy().today.flows.wood?.production).toBe(firstHour);
+    earlier.push(...run(sim, HOUR)); // at most two workers × 30, less a walk between trees
+    const gained = sim.economy().stock.wood - wood;
+    expect(gained).toBeGreaterThan(0);
+    expect(gained).toBeLessThanOrEqual(60_000);
 
-    const events = [...firstEvents, ...run(sim, 3 * DAY)];
-    expect(building(sim, hut.id)?.status).toBe('exhausted');
+    const events = [...earlier, ...run(sim, 3 * DAY)];
+    expect(building(sim, hut.id)).toMatchObject({ status: 'exhausted', workers: 0 });
     // Everything harvested came out of the nodes in range, which are now empty.
     const nodes = sim.nodes();
     for (const id of inRange) expect(nodes[id]).toBe(0);
@@ -211,19 +236,22 @@ describe('production', () => {
   });
 
   it('collects water and stops when storage is full', () => {
-    const data = clone();
+    const data = steady();
     data.buildings.waterCollector.levels[0]!.production = {
       type: 'collect',
       resource: 'water',
       perWorkerHour: 40,
     };
+    data.difficulties.normal.startingResources.water = 60;
     const sim = newSim(data);
-    const collector = place(sim, 'waterCollector'); // 6 builder-hours: done at 10:00
-    run(sim, 4 * HOUR);
+    const collector = place(sim, 'waterCollector'); // 6 builder-hours: done by 11:00
+    run(sim, 5 * HOUR); // to 12:00: hired, walked over, at work (lunch drunk)
+    expect(building(sim, collector.id)).toMatchObject({ workers: 1, status: 'operating' });
     const water = sim.economy().stock.water;
-    expect(water).toBe(100_000 + 40_000 - Math.ceil(0)); // one hour at 11:00, before lunch
-    run(sim, 3 * HOUR);
-    expect(sim.economy().stock.water).toBeLessThanOrEqual(150_000);
+    run(sim, HOUR); // 13:00: one full worker-hour
+    expect(sim.economy().stock.water).toBe(water + 40_000);
+    run(sim, 4 * HOUR); // 17:00
+    expect(sim.economy().stock.water).toBe(150_000);
     expect(building(sim, collector.id)?.status).toBe('storageFull');
   });
 
@@ -234,8 +262,8 @@ describe('production', () => {
     const sim = newSim(data);
     const workshop = place(sim, 'toolWorkshop'); // 25 wood, 10 stone; done at 15:00
     // Day 1: 3 hours × 2 workers = 1 batch (2 worker-hours carried over).
-    // Day 2, 08:00: a second batch uses the last stone; at 09:00 the workshop waits.
-    run(sim, DAY + 2 * HOUR - 1);
+    // Day 2, morning: a second batch uses the last stone, and by 10:00 the workshop waits.
+    run(sim, DAY + 3 * HOUR - 1);
     const economy = sim.economy();
     expect(economy.stock.tools).toBe(2_000);
     expect(economy.stock.stone).toBe(0);
@@ -245,7 +273,7 @@ describe('production', () => {
   });
 
   it('applies the difficulty production modifier', () => {
-    const data = clone();
+    const data = steady();
     data.buildings.waterCollector.levels[0]!.production = {
       type: 'collect',
       resource: 'water',
@@ -253,9 +281,10 @@ describe('production', () => {
     };
     data.difficulties.easy.startingResources.water = 50; // room in the cistern
     const easy = new Simulation({ seed: 'builders', difficulty: 'easy', worldSize: 'small', data });
-    const before = easy.economy().stock.water;
     place(easy, 'waterCollector');
-    run(easy, 4 * HOUR - 1); // collector done at 10:00, one hour of work at 11:00
+    run(easy, 5 * HOUR); // to 12:00, collector staffed
+    const before = easy.economy().stock.water;
+    run(easy, HOUR); // one full worker-hour, +25% on Easy
     expect(easy.economy().stock.water - before).toBe(12_500);
   });
 });
@@ -268,11 +297,20 @@ describe('workers, upgrades and demolition', () => {
     send(sim, { type: 'setWorkers', id: hut.id, workers: 3 });
     send(sim, { type: 'setWorkers', id: hut.id, workers: 1 });
     send(sim, { type: 'setWorkers', id: 1, workers: 1 });
+    send(sim, { type: 'setWorkers', id: hut.id, workers: 1 });
     expect(rejections(run(sim, 1))).toEqual([
       "Forager's hut has room for 2 workers.",
-      'Survivor camp has room for 0 workers.',
+      'Survivor camp has no jobs.',
+      "Forager's hut is already set to 1 workers.",
     ]);
-    expect(building(sim, hut.id)?.workers).toBe(1);
+    // The newest worker was let go on the same tick.
+    expect(building(sim, hut.id)).toMatchObject({ workers: 1, workerTarget: 1 });
+    const foragers = sim.survivors().filter((s) => s.job === hut.id);
+    expect(foragers).toHaveLength(1);
+    send(sim, { type: 'setWorkers', id: hut.id, workers: 0 });
+    run(sim, 1);
+    expect(building(sim, hut.id)).toMatchObject({ workers: 0, workerTarget: 0 });
+    expect(sim.survivors().find((s) => s.id === foragers[0]!.id)?.profession).toBe('labourer');
   });
 
   it('keeps working while an upgrade is built, then applies the new level', () => {

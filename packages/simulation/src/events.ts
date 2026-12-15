@@ -1,6 +1,7 @@
 import type { BuildingId, NodeKindId, SeasonId } from '@frontier/game-data';
 import type { CommandType, PlayerId, RejectionCode } from '@frontier/shared';
 import type { NeedId } from './economy/ledger.js';
+import type { DeathCause } from './survivors/survivors.js';
 
 /** Something that happened in the simulation. Drives notifications, audio and achievements. */
 export type SimEvent =
@@ -52,6 +53,19 @@ export type SimEvent =
       readonly tick: number;
       readonly node: number;
       readonly kind: NodeKindId;
+    }
+  | {
+      readonly type: 'survivorDied';
+      readonly tick: number;
+      readonly survivor: number;
+      readonly name: string;
+      readonly cause: DeathCause;
+    }
+  | {
+      readonly type: 'survivorsArrived';
+      readonly tick: number;
+      readonly survivors: readonly number[];
+      readonly names: readonly string[];
     };
 
 export type SimEventType = SimEvent['type'];

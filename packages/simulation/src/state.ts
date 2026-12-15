@@ -3,6 +3,7 @@ import type { BuildingView, BuildingsState } from './buildings/buildings.js';
 import type { SimSpeed } from '@frontier/shared';
 import type { EconomyState, EconomyView } from './economy/economy.js';
 import type { SimEvent } from './events.js';
+import type { SurvivorsState, SurvivorView } from './survivors/survivors.js';
 
 /** The complete authoritative simulation state (grows with each phase). */
 export interface SimState {
@@ -16,6 +17,7 @@ export interface SimState {
   age: AgeId;
   economy: EconomyState;
   buildings: BuildingsState;
+  survivors: SurvivorsState;
   /**
    * Milli-units left in resource nodes that have been harvested. Untouched nodes still
    * hold their generated amount (see `nodeRemaining`).
@@ -49,6 +51,7 @@ export interface SimSnapshot {
   readonly clock: ClockView;
   readonly economy: EconomyView;
   readonly buildings: readonly BuildingView[];
+  readonly survivors: readonly SurvivorView[];
   /** Milli-units left in every harvested node (untouched nodes are full). */
   readonly nodes: Readonly<Record<number, number>>;
 }
@@ -64,5 +67,9 @@ export interface SimDelta {
   readonly buildings?: readonly BuildingView[];
   /** Milli-units left in nodes harvested since the previous delta. */
   readonly nodes?: Readonly<Record<number, number>>;
+  /** Survivors that changed or arrived since the previous delta (in full). */
+  readonly survivors?: readonly SurvivorView[];
+  /** Ids of survivors who died since the previous delta. */
+  readonly departed?: readonly number[];
   readonly events: readonly SimEvent[];
 }

@@ -28,10 +28,6 @@ export function placementContext(state: SimState, world: World, data: GameData):
 export const findBuilding = (state: SimState, id: number): Building | undefined =>
   state.buildings.list.find((b) => b.id === id);
 
-/** Survivors assigned to jobs, across all buildings. */
-export const assignedWorkers = (state: SimState): number =>
-  state.buildings.list.reduce((sum, b) => sum + b.workers, 0);
-
 const constructionFactor = (state: SimState, data: GameData): number =>
   data.difficulties[state.difficulty].modifiers.constructionCost;
 
@@ -86,7 +82,11 @@ export function placeBuilding(
     level: 0,
     construction: { targetLevel: 1, progress: 0, paid: cost },
     workers: 0,
+    workerTarget: 0,
     builders: 0,
+    labour: 0,
+    buildLabour: 0,
+    unreachable: false,
     health: def.maxHealth,
     invested: {},
     craftProgress: 0,
@@ -94,6 +94,7 @@ export function placeBuilding(
   };
   state.buildings.list.push(building);
   state.buildings.revision++;
+  state.survivors.jobsDirty = true;
   return { ok: true, building };
 }
 
@@ -111,6 +112,7 @@ export function upgradeBuilding(state: SimState, data: GameData, id: number): Op
   building.construction = { targetLevel: building.level + 1, progress: 0, paid: cost };
   building.status = 'waitingForBuilders';
   state.buildings.revision++;
+  state.survivors.jobsDirty = true;
   return { ok: true, building };
 }
 
@@ -144,6 +146,11 @@ export function demolishBuilding(state: SimState, data: GameData, id: number): O
   return { ok: true, building };
 }
 
+/**
+ * Sets how many of a building's jobs should be filled. Job assignment then hires the
+ * best-suited free survivors or lets the newest workers go; when nobody is free, the
+ * jobs wait.
+ */
 export function setWorkers(
   state: SimState,
   data: GameData,
@@ -155,16 +162,16 @@ export function setWorkers(
   const def = data.buildings[building.type];
   const level = levelDef(def, building.level);
   if (!level) return failure(`${def.name} is not finished yet.`);
+  if (level.workers === 0) return failure(`${level.name} has no jobs.`);
   if (workers > level.workers) {
     return failure(`${level.name} has room for ${level.workers} workers.`);
   }
-  if (workers === building.workers) return failure(`${level.name} already has ${workers} workers.`);
-  const others = assignedWorkers(state) - building.workers;
-  if (others + workers > state.economy.survivors) {
-    return failure('There are not enough free survivors.');
+  if (workers === building.workerTarget) {
+    return failure(`${level.name} is already set to ${workers} workers.`);
   }
-  building.workers = workers;
+  building.workerTarget = workers;
   state.buildings.revision++;
+  state.survivors.jobsDirty = true;
   return { ok: true, building };
 }
 
@@ -172,6 +179,8 @@ export function setWorkers(
 export function removeBuilding(state: SimState, data: GameData, building: Building): void {
   state.buildings.list = state.buildings.list.filter((b) => b !== building);
   state.buildings.revision++;
+  // Job assignment releases its workers, builders and residents on the next tick.
+  state.survivors.jobsDirty = true;
   refreshCapacity(state, data);
 }
 

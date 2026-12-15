@@ -33,6 +33,15 @@ import { calendarSystem } from './systems/calendar-system.js';
 import { buildingSystem } from './systems/building-system.js';
 import { economySystem } from './systems/economy-system.js';
 import type { System, SystemContext } from './systems/system.js';
+import { survivorSystem } from './systems/survivor-system.js';
+import { buildNavGrid, Pathfinder, terrainCosts, type NavGrid } from './survivors/navigation.js';
+import { updateEfficiency } from './survivors/needs.js';
+import {
+  createSurvivorsState,
+  spawnSurvivor,
+  survivorView,
+  type SurvivorView,
+} from './survivors/survivors.js';
 import { generateWorld } from './world/generate.js';
 import type { World } from './world/world.js';
 
@@ -54,7 +63,7 @@ export interface SimulationOptions extends NewGameConfig {
 }
 
 /** Systems in execution order. Order is part of the game rules: do not reorder casually. */
-const SYSTEMS: readonly System[] = [calendarSystem, economySystem, buildingSystem];
+const SYSTEMS: readonly System[] = [calendarSystem, economySystem, survivorSystem, buildingSystem];
 
 const validatedData = new WeakSet<GameData>();
 
@@ -86,6 +95,10 @@ export class Simulation {
   private lastEconomyRevision: number;
   private lastBuildingsRevision: number;
   private changedNodes = new Set<number>();
+  private changedSurvivors = new Set<number>();
+  private departedSurvivors: number[] = [];
+  private terrain: Uint8Array | null = null;
+  private navGrid: NavGrid | null = null;
 
   constructor(options: SimulationOptions) {
     this.data = options.data ?? builtInGameData;
@@ -111,9 +124,11 @@ export class Simulation {
       age: 'primitive',
       economy: createEconomy(options.difficulty, this.data, calendarAt(0, this.data).day),
       buildings: { list: [this.startingCamp()], nextId: 2, revision: 0 },
+      survivors: createSurvivorsState(),
       nodes: {},
     };
     this.rng = new RngStreams(seed);
+    this.populate();
     this.authorize = options.authorize ?? (() => true);
     this.ctx = {
       data: this.data,
@@ -121,6 +136,14 @@ export class Simulation {
       world: this.world,
       emit: (event) => this.pendingEvents.push(event),
       nodeChanged: (id) => this.changedNodes.add(id),
+      survivorChanged: (id) => this.changedSurvivors.add(id),
+      survivorRemoved: (id) => {
+        this.changedSurvivors.delete(id);
+        this.departedSurvivors.push(id);
+      },
+      terrain: () => (this.terrain ??= terrainCosts(this.world, this.data)),
+      nav: () => this.nav(),
+      pathfinder: new Pathfinder(),
     };
     this.lastClock = this.clock();
     this.lastDeltaTick = this.state.tick;
@@ -189,12 +212,16 @@ export class Simulation {
     const economyChanged = this.state.economy.revision !== this.lastEconomyRevision;
     const buildingsChanged = this.state.buildings.revision !== this.lastBuildingsRevision;
     const nodesChanged = this.changedNodes.size > 0;
+    const survivorsChanged = this.changedSurvivors.size > 0;
+    const departed = this.departedSurvivors.length > 0;
     if (
       !clockChanged &&
       !tickChanged &&
       !economyChanged &&
       !buildingsChanged &&
       !nodesChanged &&
+      !survivorsChanged &&
+      !departed &&
       this.pendingEvents.length === 0
     ) {
       return null;
@@ -205,6 +232,8 @@ export class Simulation {
       ...(economyChanged ? { economy: economyView(this.state.economy) } : {}),
       ...(buildingsChanged ? { buildings: this.buildings() } : {}),
       ...(nodesChanged ? { nodes: this.nodeView([...this.changedNodes]) } : {}),
+      ...(survivorsChanged ? { survivors: this.survivors(this.changedSurvivors) } : {}),
+      ...(departed ? { departed: this.departedSurvivors } : {}),
       events: this.pendingEvents,
     };
     this.pendingEvents = [];
@@ -213,6 +242,8 @@ export class Simulation {
     this.lastEconomyRevision = this.state.economy.revision;
     this.lastBuildingsRevision = this.state.buildings.revision;
     this.changedNodes = new Set();
+    this.changedSurvivors = new Set();
+    this.departedSurvivors = [];
     return delta;
   }
 
@@ -227,8 +258,16 @@ export class Simulation {
       clock: this.clock(),
       economy: economyView(this.state.economy),
       buildings: this.buildings(),
+      survivors: this.survivors(),
       nodes: this.nodeView(Object.keys(this.state.nodes).map(Number)),
     };
+  }
+
+  /** Survivors as clients see them: all of them, or only those with the given ids. */
+  survivors(only?: ReadonlySet<number>): SurvivorView[] {
+    return this.state.survivors.list
+      .filter((s) => !only || only.has(s.id))
+      .map((s) => survivorView(s, this.data));
   }
 
   /** Whether a building may be placed there now (the same check placement commands run). */
@@ -262,6 +301,32 @@ export class Simulation {
     return hashValue({ state: this.state, world: this.world.hash, rng: this.rng.getState() });
   }
 
+  /** Walking costs for the current layout, rebuilt when a building is placed or removed. */
+  private nav(): NavGrid {
+    const { list, nextId } = this.state.buildings;
+    const key = `${nextId}:${list.length}`;
+    if (!this.navGrid || this.navGrid.layout !== key) {
+      this.terrain ??= terrainCosts(this.world, this.data);
+      this.navGrid = buildNavGrid(this.world, this.data, this.terrain, list, key);
+    }
+    return this.navGrid;
+  }
+
+  /** The starting survivors, standing about the camp. */
+  private populate(): void {
+    const rng = this.rng.get('survivors');
+    const camp = this.state.buildings.list[0] as Building;
+    const { width, depth } = this.data.buildings.camp.footprint;
+    const count = this.data.difficulties[this.state.difficulty].startingSurvivors;
+    for (let i = 0; i < count; i++) {
+      const x = (camp.x + rng.int(0, width - 1)) * 1000 + rng.int(150, 850);
+      const z = (camp.z + rng.int(0, depth - 1)) * 1000 + rng.int(150, 850);
+      const s = spawnSurvivor(this.state.survivors, this.data, rng, x, z);
+      updateEfficiency(s, this.data);
+    }
+    this.state.economy.survivors = this.state.survivors.list.length;
+  }
+
   private nodeView(ids: readonly number[]): Record<number, number> {
     const out: Record<number, number> = {};
     for (const id of [...ids].sort((a, b) => a - b)) out[id] = this.state.nodes[id] as number;
@@ -281,7 +346,11 @@ export class Simulation {
       level: 1,
       construction: null,
       workers: 0,
+      workerTarget: 0,
       builders: 0,
+      labour: 0,
+      buildLabour: 0,
+      unreachable: false,
       health: def.maxHealth,
       invested: {},
       craftProgress: 0,

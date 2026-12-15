@@ -130,13 +130,18 @@ describe('Simulation', () => {
 
     it('carry the tick, and the clock only when speed or pause changed', () => {
       const sim = newSim();
+      // Let the survivors settle at the camp, away from an hour boundary.
+      for (let i = 0; i < 200; i++) {
+        sim.step();
+        sim.takeDelta();
+      }
       sim.step();
-      expect(sim.takeDelta()).toEqual({ tick: 1, events: [] });
+      expect(sim.takeDelta()).toEqual({ tick: 201, events: [] });
       send(sim, { type: 'setSpeed', speed: 2 });
       sim.processCommands();
       expect(sim.takeDelta()).toEqual({
-        tick: 1,
-        clock: { tick: 1, speed: 2, paused: false },
+        tick: 201,
+        clock: { tick: 201, speed: 2, paused: false },
         events: [],
       });
     });
@@ -145,8 +150,8 @@ describe('Simulation', () => {
   it('exposes a snapshot without hidden state', () => {
     const sim = newSim();
     expect(sim.snapshot()).toEqual({
-      protocolVersion: 4,
-      gameDataVersion: 4,
+      protocolVersion: 5,
+      gameDataVersion: 5,
       seed: 'test-seed',
       difficulty: 'normal',
       age: 'primitive',
@@ -154,8 +159,10 @@ describe('Simulation', () => {
       clock: { tick: 0, speed: 1, paused: false },
       economy: sim.economy(),
       buildings: sim.buildings(),
+      survivors: sim.survivors(),
       nodes: {},
     });
+    expect(sim.survivors()).toHaveLength(8);
     expect(sim.buildings()).toEqual([
       expect.objectContaining({ id: 1, type: 'camp', level: 1, construction: null }),
     ]);

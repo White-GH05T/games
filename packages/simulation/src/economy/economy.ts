@@ -25,10 +25,7 @@ export type Stock = Record<ResourceId, number>;
 export interface EconomyState {
   /** Milli-units held of every resource. */
   stock: Stock;
-  /**
-   * Survivors to feed. A head count until Phase 5 turns survivors into entities with
-   * individual needs.
-   */
+  /** Head count of living survivors (kept in step with the survivor list). */
   survivors: number;
   ledger: LedgerState;
   /** Milli-units each storage kind holds: the sum over completed buildings. */
