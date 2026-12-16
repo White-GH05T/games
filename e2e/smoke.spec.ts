@@ -112,6 +112,36 @@ test('in-game menu pauses the game and can exit to the main menu', async ({ page
   await expect(page.getByRole('heading', { name: 'Frontier' })).toBeVisible();
 });
 
+test('saving: a saved game continues from the main menu', async ({ page }) => {
+  await startGame(page, { seed: 'e2e-save' });
+  await page.getByRole('button', { name: '4×' }).click();
+  await expect.poll(() => clockMinutes(page), { timeout: 15_000 }).toBeGreaterThan(7 * 60 + 20);
+
+  await page.keyboard.press('Escape'); // the menu pauses the game
+  await expect(page.getByTestId('save-status')).toContainText('Not saved yet');
+  await page.getByTestId('save-game').click();
+  await expect(page.getByText('Game saved')).toBeVisible();
+  await expect(page.getByTestId('save-status')).toContainText('Last saved just now');
+  const savedAt = await page.getByTestId('clock').textContent();
+  await page.getByRole('button', { name: 'Save and exit to main menu' }).click();
+
+  // Continue resumes exactly where the game was saved, still paused.
+  await expect(page.getByRole('heading', { name: 'Frontier' })).toBeVisible();
+  await page.getByTestId('continue').click();
+  await expect(page.getByTestId('clock')).toHaveText(savedAt ?? '', { timeout: 30_000 });
+  await expect(page.getByTestId('pause-button')).toHaveText('Paused');
+
+  // The load screen lists the save and can delete it.
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Save and exit to main menu' }).click();
+  await page.getByTestId('load-game').click();
+  await expect(page.getByTestId('save-row')).toHaveCount(1);
+  await expect(page.getByTestId('save-row')).toContainText('Settlement “e2e-save”');
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await page.getByRole('button', { name: 'Delete for good' }).click();
+  await expect(page.getByTestId('no-saves')).toBeVisible();
+});
+
 test('server-hosted simulation: clock is driven by the game server', async ({ page }) => {
   await startGame(page, { seed: 'e2e-server', server: true });
   const start = await clockMinutes(page);

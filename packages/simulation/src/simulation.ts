@@ -26,6 +26,7 @@ import { applyCommand } from './commands.js';
 import type { SimEvent } from './events.js';
 import { hashValue } from './hash.js';
 import { RngStreams } from './rng.js';
+import { migrateSave, SAVE_VERSION, SaveError, type SaveGame } from './save.js';
 import type { ClockView, SimDelta, SimSnapshot, SimState } from './state.js';
 import { calendarAt } from './calendar.js';
 import { createEconomy, economyView } from './economy/economy.js';
@@ -62,6 +63,8 @@ export interface SimulationOptions extends NewGameConfig {
    * multiplayer rooms supply role-based permissions.
    */
   readonly authorize?: (playerId: PlayerId, command: Command) => boolean;
+  /** Restores a saved game instead of starting a new one (see `Simulation.load`). */
+  readonly restore?: SaveGame;
 }
 
 /** Systems in execution order. Order is part of the game rules: do not reorder casually. */
@@ -74,6 +77,9 @@ const SYSTEMS: readonly System[] = [
 ];
 
 const validatedData = new WeakSet<GameData>();
+
+/** Deep copy through JSON: saves must survive exactly this round trip through storage. */
+const cloneJson = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
 export function normalizeSeed(seed: string): string {
   const trimmed = seed.trim();
@@ -123,24 +129,43 @@ export class Simulation {
     }
     const seed = normalizeSeed(options.seed);
     this.world = generateWorld({ seed, size: options.worldSize, data: this.data });
-    this.state = {
-      seed,
-      difficulty: options.difficulty,
-      worldSize: options.worldSize,
-      tick: 0,
-      speed: 1,
-      paused: false,
-      age: 'primitive',
-      economy: createEconomy(options.difficulty, this.data, calendarAt(0, this.data).day),
-      buildings: { list: [this.startingCamp()], nextId: 2, revision: 0 },
-      survivors: createSurvivorsState(),
-      nodes: {},
-      weather: { kind: this.data.weather.start, since: 0, until: 0 },
-      weatherRevision: 0,
-    };
-    this.rng = new RngStreams(seed);
-    this.state.weather = startSpell(this.data.weather.start, 0, this.rng.get('weather'), this.data);
-    this.populate();
+    const restore = options.restore;
+    if (
+      restore &&
+      (restore.world.version !== this.world.version || restore.world.hash !== this.world.hash)
+    ) {
+      throw new SaveError(
+        'This save was made with a different world generator and cannot be loaded.',
+      );
+    }
+    this.state = restore
+      ? cloneJson(restore.state)
+      : {
+          seed,
+          difficulty: options.difficulty,
+          worldSize: options.worldSize,
+          tick: 0,
+          speed: 1,
+          paused: false,
+          skipUntil: null,
+          age: 'primitive',
+          economy: createEconomy(options.difficulty, this.data, calendarAt(0, this.data).day),
+          buildings: { list: [this.startingCamp()], nextId: 2, revision: 0 },
+          survivors: createSurvivorsState(),
+          nodes: {},
+          weather: { kind: this.data.weather.start, since: 0, until: 0 },
+          weatherRevision: 0,
+        };
+    this.rng = new RngStreams(seed, restore?.rng);
+    if (!restore) {
+      this.state.weather = startSpell(
+        this.data.weather.start,
+        0,
+        this.rng.get('weather'),
+        this.data,
+      );
+      this.populate();
+    }
     this.authorize = options.authorize ?? (() => true);
     this.ctx = {
       data: this.data,
@@ -174,6 +199,36 @@ export class Simulation {
 
   get speed(): SimState['speed'] {
     return this.state.speed;
+  }
+
+  /** True while fast-forwarding through the night. */
+  get skipping(): boolean {
+    return this.state.skipUntil !== null;
+  }
+
+  /**
+   * Restores a game from a save (any supported version). Throws a `SaveError` with a
+   * player-facing message when the save cannot be loaded.
+   */
+  static load(
+    value: unknown,
+    options: Pick<SimulationOptions, 'data' | 'authorize'> = {},
+  ): Simulation {
+    const data = options.data ?? builtInGameData;
+    const save = migrateSave(value, data);
+    const { seed, difficulty, worldSize } = save.state;
+    return new Simulation({ ...options, seed, difficulty, worldSize, restore: save });
+  }
+
+  /** Everything needed to restore this game exactly, including the RNG streams. */
+  save(): SaveGame {
+    return {
+      saveVersion: SAVE_VERSION,
+      gameDataVersion: this.data.version,
+      world: { size: this.world.sizeId, version: this.world.version, hash: this.world.hash },
+      state: cloneJson(this.state),
+      rng: this.rng.getState(),
+    };
   }
 
   /** Queues a command to be applied at the next tick boundary. */
@@ -214,13 +269,18 @@ export class Simulation {
     this.processCommands();
     this.state.tick += 1;
     for (const system of SYSTEMS) system.update(this.state, this.ctx);
+    if (this.state.skipUntil !== null && this.state.tick >= this.state.skipUntil) {
+      this.state.skipUntil = null;
+    }
   }
 
   /** Returns everything that changed since the previous call, or null if nothing did. */
   takeDelta(): SimDelta | null {
     const clock = this.clock();
     const clockChanged =
-      clock.speed !== this.lastClock.speed || clock.paused !== this.lastClock.paused;
+      clock.speed !== this.lastClock.speed ||
+      clock.paused !== this.lastClock.paused ||
+      clock.skipping !== this.lastClock.skipping;
     const tickChanged = this.state.tick !== this.lastDeltaTick;
     const economyChanged = this.state.economy.revision !== this.lastEconomyRevision;
     const buildingsChanged = this.state.buildings.revision !== this.lastBuildingsRevision;
@@ -379,6 +439,11 @@ export class Simulation {
   }
 
   private clock(): ClockView {
-    return { tick: this.state.tick, speed: this.state.speed, paused: this.state.paused };
+    return {
+      tick: this.state.tick,
+      speed: this.state.speed,
+      paused: this.state.paused,
+      skipping: this.state.skipUntil !== null,
+    };
   }
 }

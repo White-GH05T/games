@@ -51,4 +51,5 @@ export const timing: TimingDef = {
   daysPerSeason: 10,
   startHour: 7,
   maxCatchUpTicks: 40,
+  nightSkipTicksPerSecond: 600,
 };

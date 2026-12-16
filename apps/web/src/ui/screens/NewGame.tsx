@@ -7,6 +7,7 @@ import {
 } from '@frontier/game-data';
 import { MAX_SEED_LENGTH } from '@frontier/simulation';
 import { useState, type FormEvent } from 'react';
+import { newSaveId } from '../../game/saves';
 import { randomSeed } from '../../services/seed';
 import { useServiceStatus } from '../../services/health';
 import { useApp, type HostKind } from '../../state/appStore';
@@ -39,7 +40,7 @@ export function NewGame() {
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (seedError || serverUnavailable) return;
-    startGame({ seed: trimmed, difficulty, worldSize, host });
+    startGame({ seed: trimmed, difficulty, worldSize, host, saveId: newSaveId() });
   };
 
   return (

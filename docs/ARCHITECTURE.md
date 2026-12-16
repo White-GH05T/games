@@ -172,7 +172,9 @@ research and exploration slot in with their phases.
 ```ts
 interface SimulationHost {
   readonly kind: 'inline' | 'worker' | 'remote';
-  start(config: NewGameConfig): Promise<SimSnapshot>; // loading saves added in Phase 9
+  start(config: NewGameConfig): Promise<SimSnapshot>;
+  load?(save: unknown): Promise<SimSnapshot>; // local hosts only
+  save?(): Promise<SaveGame>; // local hosts only
   send(command: Command): number; // returns the command's sequence number
   onDelta(listener: (delta: SimDelta) => void): Unsubscribe; // deltas carry events
   onError(listener: (message: string) => void): Unsubscribe; // fatal failures only
@@ -183,7 +185,10 @@ interface SimulationHost {
 Speed and pause are ordinary commands (`setSpeed`, `pause`, `resume`), so they are
 validated and authoritative like everything else. `SimRunner` + `FixedStepDriver` turn
 elapsed real time into whole ticks (capped catch-up, no spiral of death); every host feeds
-them from its own clock.
+them from its own clock. **Skipping the night** is a command too (`skipNight`, only after
+sunset): it sets `skipUntil` to the next sunrise and the runner then steps at
+`timing.nightSkipTicksPerSecond` until that tick, so the night plays out exactly as it
+would have, only faster. Pausing cancels it; clients see `clock.skipping`.
 
 - `LocalWorkerHost` (`apps/web`) — offline single-player; simulation in a Web Worker so
   rendering stays smooth. The worker logic itself (`createWorkerRuntime`) lives in the
@@ -313,9 +318,21 @@ budget is far inside the tick budget at 100+ survivors.
 
 ### 4.9 Saves and migrations
 
-`SaveFile = { formatVersion, gameDataVersion, seed, difficulty, tick, overlay, entities, … }`,
-serialized and gzip-compressed (fflate). Migrations are pure functions `vN → vN+1` chained
-on load, each with a fixture test. Saves are never silently discarded on version mismatch.
+`SaveGame = { saveVersion, gameDataVersion, world: { size, version, hash }, state, rng }`
+(`save.ts`): the whole authoritative `SimState` (plain JSON by design) plus every RNG
+stream's state. The world itself is not saved: loading regenerates it from the seed and
+refuses the save if the world hash differs. `Simulation.save()` / `Simulation.load()`; a
+loaded game continues tick for tick as if it had never stopped (tested by hash).
+
+`SAVE_VERSION` is bumped whenever `SimState` changes shape, with a pure migration
+`vN → vN+1` in `MIGRATIONS`, chained on load. Saves from a newer game, damaged saves and
+saves naming buildings or crops the data no longer has are refused with a player-facing
+reason, never silently discarded.
+
+The web client keeps saves in `localStorage` (`game/saves.ts`): one slot per game, which
+that game keeps saving over (from the menu, on exit and every midnight), plus an index of
+summaries for the Continue button and the load screen. A save is a few kilobytes plus
+1–2 kB per survivor. Cloud saves (API + accounts) remain Phase 9.
 
 ---
 

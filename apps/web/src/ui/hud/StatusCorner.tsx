@@ -10,7 +10,7 @@ export function StatusCorner() {
     <div className="pointer-events-none absolute bottom-3 left-3 flex flex-col gap-1 text-[11px] text-ink-faint">
       <div className="hidden max-w-[calc(50vw-5rem)] lg:block">
         Click to inspect · B build · WASD or right-drag to pan · wheel zoom · Q / E rotate · Space
-        pause · 1–3 speed · L ledger · P people
+        pause · 1–3 speed · N skip night · L ledger · P people
       </div>
       <div>
         {renderer}

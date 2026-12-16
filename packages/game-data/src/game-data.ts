@@ -27,7 +27,7 @@ import type { WeatherDef } from './weather-schemas.js';
 import type { CropDef, FarmingDef } from './farm-schemas.js';
 
 /** Bumped whenever definitions change in a way that affects saved games. */
-export const GAME_DATA_VERSION = 7;
+export const GAME_DATA_VERSION = 8;
 
 export interface GameData {
   readonly version: number;

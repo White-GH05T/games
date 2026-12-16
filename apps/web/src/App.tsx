@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react';
 import { useApp } from './state/appStore';
 import { MainMenu } from './ui/screens/MainMenu';
+import { LoadGame } from './ui/screens/LoadGame';
 import { NewGame } from './ui/screens/NewGame';
 import { SettingsScreen } from './ui/screens/SettingsScreen';
 
@@ -14,6 +15,8 @@ export function App() {
       return <MainMenu />;
     case 'newGame':
       return <NewGame />;
+    case 'loadGame':
+      return <LoadGame />;
     case 'settings':
       return <SettingsScreen />;
     case 'game':

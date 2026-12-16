@@ -73,6 +73,8 @@ export const TimingDefSchema = z
     startHour: z.number().int().min(0).max(23),
     /** Maximum ticks a host may run to catch up in one step, to avoid a spiral of death. */
     maxCatchUpTicks: z.number().int().min(1).max(1000),
+    /** Ticks per real second while skipping the night (a fast-forward to sunrise). */
+    nightSkipTicksPerSecond: z.number().int().min(1).max(5000),
   })
   .refine((t) => 3600 % t.gameSecondsPerTick === 0, {
     message: 'gameSecondsPerTick must divide 3600 so every hour (and day) starts on a tick',

@@ -14,6 +14,8 @@ export interface SimState {
   tick: number;
   speed: SimSpeed;
   paused: boolean;
+  /** While skipping the night: the tick to fast-forward to (sunrise). */
+  skipUntil: number | null;
   /** Technology age; research (Phase 9) advances it. */
   age: AgeId;
   economy: EconomyState;
@@ -34,6 +36,8 @@ export interface ClockView {
   readonly tick: number;
   readonly speed: SimSpeed;
   readonly paused: boolean;
+  /** Fast-forwarding through the night. */
+  readonly skipping: boolean;
 }
 
 /**

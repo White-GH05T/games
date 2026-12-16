@@ -145,6 +145,8 @@ export default function GameScreen() {
         useWorld.getState().togglePopulation();
       } else if (e.code === 'KeyB') {
         useWorld.getState().toggleBuildMenu();
+      } else if (e.code === 'KeyN') {
+        client.skipNight();
       } else if (e.code === 'KeyR' && useWorld.getState().placement) {
         client.rotatePlacement();
       } else if (e.code in SPEED_KEYS) {
@@ -165,6 +167,7 @@ export default function GameScreen() {
             onTogglePause={() => clientRef.current?.togglePause()}
             onSetSpeed={(speed) => clientRef.current?.setSpeed(speed)}
             onOpenMenu={openMenu}
+            onSkipNight={() => clientRef.current?.skipNight()}
           />
           <ResourceBar />
           <Notifications />
@@ -214,7 +217,16 @@ export default function GameScreen() {
       ) : null}
 
       {menuOpen && status === 'running' ? (
-        <InGameMenu onResume={closeMenu} onExit={exitToMenu} />
+        <InGameMenu
+          onResume={closeMenu}
+          onSave={() => void clientRef.current?.saveGame()}
+          onExit={() => {
+            // Single-player games are saved on the way out; stay if that fails.
+            const client = clientRef.current;
+            if (!client || !useHud.getState().canSave) exitToMenu();
+            else void client.saveGame(true).then((saved) => saved && exitToMenu());
+          }}
+        />
       ) : null}
     </div>
   );

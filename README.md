@@ -75,6 +75,7 @@ pnpm --filter @frontier/web dev
 | Rotate 90°         | Q / E                                      |
 | Pause / resume     | Space                                      |
 | Speed 1× / 2× / 4× | 1 / 2 / 3                                  |
+| Skip the night     | N, or "Skip night" beside the clock        |
 | Inspect            | Click a survivor, tile or building         |
 | Ledger             | L                                          |
 | Population list    | P                                          |
@@ -82,7 +83,10 @@ pnpm --filter @frontier/web dev
 | Rotate building    | R (while placing)                          |
 | Place building     | Click; Shift+click to place several        |
 | Cancel placement   | Esc or right-click                         |
-| Menu               | Esc                                        |
+| Menu (save, exit)  | Esc                                        |
+
+Single-player games save to this browser: from the menu, on exit and automatically every
+midnight. **Continue** on the main menu resumes the latest save; **Load game** lists them.
 
 ## Scripts
 

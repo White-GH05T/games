@@ -1,12 +1,16 @@
+import { useState } from 'react';
+import { listSaves } from '../../game/saves';
 import { useServiceStatus } from '../../services/health';
 import { useApp } from '../../state/appStore';
 import { Button } from '../components/Button';
 import { MenuShell } from '../components/MenuShell';
 import { ServiceStatusBar } from '../components/ServiceStatusBar';
+import { resumeSave } from './LoadGame';
 
 export function MainMenu() {
   const goTo = useApp((s) => s.goTo);
   const status = useServiceStatus();
+  const [latest] = useState(() => listSaves()[0] ?? null);
 
   return (
     <MenuShell
@@ -18,8 +22,16 @@ export function MainMenu() {
         <Button variant="primary" onClick={() => goTo('newGame')} autoFocus>
           New game
         </Button>
-        <Button disabled badge="Phase 9" title="Saving and loading arrive in Phase 9">
+        <Button
+          disabled={!latest}
+          onClick={() => latest && resumeSave(latest)}
+          title={latest ? `Resume settlement “${latest.seed}”` : 'No saved games yet'}
+          data-testid="continue"
+        >
           Continue
+        </Button>
+        <Button disabled={!latest} onClick={() => goTo('loadGame')} data-testid="load-game">
+          Load game
         </Button>
         <Button disabled badge="Phase 10" title="Multiplayer arrives in Phase 10">
           Multiplayer

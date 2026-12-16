@@ -55,3 +55,12 @@ export function calendarAt(tick: number, data: GameData): Calendar {
 /** Number of ticks in one game day. */
 export const ticksPerDay = (data: GameData): number =>
   SECONDS_PER_DAY / data.timing.gameSecondsPerTick;
+
+/** The first tick at or after `tick` that falls in daylight (sunrise hours are whole). */
+export function nextSunrise(tick: number, data: GameData): number {
+  const perHour = 3600 / data.timing.gameSecondsPerTick;
+  const second = gameSecondsAt(tick, data) % 3600;
+  let t = second === 0 ? tick : tick + (3600 - second) / data.timing.gameSecondsPerTick;
+  for (let i = 0; i < 48 && !calendarAt(t, data).isDaylight; i++) t += perHour;
+  return t;
+}

@@ -26,6 +26,11 @@ interface HudStore {
   fps: number | null;
   rendererName: string | null;
   notifications: Notification[];
+  /** Whether this game can be saved (single-player: the simulation runs in this browser). */
+  canSave: boolean;
+  /** Real time of the last successful save, in ms since the epoch. */
+  lastSaved: number | null;
+  setSaving(canSave: boolean, lastSaved?: number | null): void;
   setLoading(stage: string): void;
   setRunning(rendererName: string): void;
   setError(message: string): void;
@@ -55,6 +60,8 @@ const initial = {
   fps: null,
   rendererName: null,
   notifications: [] as Notification[],
+  canSave: false,
+  lastSaved: null as number | null,
 };
 
 /**
@@ -71,6 +78,8 @@ export const useHud = create<HudStore>()((set) => ({
   setWeather: (weather) => set({ weather }),
   toggleLedger: (open) => set((s) => ({ ledgerOpen: open ?? !s.ledgerOpen })),
   setFps: (fps) => set({ fps }),
+  setSaving: (canSave, lastSaved) =>
+    set((s) => ({ canSave, lastSaved: lastSaved === undefined ? s.lastSaved : lastSaved })),
   notify: (n) =>
     set((s) => ({
       notifications: [...s.notifications, { ...n, id: nextId++ }].slice(-MAX_NOTIFICATIONS),

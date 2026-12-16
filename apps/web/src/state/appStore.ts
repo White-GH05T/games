@@ -1,7 +1,7 @@
 import type { DifficultyId, WorldSizeId } from '@frontier/game-data';
 import { create } from 'zustand';
 
-export type Screen = 'menu' | 'newGame' | 'settings' | 'game';
+export type Screen = 'menu' | 'newGame' | 'loadGame' | 'settings' | 'game';
 export type HostKind = 'local' | 'server';
 
 export interface GameLaunchConfig {
@@ -9,6 +9,10 @@ export interface GameLaunchConfig {
   difficulty: DifficultyId;
   worldSize: WorldSizeId;
   host: HostKind;
+  /** Save slot this game writes to (single-player only). */
+  saveId: string;
+  /** Resume the save in `saveId` instead of starting a new world. */
+  resume?: boolean;
 }
 
 interface AppStore {

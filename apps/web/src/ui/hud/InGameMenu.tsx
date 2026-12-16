@@ -1,9 +1,29 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useHud } from '../../state/hudStore';
 import { Button } from '../components/Button';
 import { SettingsPanel } from '../components/SettingsPanel';
 
-export function InGameMenu(props: { onResume: () => void; onExit: () => void }) {
+/** "just now", "5 minutes ago", or a clock time for older saves. */
+export function savedAgo(savedAt: number, now: number): string {
+  const minutes = Math.floor((now - savedAt) / 60_000);
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${minutes} minute${minutes === 1 ? '' : 's'} ago`;
+  return new Date(savedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+export function InGameMenu(props: {
+  onResume: () => void;
+  onSave: () => void;
+  onExit: () => void;
+}) {
   const [view, setView] = useState<'main' | 'settings'>('main');
+  const canSave = useHud((s) => s.canSave);
+  const lastSaved = useHud((s) => s.lastSaved);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 15_000);
+    return () => clearInterval(timer);
+  }, []);
   return (
     <div className="absolute inset-0 grid place-items-center overflow-y-auto bg-night/60 p-4">
       {view === 'main' ? (
@@ -16,15 +36,22 @@ export function InGameMenu(props: { onResume: () => void; onExit: () => void }) 
           <Button variant="primary" onClick={props.onResume} autoFocus>
             Resume
           </Button>
-          <Button disabled badge="Phase 9">
+          <Button
+            onClick={props.onSave}
+            disabled={!canSave}
+            data-testid="save-game"
+            title={canSave ? 'Save to this browser' : undefined}
+          >
             Save game
           </Button>
           <Button onClick={() => setView('settings')}>Settings</Button>
           <Button variant="ghost" onClick={props.onExit}>
-            Exit to main menu
+            {canSave ? 'Save and exit to main menu' : 'Exit to main menu'}
           </Button>
-          <p className="mt-2 text-xs text-ink-faint">
-            Progress is not saved yet (saving arrives in Phase 9).
+          <p className="mt-2 text-xs text-ink-faint" data-testid="save-status">
+            {canSave
+              ? `${lastSaved ? `Last saved ${savedAgo(lastSaved, now)}.` : 'Not saved yet.'} The game also saves itself every midnight. Saves stay in this browser.`
+              : 'Games hosted on the game server cannot be saved yet.'}
           </p>
         </div>
       ) : (

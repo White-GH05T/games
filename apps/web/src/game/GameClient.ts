@@ -25,6 +25,7 @@ import { useWorld } from '../state/worldStore';
 import { ClockModel } from './clockModel';
 import { anchorAt, nextRotation, SettlementModel } from './placementModel';
 import { LocalWorkerHost } from './hosts/LocalWorkerHost';
+import { listSaves, readSave, writeSave } from './saves';
 import { RemoteHost } from './hosts/RemoteHost';
 
 /** HUD refresh interval. The HUD shows minutes; it never needs per-frame updates. */
@@ -82,6 +83,9 @@ export class GameClient {
   private readonly survivors = new Map<number, SurvivorView>();
   /** Survivors changed since the store was last refreshed (it refreshes with the HUD). */
   private survivorsDirty = false;
+  /** Save slot this game writes to. */
+  private saveId = '';
+  private saving: Promise<boolean> | null = null;
 
   private constructor(private readonly host: SimulationHost) {}
 
@@ -110,11 +114,19 @@ export class GameClient {
     hud.setLoading(
       launch.host === 'server' ? 'Connecting to the game server…' : 'Starting simulation…',
     );
-    const snapshot = await this.host.start({
-      seed: launch.seed,
-      difficulty: launch.difficulty,
-      worldSize: launch.worldSize,
-    });
+    this.saveId = launch.saveId;
+    let snapshot: SimSnapshot;
+    if (launch.resume) {
+      const save = readSave(launch.saveId);
+      if (!save || !this.host.load) throw new Error('This save could not be found.');
+      snapshot = await this.host.load(save);
+    } else {
+      snapshot = await this.host.start({
+        seed: launch.seed,
+        difficulty: launch.difficulty,
+        worldSize: launch.worldSize,
+      });
+    }
     if (this.disposed) return;
     if (
       snapshot.protocolVersion !== PROTOCOL_VERSION ||
@@ -152,9 +164,17 @@ export class GameClient {
     this.applyNodes(snapshot.nodes);
     this.applySurvivors(snapshot.survivors, []);
 
-    const clock = new ClockModel(snapshot, gameData.timing.ticksPerSecond, performance.now());
+    const clock = new ClockModel(
+      snapshot,
+      gameData.timing.ticksPerSecond,
+      performance.now(),
+      gameData.timing.nightSkipTicksPerSecond,
+    );
     this.clock = clock;
     this.difficulty = snapshot.difficulty;
+    useHud
+      .getState()
+      .setSaving(!!this.host.save, listSaves().find((s) => s.id === this.saveId)?.savedAt ?? null);
     useHud.getState().setEconomy(snapshot.economy, snapshot.difficulty);
     this.applyWeather(snapshot.weather);
     this.unsubscribers.push(
@@ -297,6 +317,44 @@ export class GameClient {
     this.send({ type: 'setCrop', id, crop });
   }
 
+  /** Fast-forwards to sunrise (only at night). */
+  skipNight(): void {
+    this.send({ type: 'skipNight' });
+  }
+
+  /**
+   * Saves the game to its slot in this browser. Autosaves are silent unless they fail.
+   * Resolves to whether the save succeeded.
+   */
+  saveGame(auto = false): Promise<boolean> {
+    if (this.saving) return this.saving;
+    const save = this.host.save?.bind(this.host);
+    if (!save) return Promise.resolve(false);
+    const { notify, setSaving } = useHud.getState();
+    this.saving = save()
+      .then((data) => {
+        if (this.disposed) return false;
+        const summary = writeSave(this.saveId, data, Date.now());
+        setSaving(true, summary.savedAt);
+        if (!auto) notify({ tone: 'info', title: 'Game saved' });
+        return true;
+      })
+      .catch((error: unknown) => {
+        if (!this.disposed) {
+          notify({
+            tone: 'warning',
+            title: auto ? 'Autosave failed' : 'Could not save',
+            body: error instanceof Error ? error.message : String(error),
+          });
+        }
+        return false;
+      })
+      .finally(() => {
+        this.saving = null;
+      });
+    return this.saving;
+  }
+
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
@@ -313,6 +371,7 @@ export class GameClient {
     const { notify } = useHud.getState();
     switch (event.type) {
       case 'dayStarted': {
+        void this.saveGame(true); // autosave every midnight
         const calendar = calendarAt(event.tick, gameData);
         notify({
           tone: 'info',

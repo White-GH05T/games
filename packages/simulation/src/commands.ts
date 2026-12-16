@@ -9,6 +9,7 @@ import {
   upgradeBuilding,
   type OperationResult,
 } from './buildings/operations.js';
+import { calendarAt, nextSunrise } from './calendar.js';
 import type { SimState } from './state.js';
 import type { World } from './world/world.js';
 
@@ -42,6 +43,7 @@ const handlers: HandlerMap = {
   pause(state) {
     if (state.paused) return notApplicable('The game is already paused.');
     state.paused = true;
+    state.skipUntil = null;
     return ok(undefined);
   },
   resume(state) {
@@ -52,6 +54,15 @@ const handlers: HandlerMap = {
   setSpeed(state, command) {
     if (state.speed === command.speed) return notApplicable(`Speed is already ${command.speed}×.`);
     state.speed = command.speed;
+    return ok(undefined);
+  },
+  skipNight(state, _command, { data }) {
+    if (state.skipUntil !== null) return notApplicable('Already skipping the night.');
+    if (calendarAt(state.tick, data).isDaylight) {
+      return notApplicable('You can only skip the night after sunset.');
+    }
+    state.skipUntil = nextSunrise(state.tick, data);
+    state.paused = false;
     return ok(undefined);
   },
   placeBuilding(state, command, { data, world }) {

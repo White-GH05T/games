@@ -47,10 +47,14 @@ export function createWorkerRuntime(
 
   return (message) => {
     switch (message.type) {
-      case 'start': {
+      case 'start':
+      case 'load': {
         stop();
         try {
-          const simulation = new Simulation(message.config);
+          const simulation =
+            message.type === 'start'
+              ? new Simulation(message.config)
+              : Simulation.load(message.save);
           runner = new SimRunner(simulation);
           last = scheduler.now();
           handle = scheduler.setInterval(loop, WORKER_LOOP_INTERVAL_MS);
@@ -70,6 +74,13 @@ export function createWorkerRuntime(
         runner.simulation.enqueue({ ...parsed.value, playerId: LOCAL_PLAYER_ID });
         return;
       }
+      case 'save':
+        post({
+          type: 'saved',
+          requestId: message.requestId,
+          save: runner ? runner.simulation.save() : null,
+        });
+        return;
       case 'stop':
         stop();
         return;

@@ -24,7 +24,7 @@ Prisma 7.10, PostgreSQL 16, Vitest 5, Playwright 1.66.
 | 6   | Survival (6a–b ✅) | Agriculture (crops, irrigation, growth, harvest, husbandry, storage), seasons, weather affecting sim, health/disease/medicine, wildlife threats                 | Settlement can starve or thrive depending on choices             |
 | 7   | Exploration        | Fog of war, scouting, expeditions consuming supplies with risk outcomes, discoveries, territory expansion                                                       | Expedition loop playable and tested                              |
 | 8   | Combat             | Wildlife, bandits, factions, raids, walls/towers/guards/patrols, weapons, stat-based tactical resolution                                                        | Raids resolved purely by mechanics; balance tests                |
-| 9   | Progression        | Auth (JWT, guest), research tree (4 ages), difficulty, save/load (local + cloud), autosave, migrations, achievements, campaign goals                            | Save round-trip and migration tests; full Age 1→4 path reachable |
+| 9   | Progression        | Auth (JWT, guest), research tree (4 ages), difficulty, save/load (local ✅ + cloud), autosave ✅, migrations, achievements, campaign goals                      | Save round-trip and migration tests; full Age 1→4 path reachable |
 | 10  | Multiplayer        | Colyseus co-op rooms, lobby, invitations, roles/permissions, authoritative sim, delta sync, reconnection                                                        | 4-player co-op session over network; reconnection test           |
 | 11  | Advanced MP        | Competitive worlds, territories, trading, alliances, diplomacy, configurable PvP                                                                                | Competitive session playable end to end                          |
 | 12  | Polish & ship      | Art pass, audio, animation, performance tuning, accessibility, full e2e suite, Vercel + backend deployment                                                      | Production deployment live                                       |
@@ -423,6 +423,30 @@ and husbandry ✅**, 6c health and medicine, 6d wildlife threats.
 - **Deviations**: farming is available from the primitive age (research arrives in Phase 9),
   so grain and vegetables now unlock in the primitive age; herds feed straight from shared
   storage, with no hauling.
+
+## Delivered early: local saving and skipping the night
+
+Requested by the player ahead of Phase 9; built between 6b and 6c.
+
+- **Saving** (`packages/simulation/src/save.ts`): `Simulation.save()` captures the full state
+  and RNG streams; `Simulation.load()` regenerates the world from the seed, checks its hash
+  and restores the game exactly (tested: a loaded game stays hash-identical to one that
+  never stopped). Save format version 1 with a migration chain ready for later phases;
+  damaged, newer or incompatible saves are refused with a reason.
+- **In the browser**: each game saves to its own slot in local storage — from the in-game
+  menu, when exiting, and automatically every midnight. The main menu's **Continue**
+  resumes the latest save and **Load game** lists, loads and deletes saves. Games hosted on
+  the game server cannot be saved yet.
+- **Skip night**: after sunset a "Skip night" button (or N) fast-forwards to sunrise in about
+  two seconds. It is a simulation command, so the night is simulated in full (meals,
+  heating, frost, births) — only faster — and works the same on the game server. Pausing
+  stops it.
+- **Protocol 8, data version 8**: `skipNight` command, `clock.skipping`,
+  `timing.nightSkipTicksPerSecond`.
+- **Tests**: save round-trip and continued play, refused saves, worker save/load messages,
+  save slots and full storage, night skip timing and determinism; e2e saves, continues and
+  deletes a game.
+- **Pending (Phase 9)**: cloud saves and accounts, saves for server-hosted games.
 
 ---
 

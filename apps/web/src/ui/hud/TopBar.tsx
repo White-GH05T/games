@@ -16,6 +16,7 @@ export function TopBar(props: {
   onTogglePause: () => void;
   onSetSpeed: (speed: SimSpeed) => void;
   onOpenMenu: () => void;
+  onSkipNight: () => void;
 }) {
   const calendar = useHud((s) => s.calendar);
   const clock = useHud((s) => s.clock);
@@ -46,6 +47,21 @@ export function TopBar(props: {
           {pad(calendar.hour)}:{pad(calendar.minute)}
         </div>
         <span className="text-xs text-ink-faint">{calendar.isDaylight ? 'Day' : 'Night'}</span>
+        {clock.skipping ? (
+          <span className="text-xs font-semibold text-frost" data-testid="skipping-night">
+            Skipping to sunrise…
+          </span>
+        ) : !calendar.isDaylight ? (
+          <button
+            type="button"
+            onClick={props.onSkipNight}
+            title={`Fast-forward to sunrise at ${season?.sunriseHour ?? ''}:00 (N). Pausing stops it.`}
+            data-testid="skip-night"
+            className="rounded-md border border-frost/40 px-2 py-0.5 text-xs text-frost hover:bg-frost/10"
+          >
+            Skip night
+          </button>
+        ) : null}
         {kind && temperature !== null ? (
           <span
             className={`text-xs ${kind.warn ? 'text-danger' : 'text-ink-muted'}`}
