@@ -196,6 +196,8 @@ describe('production', () => {
     level.production = { type: 'gather', nodeKinds: ['oak', 'pine'], radius: 3, perWorkerHour: 30 };
     const sim = newSim(data);
     const hut = place(sim, 'woodcutter'); // 10 builder-hours: done before 13:00
+    // This test watches the hut run dry; moving to new trees is tested in relocation.test.ts.
+    send(sim, { type: 'setAutoRelocate', id: hut.id, enabled: false });
     const inRange = nodesInRange(
       sim.world,
       ['oak', 'pine'],

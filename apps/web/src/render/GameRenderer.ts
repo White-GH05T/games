@@ -15,6 +15,8 @@ import type { Daylight } from './daylight';
 import { IsoCameraController, type CameraInputSettings } from './IsoCameraController';
 import { pickTile, surfaceHeightAt, type Vec3 } from './world/terrainPick';
 import { BuildingsView, type GhostSpec } from './world/BuildingsView';
+import { SuitabilityOverlay } from './world/SuitabilityOverlay';
+import type { SuitableTile } from '../game/placementModel';
 import { FootprintMarker, type TileRect } from './world/FootprintMarker';
 import { FIGURE_HEIGHT, SurvivorsView } from './world/SurvivorsView';
 import { WeatherView } from './world/WeatherView';
@@ -71,6 +73,7 @@ export class GameRenderer {
   private readonly marker: FootprintMarker;
   /** Footprint of a building being placed. */
   private readonly placementMarker: FootprintMarker;
+  private readonly suitability: SuitabilityOverlay;
   private readonly sun: DirectionalLight;
   private readonly ambient: HemisphericLight;
   private shadows: ShadowGenerator | null = null;
@@ -107,6 +110,7 @@ export class GameRenderer {
     this.weatherView = new WeatherView(scene);
     this.marker = new FootprintMarker(scene, world, 'marker');
     this.placementMarker = new FootprintMarker(scene, world, 'placement-marker');
+    this.suitability = new SuitabilityOverlay(scene, world);
     this.setQuality(options.quality);
     window.addEventListener('resize', this.onResize);
     this.bindPointer();
@@ -201,6 +205,17 @@ export class GameRenderer {
     );
   }
 
+  /** Tints the tiles where the building being placed fits (null hides them). */
+  setSuitability(tiles: readonly SuitableTile[] | null): void {
+    this.suitability.show(tiles);
+  }
+
+  /** The tile the camera looks at. */
+  viewCentre(): { x: number; z: number } {
+    const target = this.camera.camera.target;
+    return { x: Math.floor(target.x), z: Math.floor(target.z) };
+  }
+
   /** Ground area visible on screen, as tile coordinates, clockwise from bottom-left. */
   viewFootprint(): ViewFootprint {
     const w = this.canvas.clientWidth;
@@ -255,6 +270,7 @@ export class GameRenderer {
     this.shadows?.dispose();
     this.marker.dispose();
     this.placementMarker.dispose();
+    this.suitability.dispose();
     this.buildingsView.dispose();
     this.survivorsView.dispose();
     this.weatherView.dispose();

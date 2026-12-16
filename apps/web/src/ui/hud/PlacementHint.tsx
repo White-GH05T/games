@@ -1,7 +1,26 @@
-import { gameData } from '@frontier/game-data';
+import { gameData, type BuildingId } from '@frontier/game-data';
 import { useHud } from '../../state/hudStore';
 import { useWorld } from '../../state/worldStore';
 import { costLines, formatCost } from './buildingModel';
+
+/** Explains the green tiles shown while placing this kind of building. */
+export function suitabilityLegend(type: BuildingId): string {
+  const production = gameData.buildings[type].levels[0]?.production;
+  if (production?.type === 'gather') {
+    const names = [
+      ...new Set(
+        production.nodeKinds.map((k) =>
+          gameData.resources[gameData.nodeKinds[k].resource].name.toLowerCase(),
+        ),
+      ),
+    ];
+    return `Green tiles fit it: the brighter, the more ${names.join(' and ')} within reach.`;
+  }
+  if (production?.type === 'farm') {
+    return 'Green tiles fit it: the brighter, the richer the soil (water nearby helps).';
+  }
+  return 'Green tiles show where it fits.';
+}
 
 /** While placing: what is being placed, whether it fits here and why not, and the keys. */
 export function PlacementHint({ onCancel }: { onCancel: () => void }) {
@@ -40,6 +59,9 @@ export function PlacementHint({ onCancel }: { onCancel: () => void }) {
               : short
                 ? `Not enough ${short.name.toLowerCase()}.`
                 : 'Good site. Click to build.'}
+        </div>
+        <div className="mt-0.5 text-ink-muted" data-testid="placement-legend">
+          {suitabilityLegend(placement.type)}
         </div>
         <div className="mt-1 flex items-center justify-between gap-3 text-ink-faint">
           <span>R rotate · Shift+click build several · Esc or right-click cancel</span>

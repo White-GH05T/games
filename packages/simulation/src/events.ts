@@ -85,6 +85,22 @@ export type SimEvent =
       readonly tick: number;
       readonly building: number;
       readonly crop: CropId;
+    }
+  | {
+      /** A gathering building ran out of resources and moved itself to a new site. */
+      readonly type: 'buildingRelocated';
+      readonly tick: number;
+      readonly buildingType: BuildingId;
+      readonly from: number;
+      readonly to: number;
+    }
+  | {
+      /** A gathering building ran out of resources and could not move (announced once). */
+      readonly type: 'relocationBlocked';
+      readonly tick: number;
+      readonly buildingType: BuildingId;
+      readonly building: number;
+      readonly reason: string;
     };
 
 export type SimEventType = SimEvent['type'];

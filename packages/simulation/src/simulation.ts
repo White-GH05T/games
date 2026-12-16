@@ -434,6 +434,8 @@ export class Simulation {
       craftProgress: 0,
       farm: null,
       herd: null,
+      autoRelocate: false,
+      relocateBlocked: null,
       status: 'passive',
     };
   }

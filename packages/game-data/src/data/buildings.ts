@@ -11,6 +11,7 @@ export const construction: ConstructionDef = {
   workHours: { start: 7, end: 18 },
   maxFootprintRise: 0.06,
   demolitionRefund: 0.5,
+  relocationRadius: 30,
   repairPerDay: 0.1,
   decayPerDay: 0.2,
   fullOutputHealth: 0.5,

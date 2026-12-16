@@ -74,6 +74,8 @@ export default function GameScreen() {
       demolish: (id) => clientRef.current?.demolishBuilding(id),
       setWorkers: (id, workers) => clientRef.current?.setWorkers(id, workers),
       setCrop: (id, crop) => clientRef.current?.setCrop(id, crop),
+      setAutoRelocate: (id, enabled) => clientRef.current?.setAutoRelocate(id, enabled),
+      relocate: (id) => clientRef.current?.relocateBuilding(id),
       selectSurvivor: (id) => clientRef.current?.focusSurvivor(id),
     }),
     [],

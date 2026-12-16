@@ -4,12 +4,22 @@ import {
   checkPlacement,
   footprintSize,
   remainingIn,
+  siteValue,
   type BuildingView,
+  type PlacementContext,
   type PlacementResult,
   type Rotation,
   type World,
 } from '@frontier/simulation';
 import type { TileRect } from '../render/world/FootprintMarker';
+
+/** A tile where the building being placed would fit, and how good a spot it is. */
+export interface SuitableTile {
+  readonly x: number;
+  readonly z: number;
+  /** In (0, 1]: 1 is the best spot in view. */
+  readonly strength: number;
+}
 
 /**
  * What the client knows of the settlement, enough to run the simulation's own placement
@@ -43,20 +53,58 @@ export class SettlementModel {
     return remainingIn(this.world, this.nodes, nodeId);
   }
 
+  /** The context the simulation's placement functions take, from what the client knows. */
+  context(): PlacementContext {
+    return {
+      world: this.world,
+      data: this.data,
+      age: this.age,
+      occupancy: this.occupancy,
+      nodeRemaining: (id) => this.remaining(id),
+    };
+  }
+
   check(type: BuildingId, x: number, z: number, rotation: Rotation): PlacementResult {
-    return checkPlacement(
-      {
-        world: this.world,
-        data: this.data,
-        age: this.age,
-        occupancy: this.occupancy,
-        nodeRemaining: (id) => this.remaining(id),
-      },
-      type,
+    return checkPlacement(this.context(), type, x, z, rotation);
+  }
+
+  /**
+   * Tiles within `radius` of a centre where pointing would place the building validly,
+   * each with a strength in (0, 1]: for gathering buildings and fields, how good the spot
+   * is (resources in reach, soil) relative to the best one shown; otherwise 1.
+   */
+  suitableTiles(
+    type: BuildingId,
+    rotation: Rotation,
+    centre: { x: number; z: number },
+    radius: number,
+  ): SuitableTile[] {
+    const def = this.data.buildings[type];
+    const ctx = this.context();
+    const graded = ['gather', 'farm'].includes(def.levels[0]?.production?.type ?? '');
+    const found: { x: number; z: number; value: number }[] = [];
+    const n = this.world.size;
+    for (let tz = Math.max(0, centre.z - radius); tz <= Math.min(n - 1, centre.z + radius); tz++) {
+      for (
+        let tx = Math.max(0, centre.x - radius);
+        tx <= Math.min(n - 1, centre.x + radius);
+        tx++
+      ) {
+        const dx = tx - centre.x;
+        const dz = tz - centre.z;
+        if (dx * dx + dz * dz > radius * radius) continue;
+        const anchor = anchorAt(def, rotation, tx, tz);
+        if (!checkPlacement(ctx, type, anchor.x, anchor.z, rotation).ok) continue;
+        const value = graded ? siteValue(ctx, type, anchor.x, anchor.z, rotation) : 1;
+        found.push({ x: tx, z: tz, value });
+      }
+    }
+    const best = Math.max(1, ...found.map((f) => f.value));
+    return found.map(({ x, z, value }) => ({
       x,
       z,
-      rotation,
-    );
+      strength: graded ? 0.25 + 0.75 * (value / best) : 1,
+    }));
   }
 
   buildingAtTile(tile: number): BuildingView | undefined {

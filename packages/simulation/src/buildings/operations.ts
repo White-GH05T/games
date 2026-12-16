@@ -3,8 +3,16 @@ import { calendarAt } from '../calendar.js';
 import { addResource, takeResource, toMilli, type EconomyState } from '../economy/economy.js';
 import type { SimState } from '../state.js';
 import type { World } from '../world/world.js';
-import { buildOccupancy, levelCost, levelDef, type Building, type Rotation } from './buildings.js';
 import {
+  buildOccupancy,
+  footprintSize,
+  levelCost,
+  levelDef,
+  type Building,
+  type Rotation,
+} from './buildings.js';
+import {
+  bestSite,
   checkPlacement,
   remainingIn,
   type PlacementContext,
@@ -93,6 +101,8 @@ export function placeBuilding(
     craftProgress: 0,
     farm: null,
     herd: null,
+    autoRelocate: def.levels[0]?.production?.type === 'gather',
+    relocateBlocked: null,
     status: 'waitingForBuilders',
   };
   state.buildings.list.push(building);
@@ -246,4 +256,69 @@ export function housingCapacity(state: SimState, data: GameData): number {
   for (const b of state.buildings.list)
     total += levelDef(data.buildings[b.type], b.level)?.housing ?? 0;
   return total;
+}
+
+/** Turns moving to a new site on or off when a gathering building's resources run out. */
+export function setAutoRelocate(
+  state: SimState,
+  data: GameData,
+  id: number,
+  enabled: boolean,
+): OperationResult {
+  const building = findBuilding(state, id);
+  if (!building) return failure('That building no longer exists.');
+  const def = data.buildings[building.type];
+  if (def.levels[0]?.production?.type !== 'gather') {
+    return failure(`${def.name} does not gather resources.`);
+  }
+  if (building.autoRelocate === enabled) return failure('Nothing to change.');
+  building.autoRelocate = enabled;
+  building.relocateBlocked = null;
+  state.buildings.revision++;
+  return { ok: true, building };
+}
+
+/**
+ * Moves a gathering building to the best site near the camp: orders a new one there (paid
+ * in full, keeping the wanted workers and the auto-move setting) and demolishes the old
+ * one for its usual refund. Returns the new building.
+ */
+export function relocateBuilding(
+  state: SimState,
+  world: World,
+  data: GameData,
+  id: number,
+): OperationResult {
+  const building = findBuilding(state, id);
+  if (!building) return failure('That building no longer exists.');
+  const def = data.buildings[building.type];
+  if (def.levels[0]?.production?.type !== 'gather' || !def.buildable) {
+    return failure(`${def.name} cannot be moved.`);
+  }
+  if (building.construction) return failure(`Wait until the ${def.name.toLowerCase()} is built.`);
+  const camp = state.buildings.list.find((b) => b.type === 'camp') ?? building;
+  const { w, d } = footprintSize(data.buildings[camp.type], camp.rotation);
+  const centre = { x: camp.x + Math.floor(w / 2), z: camp.z + Math.floor(d / 2) };
+  const site = bestSite(
+    placementContext(state, world, data),
+    building.type,
+    building.rotation,
+    centre,
+    data.construction.relocationRadius,
+  );
+  if (!site) return failure(`No site near the camp has anything left to gather.`);
+  const placed = placeBuilding(
+    state,
+    world,
+    data,
+    building.type,
+    site.x,
+    site.z,
+    building.rotation,
+  );
+  if (!placed.ok) return failure(placed.reason);
+  placed.building.workerTarget = building.workerTarget;
+  placed.building.autoRelocate = building.autoRelocate;
+  demolishBuilding(state, data, building.id);
+  return placed;
 }

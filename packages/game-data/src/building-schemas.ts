@@ -148,6 +148,8 @@ export const ConstructionDefSchema = z
     maxFootprintRise: z.number().positive().max(1),
     /** Share of everything paid into a building that demolishing it returns. */
     demolitionRefund: z.number().min(0).max(1),
+    /** How far from the camp (in tiles) an exhausted gathering building looks for a new site. */
+    relocationRadius: z.number().int().min(5).max(100),
     /** Share of max health restored each day maintenance is paid in full. */
     repairPerDay: z.number().min(0).max(1),
     /** Share of max health lost each day maintenance is not paid in full. */

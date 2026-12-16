@@ -26,9 +26,20 @@ const TONES: Record<MarkerTone, { fill: Color3; line: Color3; alpha: number }> =
 };
 
 const LIFT = 0.05;
+const WATER_OFFSET = 0.02;
+
+/** Height for an overlay on the tile grid at (cx, cz): just above the ground or water. */
+export function overlayHeight(world: World, cx: number, cz: number): number {
+  const n = world.size;
+  const tx = Math.min(n - 1, Math.max(0, Math.floor(cx)));
+  const tz = Math.min(n - 1, Math.max(0, Math.floor(cz)));
+  const water = world.waterSurface[tz * n + tx] as number;
+  return water >= 0
+    ? water * world.heightScale + WATER_OFFSET + LIFT
+    : terrainHeightAt(world, cx, cz) + LIFT;
+}
 /** Extra lift for markers around buildings: their slabs rise up to ~0.11 above the ground. */
 const RAISED_LIFT = 0.09;
-const WATER_OFFSET = 0.02;
 
 /** A translucent tile-rectangle overlay that follows the terrain, with an outline. */
 export class FootprintMarker {
@@ -118,13 +129,7 @@ export class FootprintMarker {
   }
 
   private heightAt(cx: number, cz: number): number {
-    const n = this.world.size;
-    const tx = Math.min(n - 1, Math.max(0, Math.floor(cx)));
-    const tz = Math.min(n - 1, Math.max(0, Math.floor(cz)));
-    const water = this.world.waterSurface[tz * n + tx] as number;
-    return water >= 0
-      ? water * this.world.heightScale + WATER_OFFSET + LIFT
-      : terrainHeightAt(this.world, cx, cz) + LIFT;
+    return overlayHeight(this.world, cx, cz);
   }
 
   private applyTone(tone: MarkerTone): void {

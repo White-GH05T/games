@@ -6,7 +6,7 @@ import { err, ok, type Result } from './result.js';
  * Bumped whenever the wire format of commands, snapshots or deltas changes incompatibly.
  * Clients and servers with different protocol versions refuse to talk to each other.
  */
-export const PROTOCOL_VERSION = 8;
+export const PROTOCOL_VERSION = 9;
 
 export const SIM_SPEEDS = [1, 2, 4] as const;
 export type SimSpeed = (typeof SIM_SPEEDS)[number];
@@ -45,6 +45,13 @@ export const CommandSchema = z.discriminatedUnion('type', [
     id: EntityIdSchema,
     workers: z.number().int().min(0).max(100),
   }),
+  z.strictObject({
+    type: z.literal('setAutoRelocate'),
+    id: EntityIdSchema,
+    enabled: z.boolean(),
+  }),
+  /** Moves a gathering building to the best site near the camp. */
+  z.strictObject({ type: z.literal('relocateBuilding'), id: EntityIdSchema }),
   z.strictObject({
     type: z.literal('setCrop'),
     id: EntityIdSchema,

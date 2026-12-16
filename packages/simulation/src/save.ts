@@ -7,7 +7,7 @@ import type { SimState } from './state.js';
  * migration from the previous version to `MIGRATIONS`, so older saves keep loading.
  * Balance changes to game data alone do not need a bump.
  */
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 
 /** A complete, restorable game: the authoritative state plus every RNG stream. */
 export interface SaveGame {
@@ -19,17 +19,33 @@ export interface SaveGame {
   readonly rng: Readonly<Record<string, RngState>>;
 }
 
-type Migration = (save: Record<string, unknown>) => Record<string, unknown>;
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+
+type Migration = (save: Record<string, unknown>, data: GameData) => Record<string, unknown>;
 
 /** `MIGRATIONS[n]` upgrades a version-n save to version n + 1. */
-const MIGRATIONS: Readonly<Record<number, Migration>> = {};
+const MIGRATIONS: Readonly<Record<number, Migration>> = {
+  // 1 → 2: buildings gained the auto-move setting (on for gathering buildings).
+  1: (save, data) => {
+    if (!isRecord(save.state)) return save;
+    const state = save.state as { buildings?: { list?: Record<string, unknown>[] } };
+    const list = state.buildings?.list;
+    if (!Array.isArray(list)) return save;
+    const buildings = list.map((b) => ({
+      ...b,
+      autoRelocate:
+        data.buildings[b.type as keyof GameData['buildings']]?.levels[0]?.production?.type ===
+        'gather',
+      relocateBlocked: null,
+    }));
+    return { ...save, state: { ...state, buildings: { ...state.buildings, list: buildings } } };
+  },
+};
 
 export class SaveError extends Error {
   override readonly name = 'SaveError';
 }
-
-const isRecord = (v: unknown): v is Record<string, unknown> =>
-  typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /**
  * Checks a save read back from storage and brings it up to the current version. Throws a
@@ -47,7 +63,7 @@ export function migrateSave(value: unknown, data: GameData): SaveGame {
     const from = save.saveVersion as number;
     const migrate = MIGRATIONS[from];
     if (!migrate) throw new SaveError('This save is too old to be loaded.');
-    save = { ...migrate(save), saveVersion: from + 1 };
+    save = { ...migrate(save, data), saveVersion: from + 1 };
   }
   const { state, rng, world } = save;
   if (

@@ -5,6 +5,7 @@ import {
   missingFor,
   nodeRemaining,
   refreshCapacity,
+  relocateBuilding,
   removeBuilding,
 } from '../buildings/operations.js';
 import { calendarAt, type Calendar } from '../calendar.js';
@@ -48,6 +49,7 @@ export const buildingSystem: System = {
       farmDay(state, data);
       herdDay(state, ctx);
       maintain(state, ctx);
+      relocateExhausted(state, ctx);
     }
     farmHour(state, ctx, calendar, (b) => production * healthFactor(b, data));
     const { start, end } = data.construction.workHours;
@@ -318,4 +320,51 @@ function maintain(state: SimState, ctx: SystemContext): void {
   }
   if (unpaid.length > 0)
     ctx.emit({ type: 'maintenanceUnpaid', tick: state.tick, buildings: unpaid });
+}
+
+/**
+ * Midnight: gathering buildings with nothing left in reach move themselves to the best
+ * site near the camp, when the player allows it. A move that cannot happen (no site, too
+ * little stock) is announced once and retried every night.
+ */
+function relocateExhausted(state: SimState, ctx: SystemContext): void {
+  const { data, world } = ctx;
+  for (const building of [...state.buildings.list]) {
+    if (!building.autoRelocate || building.construction || building.level === 0) continue;
+    const def = data.buildings[building.type];
+    const production = def.levels[0]?.production;
+    if (production?.type !== 'gather') continue;
+    const { w, d } = footprintSize(def, building.rotation);
+    const left = nodesInRange(
+      world,
+      production.nodeKinds,
+      production.radius,
+      building.x,
+      building.z,
+      w,
+      d,
+      (id) => nodeRemaining(state, world, id),
+    );
+    if (left.length > 0) continue;
+    const moved = relocateBuilding(state, world, data, building.id);
+    if (moved.ok) {
+      ctx.emit({
+        type: 'buildingRelocated',
+        tick: state.tick,
+        buildingType: building.type,
+        from: building.id,
+        to: moved.building.id,
+      });
+    } else if (building.relocateBlocked !== moved.reason) {
+      building.relocateBlocked = moved.reason;
+      state.buildings.revision++;
+      ctx.emit({
+        type: 'relocationBlocked',
+        tick: state.tick,
+        buildingType: building.type,
+        building: building.id,
+        reason: moved.reason,
+      });
+    }
+  }
 }

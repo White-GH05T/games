@@ -3,6 +3,7 @@ import { MILLI } from '@frontier/simulation';
 import { useEffect, useState } from 'react';
 import { useHud } from '../../state/hudStore';
 import { useWorld } from '../../state/worldStore';
+import { Button } from '../components/Button';
 import {
   FARM_STAGE_LABELS,
   STATUS_INFO,
@@ -22,6 +23,10 @@ export interface BuildingActions {
   setWorkers(id: number, workers: number): void;
   /** Chooses what a field grows next. */
   setCrop(id: number, crop: string): void;
+  /** Whether a gathering building moves itself when its resources run out. */
+  setAutoRelocate(id: number, enabled: boolean): void;
+  /** Moves a gathering building to the best site near the camp now. */
+  relocate(id: number): void;
   selectSurvivor(id: number): void;
 }
 
@@ -190,6 +195,37 @@ export function BuildingPanel({ actions }: { actions: BuildingActions }) {
             {building.workers < building.workerTarget ? ' · nobody free to hire' : ''}
           </div>
           {people(staff, 'building-worker-names')}
+        </div>
+      ) : null}
+
+      {building.autoRelocate !== undefined && building.level > 0 ? (
+        <div className="mt-3 border-t border-edge pt-2" data-testid="building-relocate">
+          <label className="flex cursor-pointer items-start gap-2">
+            <input
+              type="checkbox"
+              className="mt-0.5 accent-ember"
+              checked={building.autoRelocate}
+              onChange={(e) => actions.setAutoRelocate(building.id, e.target.checked)}
+              data-testid="building-auto-relocate"
+            />
+            <span>
+              Move when resources run out
+              <span className="block text-ink-faint">
+                At midnight, rebuilds at the best spot near the camp (pays the cost, refunds half of
+                this one).
+              </span>
+            </span>
+          </label>
+          {building.status === 'exhausted' && !building.construction ? (
+            <Button
+              variant="primary"
+              className="mt-2 w-full justify-center"
+              onClick={() => actions.relocate(building.id)}
+              data-testid="building-relocate-now"
+            >
+              Move now
+            </Button>
+          ) : null}
         </div>
       ) : null}
 

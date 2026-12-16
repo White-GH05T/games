@@ -31,6 +31,10 @@ import { RemoteHost } from './hosts/RemoteHost';
 /** HUD refresh interval. The HUD shows minutes; it never needs per-frame updates. */
 const HUD_INTERVAL_MS = 250;
 const FPS_INTERVAL_MS = 500;
+/** How far around the view centre the placement overlay marks suitable tiles. */
+const SUITABILITY_RADIUS = 26;
+/** The overlay is recomputed when the view centre moves this many tiles. */
+const SUITABILITY_STEP = 6;
 
 const seasonName = (id: string): string => gameData.seasons.find((s) => s.id === id)?.name ?? id;
 const buildingName = (type: BuildingId): string => gameData.buildings[type].name;
@@ -86,6 +90,10 @@ export class GameClient {
   /** Save slot this game writes to. */
   private saveId = '';
   private saving: Promise<boolean> | null = null;
+  /** Bumped when buildings or nodes change, so the placement overlay is recomputed. */
+  private settlementRevision = 0;
+  /** What the placement overlay currently shows ('' when hidden). */
+  private suitabilityKey = '';
 
   private constructor(private readonly host: SimulationHost) {}
 
@@ -218,6 +226,7 @@ export class GameClient {
         }
         useHud.getState().setTime(clock.current, calendar);
         useWorld.getState().setView(renderer.viewFootprint());
+        this.refreshSuitability();
       }
       if (useSettings.getState().showFps && now - lastFps >= FPS_INTERVAL_MS) {
         lastFps = now;
@@ -315,6 +324,14 @@ export class GameClient {
 
   setCrop(id: number, crop: string): void {
     this.send({ type: 'setCrop', id, crop });
+  }
+
+  setAutoRelocate(id: number, enabled: boolean): void {
+    this.send({ type: 'setAutoRelocate', id, enabled });
+  }
+
+  relocateBuilding(id: number): void {
+    this.send({ type: 'relocateBuilding', id });
   }
 
   /** Fast-forwards to sunrise (only at night). */
@@ -466,6 +483,21 @@ export class GameClient {
           body: 'The field must be sown again.',
         });
         break;
+      case 'buildingRelocated':
+        notify({
+          tone: 'highlight',
+          title: `${buildingName(event.buildingType)} moved`,
+          body: 'Nothing was left to gather, so it is being rebuilt where there is more.',
+        });
+        if (useWorld.getState().selectedBuilding === event.from) this.selectBuilding(event.to);
+        break;
+      case 'relocationBlocked':
+        notify({
+          tone: 'warning',
+          title: `${buildingName(event.buildingType)} cannot move`,
+          body: `Nothing is left to gather. ${event.reason}`,
+        });
+        break;
       case 'nodeDepleted':
         // Shown on the map (the node disappears) and on the gathering building's status.
         break;
@@ -477,10 +509,35 @@ export class GameClient {
     this.renderer?.setWeather(gameData.weather.kinds[weather.kind]);
   }
 
+  /** While placing: tints the tiles around the view where the building would fit. */
+  private refreshSuitability(): void {
+    const renderer = this.renderer;
+    const settlement = this.settlement;
+    if (!renderer || !settlement) return;
+    const placement = useWorld.getState().placement;
+    if (!placement) {
+      if (this.suitabilityKey !== '') renderer.setSuitability(null);
+      this.suitabilityKey = '';
+      return;
+    }
+    const view = renderer.viewCentre();
+    const centre = {
+      x: Math.round(view.x / SUITABILITY_STEP) * SUITABILITY_STEP,
+      z: Math.round(view.z / SUITABILITY_STEP) * SUITABILITY_STEP,
+    };
+    const key = `${placement.type}:${placement.rotation}:${centre.x}:${centre.z}:${this.settlementRevision}`;
+    if (key === this.suitabilityKey) return;
+    this.suitabilityKey = key;
+    renderer.setSuitability(
+      settlement.suitableTiles(placement.type, placement.rotation, centre, SUITABILITY_RADIUS),
+    );
+  }
+
   private applyBuildings(buildings: readonly BuildingView[]): void {
     const settlement = this.settlement;
     if (!settlement) return;
     settlement.setBuildings(buildings);
+    this.settlementRevision++;
     useWorld.getState().setBuildings(buildings);
     this.renderer?.buildingsView.sync(buildings);
     this.renderer?.survivorsView.setIndoorHomes(
@@ -511,6 +568,7 @@ export class GameClient {
     const settlement = this.settlement;
     if (!settlement) return;
     useWorld.getState().setNodes(settlement.updateNodes(changes));
+    this.settlementRevision++;
     this.renderer?.worldView.setHiddenNodes(settlement.hiddenNodes());
     this.refreshPointer();
   }

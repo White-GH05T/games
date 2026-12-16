@@ -50,7 +50,7 @@ export const STATUS_INFO: Record<BuildingStatus, StatusInfo> = {
   exhausted: {
     label: 'Nothing left to gather',
     tone: 'danger',
-    hint: 'Everything in range has been harvested. Build anew closer to fresh resources.',
+    hint: 'Everything in range has been harvested. It moves itself at midnight if "Move when resources run out" is on, or press Move now.',
   },
   missingInputs: {
     label: 'Missing materials',

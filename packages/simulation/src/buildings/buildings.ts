@@ -85,6 +85,10 @@ export interface Building {
   farm: FarmState | null;
   /** Livestock pens only. */
   herd: HerdState | null;
+  /** Gathering buildings: move to a new site when nothing is left in reach. */
+  autoRelocate: boolean;
+  /** Why the last automatic move failed (announced once), or null. */
+  relocateBlocked: string | null;
   status: BuildingStatus;
 }
 
@@ -116,6 +120,8 @@ export interface BuildingView {
   readonly status: BuildingStatus;
   readonly farm?: FarmView;
   readonly herd?: HerdView;
+  /** Gathering buildings only: whether it moves itself when its resources run out. */
+  readonly autoRelocate?: boolean;
 }
 
 /** Footprint size after rotation: quarter turns swap width and depth. */
@@ -184,6 +190,9 @@ export function buildingView(building: Building, data: GameData): BuildingView {
     status: building.status,
     ...(building.farm ? { farm: farmView(building, building.farm, data) } : {}),
     ...(building.herd ? { herd: herdView(building.herd) } : {}),
+    ...(def.levels[0]?.production?.type === 'gather'
+      ? { autoRelocate: building.autoRelocate }
+      : {}),
   };
 }
 

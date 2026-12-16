@@ -182,6 +182,9 @@ test('construction: place a building, watch it built, then put it to work', asyn
   await page.getByTestId('build-woodcutter').click();
   const hint = page.getByTestId('placement-hint');
   await expect(hint).toBeVisible();
+  await expect(page.getByTestId('placement-legend')).toHaveText(
+    'Green tiles fit it: the brighter, the more wood within reach.',
+  );
 
   // Sweep the pointer outwards from the camp until the shared placement check accepts a site.
   const box = (await page.getByTestId('game-canvas').boundingBox())!;
@@ -222,6 +225,12 @@ test('construction: place a building, watch it built, then put it to work', asyn
   await page.getByRole('button', { name: 'Want one worker fewer' }).click();
   await expect(page.getByTestId('building-worker-count')).toHaveText('1 / 2');
   await expect(page.getByTestId('building-worker-target')).toHaveText('1 wanted');
+
+  // It will move itself to fresh trees when these run out, unless told not to.
+  const autoMove = page.getByTestId('building-auto-relocate');
+  await expect(autoMove).toBeChecked();
+  await autoMove.click();
+  await expect(autoMove).not.toBeChecked();
 });
 
 test('survivors: list the population and inspect one', async ({ page }) => {

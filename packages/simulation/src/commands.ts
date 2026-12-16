@@ -4,6 +4,8 @@ import { err, ok, type Result } from '@frontier/shared';
 import {
   demolishBuilding,
   placeBuilding,
+  relocateBuilding,
+  setAutoRelocate,
   setCrop,
   setWorkers,
   upgradeBuilding,
@@ -78,6 +80,12 @@ const handlers: HandlerMap = {
   },
   setWorkers(state, command, { data }) {
     return fromOperation(setWorkers(state, data, command.id, command.workers));
+  },
+  setAutoRelocate(state, command, { data }) {
+    return fromOperation(setAutoRelocate(state, data, command.id, command.enabled));
+  },
+  relocateBuilding(state, command, { data, world }) {
+    return fromOperation(relocateBuilding(state, world, data, command.id));
   },
   setCrop(state, command, { data }) {
     if (!(command.crop in data.crops)) {

@@ -448,6 +448,26 @@ Requested by the player ahead of Phase 9; built between 6b and 6c.
   deletes a game.
 - **Pending (Phase 9)**: cloud saves and accounts, saves for server-hosted games.
 
+## Delivered early: moving exhausted gatherers, placement overlay
+
+Requested by the player; built between 6b and 6c.
+
+- **Auto-move**: gathering buildings (woodcutter, quarry, forager, …) whose reach is
+  emptied move themselves at midnight to the best valid site within 30 tiles of the camp
+  (most resources for the walk): a new one is ordered and paid for, keeping its wanted
+  workers, and the old one is demolished for half its cost back. On by default, with a
+  per-building toggle and a "Move now" button; when it cannot move (no site, not enough
+  stock) the player is told once and it retries each night.
+- **Suitability overlay**: while placing, every tile around the view where the building
+  would fit is tinted green, brighter where more resources are in reach (or the soil is
+  richer, for fields). It uses the simulation's own placement check, so it never disagrees.
+- **Save format 2** (migration from 1 tested), protocol 9, data version 9
+  (`construction.relocationRadius`); commands `setAutoRelocate`, `relocateBuilding`;
+  events `buildingRelocated`, `relocationBlocked`.
+- **Tests**: automatic move and its cost, keeping settings, switched off, blocked by stock
+  and announced once, manual move, migration; overlay tiles match the placement check and
+  are graded; e2e checks the legend and the toggle.
+
 ---
 
 ## Risks

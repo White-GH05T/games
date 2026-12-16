@@ -271,6 +271,16 @@ building 1, pre-placed on the world's start.
   accumulates worker-hours into batches. Output is scaled by difficulty and condition and
   limited by free storage. At midnight it charges upkeep (all or nothing per building),
   repairs or decays, and removes collapsed buildings.
+- **Moving exhausted gatherers**: at midnight a gathering building with `autoRelocate` on
+  and nothing left in reach is moved by `relocateBuilding`: `bestSite` scans valid sites
+  within `construction.relocationRadius` of the camp for the most `siteValue` (units left
+  in reach) per distance, orders a new building there (paid in full, keeping its wanted
+  workers) and demolishes the old one for the usual refund. A move that fails is announced
+  once (`relocationBlocked`) and retried nightly. `relocateBuilding` is also a command
+  ("Move now"), and `setAutoRelocate` toggles it.
+- **Placement overlay**: while placing, the client runs the same `checkPlacement` for every
+  tile around the view and `siteValue` to grade it (resources in reach, soil and water for
+  fields), tinting valid tiles green, brighter for better spots.
 - **Farms and herds** (`farming.ts`): a finished field gets a `FarmState` (crop, stage,
   growth in millionths, labour, yield left, fertility and irrigation measured once) and a
   pen a `HerdState` (animals, care delivered, hunger). Each hour the system advances growth
