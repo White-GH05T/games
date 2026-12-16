@@ -72,9 +72,31 @@ test('world: tiles can be inspected and the minimap moves the camera', async ({ 
 
   const canvas = page.getByTestId('game-canvas');
   const box = (await canvas.boundingBox())!;
-  // The camera starts centred on the survivor camp: clicking it shows the building.
-  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  // The camera starts centred on the survivor camp: clicking it shows the building. Idle
+  // survivors wait around the camp fire and a click on one selects them instead, so this
+  // tries a few points on the camp's footprint until one lands on the camp itself.
   const panel = page.getByTestId('building-panel');
+  const cx = box.x + box.width / 2;
+  const cy = box.y + box.height / 2;
+  const spots = [
+    [0, 0],
+    [-30, 0],
+    [30, 0],
+    [0, -12],
+    [0, 12],
+  ] as const;
+  let selected = false;
+  for (const [dx, dy] of spots) {
+    await page.mouse.click(cx + dx, cy + dy);
+    selected = await panel.waitFor({ timeout: 1_500 }).then(
+      () => true,
+      () => false,
+    );
+    if (selected) break;
+    // Clear whatever was selected (a survivor) before the next try.
+    await page.keyboard.press('Escape');
+  }
+  expect(selected).toBe(true);
   await expect(panel).toContainText('Survivor camp');
   await page.keyboard.press('Escape');
   await expect(panel).toBeHidden();
