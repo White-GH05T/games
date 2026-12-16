@@ -78,12 +78,13 @@ pnpm --filter @frontier/web dev
 | Skip the night     | N, or "Skip night" beside the clock        |
 | Skip every night   | Tick "Every night" beside the clock        |
 | Inspect            | Click a survivor, tile or building         |
+| Send a scout       | Select a survivor, "Send scouting…", click |
 | Ledger             | L                                          |
 | Population list    | P                                          |
 | Build menu         | B                                          |
 | Rotate building    | R (while placing)                          |
 | Place building     | Click; Shift+click to place several        |
-| Cancel placement   | Esc or right-click                         |
+| Cancel placement   | Esc or right-click (also cancels scouting) |
 | Menu (save, exit)  | Esc                                        |
 
 Single-player games save to this browser: from the menu, on exit and automatically every

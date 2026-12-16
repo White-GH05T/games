@@ -16,7 +16,34 @@ export const TASK_LABELS: Record<SurvivorTask, string> = {
   building: 'Building',
   resting: 'Resting',
   sleeping: 'Sleeping',
+  scouting: 'Scouting',
 };
+
+const COMPASS = [
+  'east',
+  'north-east',
+  'north',
+  'north-west',
+  'west',
+  'south-west',
+  'south',
+  'south-east',
+];
+
+/**
+ * Compass direction from one tile to another as the minimap shows it (north, +z, at the
+ * top), or null when they are the same tile.
+ */
+export function compassDirection(
+  from: { x: number; z: number },
+  to: { x: number; z: number },
+): string | null {
+  const dx = to.x - from.x;
+  const dz = to.z - from.z;
+  if (dx === 0 && dz === 0) return null;
+  const octant = Math.round(Math.atan2(dz, dx) / (Math.PI / 4));
+  return COMPASS[(octant + 8) % 8] as string;
+}
 
 export type Tone = 'good' | 'neutral' | 'warning' | 'danger';
 
@@ -103,7 +130,13 @@ export function describeTask(
       if (s.condition) return s.home === null ? 'Ill at the camp' : 'Ill in bed';
       return s.home === null ? 'Resting at the camp' : 'Resting at home';
     case 'sleeping':
+      if (s.scout) return 'Camping out for the night';
       return s.home === null ? 'Sleeping rough' : 'Asleep';
+    case 'scouting': {
+      const camp = buildings.find((b) => b.type === 'camp');
+      const way = s.scout && camp ? compassDirection(camp, s.scout) : null;
+      return way ? `Scouting the land to the ${way}` : 'Scouting';
+    }
     case 'idle':
       return 'Waiting for work at the camp';
   }

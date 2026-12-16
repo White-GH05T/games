@@ -14,6 +14,9 @@ export interface SurvivorActions {
   close(): void;
   /** Shows a building (the survivor's job, site or home). */
   showBuilding(id: number): void;
+  /** Lets the player pick a spot on the map to send the survivor scouting. */
+  scout(id: number): void;
+  recall(id: number): void;
 }
 
 const barTone: Record<Tone, string> = {
@@ -81,6 +84,29 @@ export function SurvivorPanel({ actions }: { actions: SurvivorActions }) {
         {describeTask(gameData, buildings, survivor)}
       </div>
       <div className="text-ink-faint">Works at {workSpeed(survivor)}% speed</div>
+      <div className="mt-2">
+        {survivor.scout ? (
+          <button
+            type="button"
+            onClick={() => actions.recall(survivor.id)}
+            className="rounded border border-edge px-2 py-1 text-ink hover:border-ember/60"
+            data-testid="survivor-recall"
+          >
+            Call back
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => actions.scout(survivor.id)}
+            disabled={survivor.patientAt !== null || survivor.condition !== null}
+            title="Send them to explore the land around a spot you pick. They stop work until they get there, camping out at night."
+            className="rounded border border-edge px-2 py-1 text-ink hover:border-ember/60 disabled:cursor-not-allowed disabled:opacity-50"
+            data-testid="survivor-scout"
+          >
+            Send scouting…
+          </button>
+        )}
+      </div>
 
       {condition ? (
         <div

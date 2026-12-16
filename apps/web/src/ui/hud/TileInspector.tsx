@@ -15,8 +15,42 @@ function Row({ label, value }: { label: string; value: React.ReactNode }) {
 export function TileInspector({ onClose }: { onClose: () => void }) {
   const world = useWorld((s) => s.world);
   const selected = useWorld((s) => s.selected);
+  // Re-read when the fog lifts: the tile may have just been explored.
+  const unexplored = useWorld((s) =>
+    s.selected !== null && s.explored ? s.explored[s.selected] !== 1 : false,
+  );
   if (!world || selected === null) return null;
   const info = describeTile(world, gameData, selected);
+  if (unexplored) {
+    return (
+      <aside
+        className="panel pointer-events-auto absolute right-3 bottom-3 w-64 p-4 text-xs"
+        aria-label="Tile details"
+        data-testid="tile-inspector"
+      >
+        <div className="mb-2 flex items-start justify-between gap-2">
+          <div>
+            <h2 className="font-display text-lg leading-tight">Unexplored land</h2>
+            <div className="text-ink-faint">
+              Tile {info.x}, {info.z}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded px-1.5 text-base text-ink-muted hover:text-ink"
+            aria-label="Close tile details"
+          >
+            ×
+          </button>
+        </div>
+        <p className="leading-relaxed text-ink-muted" data-testid="tile-unexplored">
+          No one has been here yet. Select a survivor and send them scouting to find out what lies
+          here.
+        </p>
+      </aside>
+    );
+  }
 
   return (
     <aside

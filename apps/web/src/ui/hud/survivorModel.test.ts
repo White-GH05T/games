@@ -2,6 +2,7 @@ import { gameData } from '@frontier/game-data';
 import { Simulation, type SurvivorView } from '@frontier/simulation';
 import { describe, expect, it } from 'vitest';
 import {
+  compassDirection,
   conditionInfo,
   describeTask,
   needLines,
@@ -97,5 +98,25 @@ describe('survivor model', () => {
     });
     expect(populationSummary([])).toMatchObject({ total: 0, health: 0, morale: 0 });
     expect(workSpeed(with_({ efficiency: 1050 }))).toBe(105);
+  });
+});
+
+describe('scouting', () => {
+  it('names the compass direction as the minimap shows it (north is +z)', () => {
+    const camp = { x: 50, z: 50 };
+    expect(compassDirection(camp, { x: 80, z: 50 })).toBe('east');
+    expect(compassDirection(camp, { x: 50, z: 90 })).toBe('north');
+    expect(compassDirection(camp, { x: 20, z: 20 })).toBe('south-west');
+    expect(compassDirection(camp, camp)).toBeNull();
+  });
+
+  it('describes a scout on their way and camping out', () => {
+    const buildings = sim.buildings();
+    const camp = buildings[0]!;
+    const scout = { ...base, task: 'scouting' as const, scout: { x: camp.x + 40, z: camp.z } };
+    expect(describeTask(gameData, buildings, scout)).toBe('Scouting the land to the east');
+    expect(describeTask(gameData, buildings, { ...scout, task: 'sleeping' })).toBe(
+      'Camping out for the night',
+    );
   });
 });

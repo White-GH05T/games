@@ -6,7 +6,7 @@ import { err, ok, type Result } from './result.js';
  * Bumped whenever the wire format of commands, snapshots or deltas changes incompatibly.
  * Clients and servers with different protocol versions refuse to talk to each other.
  */
-export const PROTOCOL_VERSION = 12;
+export const PROTOCOL_VERSION = 13;
 
 export const SIM_SPEEDS = [1, 2, 4] as const;
 export type SimSpeed = (typeof SIM_SPEEDS)[number];
@@ -31,6 +31,15 @@ export const CommandSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('skipNight') }),
   /** Skips every night from now on (or stops doing so). */
   z.strictObject({ type: z.literal('setAutoSkipNight'), enabled: z.boolean() }),
+  z.strictObject({
+    /** Sends a survivor to explore the land about a tile; they then return to work. */
+    type: z.literal('scout'),
+    survivor: z.number().int().positive(),
+    x: TileCoordSchema,
+    z: TileCoordSchema,
+  }),
+  /** Calls a scout back before they get there. */
+  z.strictObject({ type: z.literal('recallScout'), survivor: z.number().int().positive() }),
   z.strictObject({
     type: z.literal('placeBuilding'),
     /** Building definition id; the simulation checks it exists and may be built. */

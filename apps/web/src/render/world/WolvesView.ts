@@ -93,13 +93,18 @@ export class WolvesView {
     shadows?.addShadowCaster(this.mesh, false);
   }
 
-  update(tick: number, dt: number): void {
+  /**
+   * Draws the packs at `tick`. With `seen`, only packs at a spot someone can see (tile
+   * coordinates) are drawn: wolves out in the fog of war stay hidden.
+   */
+  update(tick: number, dt: number, seen?: (x: number, z: number) => boolean): void {
     this.time += dt;
     const total = this.packs.reduce((n, p) => n + Math.min(p.size, FORMATION.length), 0);
     if (this.matrices.length < total * 16) this.matrices = new Float32Array(total * 32);
     let i = 0;
     for (const pack of this.packs) {
       const at = pack.route ? positionAt(pack.route, tick) : { x: pack.x, z: pack.z };
+      if (seen && !seen(at.x / 1000, at.z / 1000)) continue;
       const moving = pack.route !== null && segmentAt(pack.route, tick) >= 0;
       const yaw = this.heading(pack, tick);
       const sin = Math.sin(yaw);

@@ -6,6 +6,7 @@ import type { SimEvent } from './events.js';
 import type { SurvivorsState, SurvivorView } from './survivors/survivors.js';
 import type { WeatherState, WeatherView } from './weather/weather.js';
 import type { PackView, WildlifeState } from './wildlife/wolves.js';
+import type { ExplorationState } from './exploration/fog.js';
 
 /** The complete authoritative simulation state (grows with each phase). */
 export interface SimState {
@@ -34,6 +35,8 @@ export interface SimState {
   weatherRevision: number;
   /** Wolf packs out hunting. */
   wildlife: WildlifeState;
+  /** The fog of war: which tiles have been seen. */
+  exploration: ExplorationState;
 }
 
 /** Time-control portion of the state, sent to clients whenever it changes. */
@@ -70,6 +73,8 @@ export interface SimSnapshot {
   readonly weather: WeatherView;
   /** Wolf packs out of their dens. */
   readonly packs: readonly PackView[];
+  /** Explored tiles as a bitset of 32-bit words (see `exploredIn`). */
+  readonly explored: readonly number[];
   /** Milli-units left in every harvested node (untouched nodes are full). */
   readonly nodes: Readonly<Record<number, number>>;
 }
@@ -93,5 +98,7 @@ export interface SimDelta {
   readonly weather?: WeatherView;
   /** Every pack, present only when any pack appeared, changed course or left. */
   readonly packs?: readonly PackView[];
+  /** Tile indices explored since the previous delta. */
+  readonly revealed?: readonly number[];
   readonly events: readonly SimEvent[];
 }

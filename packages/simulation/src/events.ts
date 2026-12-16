@@ -3,6 +3,7 @@ import type {
   CropId,
   DiseaseId,
   NodeKindId,
+  PoiKindId,
   SeasonId,
   WeatherId,
 } from '@frontier/game-data';
@@ -83,6 +84,32 @@ export type SimEvent =
       readonly tick: number;
       readonly survivor: number;
       readonly name: string;
+    }
+  | {
+      /** A point of interest came out of the fog of war. */
+      readonly type: 'poiSighted';
+      readonly tick: number;
+      readonly poi: number;
+      readonly kind: PoiKindId;
+      readonly x: number;
+      readonly z: number;
+    }
+  | {
+      /** A scout reached the spot they were sent to and heads back to their work. */
+      readonly type: 'scoutArrived';
+      readonly tick: number;
+      readonly survivor: number;
+      readonly name: string;
+      readonly x: number;
+      readonly z: number;
+    }
+  | {
+      /** A scout gave up before reaching the spot. */
+      readonly type: 'scoutTurnedBack';
+      readonly tick: number;
+      readonly survivor: number;
+      readonly name: string;
+      readonly reason: 'unreachable' | 'exhausted' | 'unwell';
     }
   | {
       /** A wolf pack has left its den to hunt. */

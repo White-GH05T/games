@@ -287,3 +287,41 @@ test('survivors: list the population and inspect one', async ({ page }) => {
   await page.keyboard.press('Escape'); // then the selection
   await expect(panel).toBeHidden();
 });
+
+test('exploration: the fog of war hides the land until a scout explores it', async ({ page }) => {
+  test.setTimeout(120_000);
+  await startGame(page, { seed: 'fog-demo' });
+  await page.getByTestId('pause-button').click();
+  const box = (await page.getByTestId('game-canvas').boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  for (let i = 0; i < 3; i++) {
+    await page.mouse.wheel(0, 300);
+    await page.waitForTimeout(150);
+  }
+  const far = { x: box.x + box.width * 0.3, y: box.y + box.height * 0.6 };
+
+  // Land beyond the camp's surroundings is unexplored.
+  await page.mouse.click(far.x, far.y);
+  await expect(page.getByTestId('tile-unexplored')).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  // Send a survivor scouting there.
+  await page.keyboard.press('KeyP');
+  await page.getByTestId('population-row').first().click();
+  await page.keyboard.press('KeyP');
+  await page.getByTestId('survivor-scout').click();
+  await expect(page.getByTestId('scout-hint')).toBeVisible();
+  await page.mouse.click(far.x, far.y);
+  await expect(page.getByTestId('scout-hint')).toBeHidden();
+  await page.getByRole('button', { name: '1×' }).click();
+  await expect(page.getByTestId('survivor-task')).toContainText('Scouting the land to the');
+  await expect(page.getByTestId('survivor-recall')).toBeVisible();
+
+  // Once there, the spot is explored and the scout goes back to their day.
+  await page.getByRole('button', { name: '4×' }).click();
+  await expect(page.getByTestId('survivor-scout')).toBeVisible({ timeout: 60_000 });
+  await page.getByTestId('pause-button').click();
+  await page.mouse.click(far.x, far.y);
+  await expect(page.getByTestId('tile-inspector')).toBeVisible();
+  await expect(page.getByTestId('tile-unexplored')).toHaveCount(0);
+});

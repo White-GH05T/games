@@ -38,6 +38,8 @@ import { startSpell, weatherView } from './weather/weather.js';
 import type { System, SystemContext } from './systems/system.js';
 import { survivorSystem } from './systems/survivor-system.js';
 import { wildlifeSystem } from './systems/wildlife-system.js';
+import { explorationSystem, revealAll } from './systems/exploration-system.js';
+import { createExplorationState, revealDisc, sightings } from './exploration/fog.js';
 import { createWildlifeState, packView, type PackView } from './wildlife/wolves.js';
 import { buildNavGrid, Pathfinder, terrainCosts, type NavGrid } from './survivors/navigation.js';
 import { updateEfficiency } from './survivors/needs.js';
@@ -75,6 +77,7 @@ const SYSTEMS: readonly System[] = [
   weatherSystem,
   economySystem,
   survivorSystem,
+  explorationSystem,
   wildlifeSystem,
   buildingSystem,
 ];
@@ -116,6 +119,7 @@ export class Simulation {
   private changedNodes = new Set<number>();
   private changedSurvivors = new Set<number>();
   private departedSurvivors: number[] = [];
+  private revealedTiles: number[] = [];
   private terrain: Uint8Array | null = null;
   private navGrid: NavGrid | null = null;
 
@@ -161,6 +165,7 @@ export class Simulation {
           weather: { kind: this.data.weather.start, since: 0, until: 0 },
           weatherRevision: 0,
           wildlife: createWildlifeState(),
+          exploration: createExplorationState(),
         };
     this.rng = new RngStreams(seed, restore?.rng);
     if (!restore) {
@@ -184,10 +189,27 @@ export class Simulation {
         this.changedSurvivors.delete(id);
         this.departedSurvivors.push(id);
       },
+      reveal: (x, z, radius) => {
+        const fresh = revealDisc(this.state.exploration, this.world, x, z, radius);
+        if (fresh.length === 0) return;
+        for (const i of fresh) this.revealedTiles.push(i);
+        for (const event of sightings(this.world, fresh, this.state.tick)) {
+          this.pendingEvents.push(event);
+        }
+      },
       terrain: () => (this.terrain ??= terrainCosts(this.world, this.data)),
       nav: () => this.nav(),
       pathfinder: new Pathfinder(),
     };
+    if (this.state.exploration.words.length === 0) {
+      // A new settlement (or a save from before the fog of war) knows the land about the camp.
+      const { x, z } = this.world.start;
+      this.ctx.reveal(x + 0.5, z + 0.5, this.data.exploration.startRadius);
+      revealAll(this.state, this.ctx);
+    }
+    // What was known at the start goes out in the snapshot, not as a discovery.
+    this.revealedTiles = [];
+    this.pendingEvents = [];
     this.lastClock = this.clock();
     this.lastDeltaTick = this.state.tick;
     this.lastEconomyRevision = this.state.economy.revision;
@@ -306,6 +328,7 @@ export class Simulation {
     const departed = this.departedSurvivors.length > 0;
     const weatherChanged = this.state.weatherRevision !== this.lastWeatherRevision;
     const packsChanged = this.state.wildlife.revision !== this.lastWildlifeRevision;
+    const revealed = this.revealedTiles.length > 0;
     if (
       !clockChanged &&
       !tickChanged &&
@@ -316,6 +339,7 @@ export class Simulation {
       !departed &&
       !weatherChanged &&
       !packsChanged &&
+      !revealed &&
       this.pendingEvents.length === 0
     ) {
       return null;
@@ -330,6 +354,7 @@ export class Simulation {
       ...(departed ? { departed: this.departedSurvivors } : {}),
       ...(weatherChanged ? { weather: weatherView(this.state.weather) } : {}),
       ...(packsChanged ? { packs: this.packs() } : {}),
+      ...(revealed ? { revealed: this.revealedTiles } : {}),
       events: this.pendingEvents,
     };
     this.pendingEvents = [];
@@ -342,6 +367,7 @@ export class Simulation {
     this.changedNodes = new Set();
     this.changedSurvivors = new Set();
     this.departedSurvivors = [];
+    this.revealedTiles = [];
     return delta;
   }
 
@@ -359,6 +385,7 @@ export class Simulation {
       survivors: this.survivors(),
       weather: weatherView(this.state.weather),
       packs: this.packs(),
+      explored: [...this.state.exploration.words],
       nodes: this.nodeView(Object.keys(this.state.nodes).map(Number)),
     };
   }

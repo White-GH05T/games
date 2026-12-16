@@ -113,7 +113,10 @@ describe('wolves', () => {
     const data = hungry();
     const stray = strayNearDen(data);
     const { spot } = stray;
-    let sim = stray.sim;
+    // The land about the den is known, so a fire may be built there.
+    let sim = rewrite(stray.sim, (save) => {
+      save.state.exploration.words = save.state.exploration.words.map(() => -1);
+    });
     // A finished watchfire right beside the stray survivor.
     let placed = false;
     for (let r = 1; r < 4 && !placed; r++) {

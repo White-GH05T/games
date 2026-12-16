@@ -13,6 +13,7 @@ import { LedgerPanel } from '../hud/LedgerPanel';
 import { Minimap } from '../hud/Minimap';
 import { Notifications } from '../hud/Notifications';
 import { PlacementHint } from '../hud/PlacementHint';
+import { ScoutHint } from '../hud/ScoutHint';
 import { PopulationPanel } from '../hud/PopulationPanel';
 import { SurvivorPanel, type SurvivorActions } from '../hud/SurvivorPanel';
 import { ResourceBar } from '../hud/ResourceBar';
@@ -91,6 +92,8 @@ export default function GameScreen() {
         client.focusCamera(building.x + 1, building.z + 1);
         client.selectBuilding(id);
       },
+      scout: (id) => clientRef.current?.startScouting(id),
+      recall: (id) => clientRef.current?.recallScout(id),
     }),
     [],
   );
@@ -124,6 +127,7 @@ export default function GameScreen() {
         const world = useWorld.getState();
         if (menuOpen) closeMenu();
         else if (world.placement) clientRef.current?.cancelPlacement();
+        else if (world.scouting !== null) clientRef.current?.cancelScouting();
         else if (world.buildMenuOpen) world.toggleBuildMenu(false);
         else if (useHud.getState().ledgerOpen) useHud.getState().toggleLedger(false);
         else if (world.populationOpen) world.togglePopulation(false);
@@ -181,6 +185,7 @@ export default function GameScreen() {
           <BuildingPanel actions={buildingActions} />
           <SurvivorPanel actions={survivorActions} />
           <PlacementHint onCancel={() => clientRef.current?.cancelPlacement()} />
+          <ScoutHint onCancel={() => clientRef.current?.cancelScouting()} />
           <BuildMenu
             onChoose={(type) => {
               useWorld.getState().toggleBuildMenu(false);

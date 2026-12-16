@@ -1,6 +1,7 @@
 import { gameData, type BuildingId, type DiseaseId, type SeasonDef } from '@frontier/game-data';
 import { PROTOCOL_VERSION, type Command, type SimSpeed } from '@frontier/shared';
 import {
+  buildingSight,
   calendarAt,
   gameSecondsAt,
   generateWorld,
@@ -23,6 +24,7 @@ import { useHud } from '../state/hudStore';
 import { useSettings } from '../state/settingsStore';
 import { useWorld } from '../state/worldStore';
 import { ClockModel } from './clockModel';
+import { FogModel } from './fogModel';
 import { anchorAt, nextRotation, SettlementModel } from './placementModel';
 import { LocalWorkerHost } from './hosts/LocalWorkerHost';
 import { listSaves, readSave, writeSave } from './saves';
@@ -96,6 +98,11 @@ export class GameClient {
   private settlementRevision = 0;
   /** What the placement overlay currently shows ('' when hidden). */
   private suitabilityKey = '';
+  private fog: FogModel | null = null;
+  /** Revision of the fog last handed to the HUD (the minimap). */
+  private fogShown = -1;
+  /** What each building sees through the fog, for showing wolves only where seen. */
+  private buildingSights: { x: number; z: number; r: number }[] = [];
 
   private constructor(private readonly host: SimulationHost) {}
 
@@ -155,6 +162,12 @@ export class GameClient {
     this.world = world;
     useWorld.getState().setWorld(world, snapshot.age);
     this.settlement = new SettlementModel(world, gameData, snapshot.age);
+    const fog = new FogModel(world.size);
+    fog.load(snapshot.explored);
+    this.fog = fog;
+    this.settlement.setExplored(fog.explored);
+    useWorld.getState().setExplored(fog.explored, fog.revision);
+    this.fogShown = fog.revision;
 
     hud.setLoading('Building terrain…');
     await nextFrame();
@@ -170,6 +183,7 @@ export class GameClient {
       onClick: (click) => this.handleClick(click),
     });
     if (this.disposed) return;
+    this.renderer.worldView.setExplored(fog.explored, null);
     this.applyBuildings(snapshot.buildings);
     this.applyNodes(snapshot.nodes);
     this.applySurvivors(snapshot.survivors, []);
@@ -196,6 +210,7 @@ export class GameClient {
         if (delta.nodes) this.applyNodes(delta.nodes);
         if (delta.weather) this.applyWeather(delta.weather);
         if (delta.packs) this.renderer?.wolvesView.sync(delta.packs);
+        if (delta.revealed) this.applyRevealed(delta.revealed);
         if (delta.survivors || delta.departed) {
           this.applySurvivors(delta.survivors ?? [], delta.departed ?? []);
         }
@@ -221,7 +236,7 @@ export class GameClient {
       renderer.applyDaylight(computeDaylight(hour, season));
       renderer.setSeason(season.id);
       renderer.survivorsView.update(tick, dt);
-      renderer.wolvesView.update(tick, dt);
+      renderer.wolvesView.update(tick, dt, (x, z) => this.seen(x, z));
 
       if (now - lastHud >= HUD_INTERVAL_MS) {
         lastHud = now;
@@ -232,6 +247,10 @@ export class GameClient {
         useHud.getState().setTime(clock.current, calendar);
         useWorld.getState().setView(renderer.viewFootprint());
         this.refreshSuitability();
+        if (this.fog && this.fog.revision !== this.fogShown) {
+          this.fogShown = this.fog.revision;
+          useWorld.getState().setExplored(this.fog.explored, this.fog.revision);
+        }
       }
       if (useSettings.getState().showFps && now - lastFps >= FPS_INTERVAL_MS) {
         lastFps = now;
@@ -295,9 +314,28 @@ export class GameClient {
     this.selectSurvivor(id);
   }
 
+  /** Enters scouting mode: the next click on the map sends the survivor there. */
+  startScouting(survivor: number): void {
+    const world = useWorld.getState();
+    if (world.placement) this.cancelPlacement();
+    world.toggleBuildMenu(false);
+    world.setScouting(survivor);
+    this.refreshPointer();
+  }
+
+  cancelScouting(): void {
+    useWorld.getState().setScouting(null);
+    this.refreshPointer();
+  }
+
+  recallScout(survivor: number): void {
+    this.send({ type: 'recallScout', survivor });
+  }
+
   /** Enters placement mode: the building follows the pointer until placed or cancelled. */
   startPlacement(type: BuildingId): void {
     const world = useWorld.getState();
+    world.setScouting(null);
     world.setSelection(null);
     world.setPlacement({ type, rotation: world.placement?.rotation ?? 0, at: null, check: null });
     this.refreshPointer();
@@ -499,6 +537,36 @@ export class GameClient {
           body: "They must rest for a few days. A healer's hut with medicine speeds recovery.",
         });
         break;
+      case 'poiSighted': {
+        const kind = gameData.poiKinds[event.kind];
+        notify({
+          tone: kind.dangerous ? 'warning' : 'highlight',
+          title: `${kind.name} found`,
+          body: kind.dangerous
+            ? `${kind.description} Keep people away from it.`
+            : `${kind.description} There may be something to find there.`,
+        });
+        break;
+      }
+      case 'scoutArrived':
+        notify({
+          tone: 'info',
+          title: `${event.name} has scouted the land`,
+          body: 'They are heading back to their work.',
+        });
+        break;
+      case 'scoutTurnedBack':
+        notify({
+          tone: 'warning',
+          title: `${event.name} turned back`,
+          body:
+            event.reason === 'unreachable'
+              ? 'There is no way to walk there.'
+              : event.reason === 'exhausted'
+                ? 'Too tired to go on, they are going home to rest.'
+                : 'They are unwell and are coming home.',
+        });
+        break;
       case 'wolvesSighted':
         notify({
           tone: 'warning',
@@ -610,9 +678,39 @@ export class GameClient {
     );
   }
 
+  /** Newly explored tiles: lifts the fog on the map and in placement checks. */
+  private applyRevealed(tiles: readonly number[]): void {
+    const fog = this.fog;
+    if (!fog) return;
+    const fresh = fog.reveal(tiles);
+    if (fresh.length === 0) return;
+    this.renderer?.worldView.setExplored(fog.explored, fresh);
+    this.settlementRevision++;
+    this.refreshPointer();
+  }
+
+  /**
+   * Whether someone can see a spot (tile coordinates) right now: near a survivor (farther
+   * for scouts) or within a building's sight.
+   */
+  private seen(x: number, z: number): boolean {
+    for (const b of this.buildingSights) {
+      if ((b.x - x) ** 2 + (b.z - z) ** 2 <= b.r * b.r) return true;
+    }
+    const renderer = this.renderer;
+    if (!renderer) return false;
+    const { survivorSight, scoutSight } = gameData.exploration;
+    for (const s of renderer.survivorsView.positions()) {
+      const r = this.survivors.get(s.id)?.scout ? scoutSight : survivorSight;
+      if ((s.x - x) ** 2 + (s.z - z) ** 2 <= r * r) return true;
+    }
+    return false;
+  }
+
   private applyBuildings(buildings: readonly BuildingView[]): void {
     const settlement = this.settlement;
     if (!settlement) return;
+    this.buildingSights = buildings.map((b) => buildingSight(b, gameData));
     settlement.setBuildings(buildings);
     this.settlementRevision++;
     useWorld.getState().setBuildings(buildings);
@@ -656,6 +754,19 @@ export class GameClient {
     if (world.placement) {
       if (click.secondary) this.cancelPlacement();
       else this.place(click.shift);
+      return;
+    }
+    if (world.scouting !== null) {
+      if (!click.secondary && click.tile !== null && settlement) {
+        const size = settlement.world.size;
+        this.send({
+          type: 'scout',
+          survivor: world.scouting,
+          x: click.tile % size,
+          z: Math.floor(click.tile / size),
+        });
+      }
+      this.cancelScouting();
       return;
     }
     if (click.survivor !== null && !click.secondary) {

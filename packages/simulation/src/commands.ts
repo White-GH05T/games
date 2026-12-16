@@ -13,6 +13,8 @@ import {
 } from './buildings/operations.js';
 import { calendarAt, nextSunrise } from './calendar.js';
 import type { SimState } from './state.js';
+import { terrainCosts } from './survivors/navigation.js';
+import { inBounds } from './world/world.js';
 import type { World } from './world/world.js';
 
 export interface Rejection {
@@ -97,6 +99,37 @@ const handlers: HandlerMap = {
   },
   relocateBuilding(state, command, { data, world }) {
     return fromOperation(relocateBuilding(state, world, data, command.id));
+  },
+  scout(state, command, { data, world }) {
+    const s = state.survivors.list.find((v) => v.id === command.survivor);
+    if (!s) return notApplicable('That survivor is no longer in the settlement.');
+    if (s.patientAt !== null || s.recovering) {
+      return notApplicable(`${s.name} is in no state to go scouting.`);
+    }
+    if (!inBounds(world, command.x, command.z)) {
+      return notApplicable('That is off the edge of the map.');
+    }
+    // The scout walks to the spot or beside it, so somewhere in reach must be passable.
+    const terrain = terrainCosts(world, data);
+    let passable = false;
+    for (let dz = -1; dz <= 1 && !passable; dz++) {
+      for (let dx = -1; dx <= 1 && !passable; dx++) {
+        const x = command.x + dx;
+        const z = command.z + dz;
+        if (inBounds(world, x, z) && (terrain[z * world.size + x] as number) > 0) passable = true;
+      }
+    }
+    if (!passable) return notApplicable('No one can walk there: it is open water or sheer rock.');
+    s.scout = { x: command.x, z: command.z };
+    return ok(undefined);
+  },
+  recallScout(state, command) {
+    const s = state.survivors.list.find((v) => v.id === command.survivor);
+    if (!s) return notApplicable('That survivor is no longer in the settlement.');
+    if (!s.scout) return notApplicable(`${s.name} is not out scouting.`);
+    s.scout = null;
+    if (s.goal?.purpose === 'scout') s.goal = null;
+    return ok(undefined);
   },
   setCrop(state, command, { data }) {
     if (!(command.crop in data.crops)) {

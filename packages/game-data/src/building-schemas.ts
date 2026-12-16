@@ -127,6 +127,8 @@ export const BuildingLevelSchema = z.strictObject({
   production: ProductionDefSchema.optional(),
   /** Tiles around the building that wild animals keep away from (a fire, light, noise). */
   ward: z.number().int().min(1).max(30).optional(),
+  /** How far (tiles, from the footprint's edge) the building sees through the fog of war. */
+  sight: z.number().int().min(0).max(40).optional(),
 });
 export type BuildingLevel = z.infer<typeof BuildingLevelSchema>;
 

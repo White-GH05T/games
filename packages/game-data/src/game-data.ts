@@ -9,6 +9,7 @@ import { weather } from './data/weather.js';
 import { crops, farming } from './data/farming.js';
 import { diseases, health } from './data/health.js';
 import { wildlife } from './data/wildlife.js';
+import { exploration } from './data/exploration.js';
 import type { BuildingDef, ConstructionDef } from './building-schemas.js';
 import type {
   BiomeId,
@@ -30,9 +31,10 @@ import type { WeatherDef } from './weather-schemas.js';
 import type { CropDef, FarmingDef } from './farm-schemas.js';
 import type { DiseaseDef, HealthDef } from './health-schemas.js';
 import type { WildlifeDef } from './wildlife-schemas.js';
+import type { ExplorationDef } from './exploration-schemas.js';
 
 /** Bumped whenever definitions change in a way that affects saved games. */
-export const GAME_DATA_VERSION = 11;
+export const GAME_DATA_VERSION = 12;
 
 export interface GameData {
   readonly version: number;
@@ -56,6 +58,7 @@ export interface GameData {
   readonly diseases: Readonly<Record<DiseaseId, DiseaseDef>>;
   readonly health: HealthDef;
   readonly wildlife: WildlifeDef;
+  readonly exploration: ExplorationDef;
 }
 
 /** The built-in game definitions. Validated by `validateGameData` in tests and at startup. */
@@ -81,4 +84,5 @@ export const gameData: GameData = {
   diseases,
   health,
   wildlife,
+  exploration,
 };

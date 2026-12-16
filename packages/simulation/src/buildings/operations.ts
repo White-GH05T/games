@@ -1,5 +1,6 @@
 import { STORAGE_KIND_IDS, type CropId, type GameData, type ResourceId } from '@frontier/game-data';
 import { calendarAt } from '../calendar.js';
+import { isExplored } from '../exploration/fog.js';
 import { addResource, takeResource, toMilli, type EconomyState } from '../economy/economy.js';
 import type { SimState } from '../state.js';
 import type { World } from '../world/world.js';
@@ -31,6 +32,7 @@ export function placementContext(state: SimState, world: World, data: GameData):
     age: state.age,
     occupancy: buildOccupancy(world.size, state.buildings.list, data),
     nodeRemaining: (id) => nodeRemaining(state, world, id),
+    explored: (tile) => isExplored(state.exploration, tile),
   };
 }
 

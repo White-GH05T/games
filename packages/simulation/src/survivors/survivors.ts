@@ -20,19 +20,23 @@ export const MAX_POINTS = 100 * POINTS;
  * - `idle`: awake with nothing to do, waiting at the camp.
  * - `resting`: at home outside working hours, recovering from exhaustion or illness, or
  *   in a healer's care.
- * - `sleeping`: at night; in a bed if they have a home.
+ * - `sleeping`: at night; in a bed if they have a home (a scout camps where they are).
+ * - `scouting`: out exploring, on the way to the spot they were sent to.
  */
-export type SurvivorTask = 'idle' | 'walking' | 'working' | 'building' | 'resting' | 'sleeping';
+export type SurvivorTask =
+  'idle' | 'walking' | 'working' | 'building' | 'resting' | 'sleeping' | 'scouting';
 
 /** Why a survivor heads somewhere; decides what they do on arrival. */
-export type GoalPurpose = 'work' | 'build' | 'home' | 'camp' | 'treatment';
+export type GoalPurpose = 'work' | 'build' | 'home' | 'camp' | 'treatment' | 'scout';
 
 export interface Goal {
   readonly purpose: GoalPurpose;
-  /** The building the goal belongs to (workplace, site, home or camp). */
+  /** The building the goal belongs to (workplace, site, home or camp); -1 for scouting. */
   readonly building: number;
   /** For gatherers: the resource node they work at, if any. */
   readonly node: number | null;
+  /** For scouts: the tile index they were sent to. */
+  readonly tile?: number;
 }
 
 export type DeathCause = 'starvation' | 'dehydration' | 'cold' | 'injury' | 'wolves' | DiseaseId;
@@ -85,6 +89,8 @@ export interface Survivor {
   condition: Condition | null;
   /** Healer's hut the survivor is a patient at. */
   patientAt: number | null;
+  /** The tile the survivor was sent to scout, until they reach it or turn back. */
+  scout: { x: number; z: number } | null;
 }
 
 export interface SurvivorsState {
@@ -132,6 +138,8 @@ export interface SurvivorView {
   readonly efficiency: number;
   readonly condition: { readonly kind: DiseaseId | 'injury'; readonly left: number } | null;
   readonly patientAt: number | null;
+  /** The tile the survivor is out scouting toward. */
+  readonly scout: { readonly x: number; readonly z: number } | null;
 }
 
 export const toPoints = (value: number): number => Math.round(value * POINTS);
@@ -216,6 +224,7 @@ export function spawnSurvivor(
     harm: null,
     condition: null,
     patientAt: null,
+    scout: null,
   };
   state.list.push(survivor);
   state.jobsDirty = true;
@@ -242,12 +251,13 @@ export function survivorView(survivor: Survivor, data: GameData): SurvivorView {
     site: survivor.site,
     home: survivor.home,
     task: survivor.task,
-    destination: survivor.goal?.building ?? null,
+    destination: survivor.goal && survivor.goal.building >= 0 ? survivor.goal.building : null,
     x: survivor.x,
     z: survivor.z,
     route: survivor.route,
     efficiency: survivor.efficiency,
     condition: survivor.condition ? { ...survivor.condition } : null,
     patientAt: survivor.patientAt,
+    scout: survivor.scout ? { ...survivor.scout } : null,
   };
 }

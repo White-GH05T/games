@@ -22,7 +22,7 @@ Prisma 7.10, PostgreSQL 16, Vitest 5, Playwright 1.66.
 | 4   | Construction ✅    | Placement with grid/collision/terrain validation, rotation, construction sites, costs, progress, upgrades, health, maintenance, demolition                      | Build → construct → operate loop playable                        |
 | 5   | Survivors ✅       | Survivor entities with full attribute set, needs, professions/skills/XP, job assignment, A*/flow-field navigation, animated characters, selection/inspect panel | 100 survivors self-organize; tick budget met                     |
 | 6   | Survival ✅        | Agriculture (crops, irrigation, growth, harvest, husbandry, storage), seasons, weather affecting sim, health/disease/medicine, wildlife threats                 | Settlement can starve or thrive depending on choices             |
-| 7   | Exploration        | Fog of war, scouting, expeditions consuming supplies with risk outcomes, discoveries, territory expansion                                                       | Expedition loop playable and tested                              |
+| 7   | Exploration 🚧     | Fog of war, scouting, expeditions consuming supplies with risk outcomes, discoveries, territory expansion                                                       | Expedition loop playable and tested                              |
 | 8   | Combat             | Wildlife, bandits, factions, raids, walls/towers/guards/patrols, weapons, stat-based tactical resolution                                                        | Raids resolved purely by mechanics; balance tests                |
 | 9   | Progression        | Auth (JWT, guest), research tree (4 ages), difficulty, save/load (local ✅ + cloud), autosave ✅, migrations, achievements, campaign goals                      | Save round-trip and migration tests; full Age 1→4 path reachable |
 | 10  | Multiplayer        | Colyseus co-op rooms, lobby, invitations, roles/permissions, authoritative sim, delta sync, reconnection                                                        | 4-player co-op session over network; reconnection test           |
@@ -501,6 +501,53 @@ A settlement can starve or thrive on its choices: food runs short without farms 
 food for winter; cold, hunger and a poor diet bring illness, and the sick need healers and
 medicine; work far from the fires invites wolves. Each part has simulation tests, and the
 whole loop runs in the browser.
+
+## Phase 7 — Exploration 🚧 (in progress)
+
+Built in four parts: 7a fog of war and scouting; 7b expeditions with supplies and risky
+outcomes; 7c discoveries at points of interest; 7d territory and outposts.
+
+### Delivered so far (7a — fog of war and scouting)
+
+- **Data** (data version 12): an exploration block — the radius known around the camp at
+  founding (18 tiles), how far survivors see (6), how far scouts see (10), how far buildings
+  see by default (4 beyond their footprint), the search limit for scouts' paths and how
+  often sight is updated. Buildings may set their own **sight**: the camp sees 12, a
+  watchfire 10, a beacon 16.
+- **Simulation** (`exploration/fog.ts`, `explorationSystem` after survivors): the explored
+  tiles are a bitset in the state. Every few ticks the fog lifts around every survivor
+  (farther around scouts); when buildings are added, upgraded or removed, around every
+  building. Once seen, land stays explored. Points of interest coming out of the fog are
+  reported. Nothing may be built on unexplored land (a new placement rule, also shown in
+  the client's preview and overlay).
+- **Scouting**: the new `scout` command sends a survivor to any tile they can walk to
+  (open water and sheer rock are refused); `recallScout` calls them back. Scouts leave
+  their job or site, walk there day by day, camp wherever night finds them (sleeping rough,
+  out in the open, where wolves can reach them), look around on arrival and go back to
+  their usual day. Exhaustion, illness or injury makes them turn back, as does finding no
+  way there.
+- **Save version 6** (migration: the fog starts with the land about the camp, buildings and
+  survivors explored; nobody out scouting); **protocol 13**: snapshots carry the explored
+  bitset, deltas the tiles explored since the last one. Events: point of interest sighted,
+  scout arrived, scout turned back.
+- **Client**: unexplored land is drawn dark with a soft edge one tile wide; trees, rocks,
+  water and points of interest on it stay hidden, and so do wolves unless someone can see
+  them right now. The minimap is fogged the same way. The tile inspector says when land is
+  unexplored. The survivor panel has **Send scouting…** (then click a spot, even in the
+  dark) and **Call back**; a scout's task names the direction they went ("Scouting the land
+  to the north-east") or that they are camping out. Notifications for sightings, arrivals
+  and scouts turning back.
+- **Fixed on the way**: resource nodes were uploaded as a static GPU buffer, which ignores
+  later updates, so trees and rocks harvested out or built over during play stayed on
+  screen; the buffer is now updatable.
+- **Tests**: the starting fog, the unexplored placement rule, sight around survivors, a
+  scouting trip from order to arrival, camping overnight, recalling, refusing unreachable
+  spots, sightings of points of interest, saving mid-trip, the save migration; client fog
+  model, fog shading and scouting descriptions; an end-to-end test that scouts a spot in
+  the dark and finds it explored.
+- **Deviations**: sight ignores hills and forests (no line of sight yet). Scouts carry no
+  supplies of their own: they eat from the stores at mealtimes wherever they are.
+  Supplies, risk and rewards come with expeditions (7b) and discoveries (7c).
 
 ## Delivered early: local saving and skipping the night
 

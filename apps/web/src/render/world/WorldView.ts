@@ -40,6 +40,13 @@ export class WorldView {
   private readonly nodeInstances = new Map<number, { mesh: Mesh; index: number }>();
   private readonly nodeMatrices = new Map<number, Float32Array>();
   private readonly hiddenNodes = new Set<number>();
+  /** Nodes hidden because they are depleted or built over (as the client last said). */
+  private depleted: ReadonlySet<number> = new Set();
+  /** Explored tiles (1) per tile; null until the fog is first set, when all is shown. */
+  private explored: Uint8Array | null = null;
+  private readonly waterChunks = new Map<string, Mesh>();
+  private readonly poiMeshes: { mesh: Mesh; tile: number }[] = [];
+  private palette: readonly Rgb[];
   private readonly disposables: { dispose(): void }[] = [];
   /** Meshes that should cast shadows. */
   readonly casters: Mesh[] = [];
@@ -53,6 +60,7 @@ export class WorldView {
   ) {
     const chunks = world.size / CHUNK_SIZE;
     const palette = biomePalette(data, 'spring');
+    this.palette = palette;
 
     // Terrain.
     const terrainMat = new StandardMaterial('terrain-mat', scene);
@@ -103,14 +111,7 @@ export class WorldView {
     this.waterMaterial.bumpTexture = this.waterBump;
     this.disposables.push(this.waterMaterial, this.waterBump);
     for (let cz = 0; cz < chunks; cz++) {
-      for (let cx = 0; cx < chunks; cx++) {
-        const water = buildWaterChunk(world, cx, cz, scene);
-        if (water) {
-          water.material = this.waterMaterial;
-          water.isPickable = false;
-          water.receiveShadows = true;
-        }
-      }
+      for (let cx = 0; cx < chunks; cx++) this.rebuildWater(cx, cz);
     }
 
     // Resource nodes: one thin-instanced mesh per kind per chunk, so chunks outside the
@@ -165,7 +166,8 @@ export class WorldView {
         this.nodeInstances.set(id, { mesh, index: k });
         this.nodeMatrices.set(id, buffer.slice(k * 16, k * 16 + 16));
       });
-      mesh.thinInstanceSetBuffer('matrix', buffer, 16, true);
+      // Not static: nodes are hidden (depleted, built over, in the fog) by updating it.
+      mesh.thinInstanceSetBuffer('matrix', buffer, 16, false);
       mesh.thinInstanceRefreshBoundingInfo();
       // Do not freezeWorldMatrix() here: frozen meshes skip thin-instance rendering.
       if (kind !== 'fishShoal' && kind !== 'clayPit') this.casters.push(mesh);
@@ -194,6 +196,9 @@ export class WorldView {
       mesh.isPickable = false;
       mesh.freezeWorldMatrix();
       this.casters.push(mesh);
+      if (site.kind !== 'camp') {
+        this.poiMeshes.push({ mesh, tile: Math.floor(site.z) * world.size + Math.floor(site.x) });
+      }
     }
 
     this.setSeason('spring');
@@ -203,13 +208,8 @@ export class WorldView {
   setSeason(season: SeasonId): void {
     if (season === this.season) return;
     this.season = season;
-    const palette = biomePalette(this.data, season);
-    for (const { mesh, cx, cz } of this.terrainChunks) {
-      mesh.updateVerticesData(
-        VertexBuffer.ColorKind,
-        terrainChunkColors(this.world, cx, cz, palette),
-      );
-    }
+    this.palette = biomePalette(this.data, season);
+    for (const chunk of this.terrainChunks) this.recolour(chunk);
     for (const [kind, mat] of this.nodeMaterials) {
       const foliage = FOLIAGE_KIND[kind];
       const tint: Rgb = foliage ? foliageTint(season, foliage) : [1, 1, 1];
@@ -222,6 +222,78 @@ export class WorldView {
    * others again. Only instances whose visibility changed are touched.
    */
   setHiddenNodes(hidden: ReadonlySet<number>): void {
+    this.depleted = hidden;
+    this.applyHiddenNodes();
+  }
+
+  /**
+   * Shows what has been explored: darkens unexplored land (with a soft edge) and hides
+   * the water, resource nodes and points of interest on it. `fresh` lists the tiles
+   * explored since the last call; null redraws everything.
+   */
+  setExplored(explored: Uint8Array, fresh: readonly number[] | null): void {
+    this.explored = explored;
+    const n = this.world.size;
+    const chunks = n / CHUNK_SIZE;
+    const dirty = new Set<number>();
+    if (fresh === null) {
+      for (let c = 0; c < chunks * chunks; c++) dirty.add(c);
+    } else {
+      // A tile's corners are shared with its neighbours, which may sit in the next chunk.
+      for (const i of fresh) {
+        const x = i % n;
+        const z = (i - x) / n;
+        for (let dz = -1; dz <= 1; dz++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            const tx = x + dx;
+            const tz = z + dz;
+            if (tx < 0 || tz < 0 || tx >= n || tz >= n) continue;
+            dirty.add(Math.floor(tz / CHUNK_SIZE) * chunks + Math.floor(tx / CHUNK_SIZE));
+          }
+        }
+      }
+    }
+    if (dirty.size === 0) return;
+    for (const chunk of this.terrainChunks) {
+      if (dirty.has(chunk.cz * chunks + chunk.cx)) {
+        this.recolour(chunk);
+        this.rebuildWater(chunk.cx, chunk.cz);
+      }
+    }
+    for (const poi of this.poiMeshes) poi.mesh.setEnabled(explored[poi.tile] === 1);
+    this.applyHiddenNodes();
+  }
+
+  private recolour(chunk: { mesh: Mesh; cx: number; cz: number }): void {
+    chunk.mesh.updateVerticesData(
+      VertexBuffer.ColorKind,
+      terrainChunkColors(this.world, chunk.cx, chunk.cz, this.palette, this.explored ?? undefined),
+    );
+  }
+
+  /** (Re)builds a chunk's water surface over the explored tiles. */
+  private rebuildWater(cx: number, cz: number): void {
+    const key = `${cx},${cz}`;
+    this.waterChunks.get(key)?.dispose();
+    this.waterChunks.delete(key);
+    const water = buildWaterChunk(this.world, cx, cz, this.scene, this.explored);
+    if (!water) return;
+    water.material = this.waterMaterial;
+    water.isPickable = false;
+    water.receiveShadows = true;
+    this.waterChunks.set(key, water);
+  }
+
+  private applyHiddenNodes(): void {
+    const explored = this.explored;
+    let hidden: ReadonlySet<number> = this.depleted;
+    if (explored) {
+      const all = new Set(this.depleted);
+      for (const node of this.world.nodes) {
+        if (explored[node.z * this.world.size + node.x] !== 1) all.add(node.id);
+      }
+      hidden = all;
+    }
     const touched = new Set<Mesh>();
     const apply = (id: number, hide: boolean) => {
       const instance = this.nodeInstances.get(id);
@@ -250,7 +322,13 @@ export class WorldView {
   }
 }
 
-function buildWaterChunk(world: World, cx: number, cz: number, scene: Scene): Mesh | null {
+function buildWaterChunk(
+  world: World,
+  cx: number,
+  cz: number,
+  scene: Scene,
+  explored: Uint8Array | null,
+): Mesh | null {
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
@@ -261,6 +339,7 @@ function buildWaterChunk(world: World, cx: number, cz: number, scene: Scene): Me
       const z = cz * CHUNK_SIZE + lz;
       const surface = world.waterSurface[z * world.size + x] as number;
       if (surface < 0) continue;
+      if (explored && explored[z * world.size + x] !== 1) continue;
       const y = surface * hs + WATER_OFFSET;
       const b = positions.length / 3;
       positions.push(x, y, z, x + 1, y, z, x, y, z + 1, x + 1, y, z + 1);

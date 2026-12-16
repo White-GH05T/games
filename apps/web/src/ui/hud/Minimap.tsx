@@ -6,8 +6,14 @@ import { useWorld } from '../../state/worldStore';
 
 const SIZE_PX = 176;
 
-/** Renders the world's biomes, shaded by elevation, with resources and sites marked. */
-function paintTerrain(canvas: HTMLCanvasElement, world: World): void {
+/** Unexplored land on the minimap. */
+const FOG: readonly [number, number, number] = [22, 25, 31];
+
+/**
+ * Renders the world's biomes, shaded by elevation, with resources and sites marked.
+ * Unexplored land is dark, and sites on it are not shown.
+ */
+function paintTerrain(canvas: HTMLCanvasElement, world: World, explored: Uint8Array | null): void {
   const n = world.size;
   canvas.width = n;
   canvas.height = n;
@@ -23,6 +29,13 @@ function paintTerrain(canvas: HTMLCanvasElement, world: World): void {
       const shade = (0.8 + (world.elevation[i] as number) * 0.4) * (node >= 0 ? 0.82 : 1);
       // Canvas y grows downwards; north (+z) is drawn at the top.
       const o = ((n - 1 - z) * n + x) * 4;
+      if (explored && explored[i] !== 1) {
+        image.data[o] = FOG[0];
+        image.data[o + 1] = FOG[1];
+        image.data[o + 2] = FOG[2];
+        image.data[o + 3] = 255;
+        continue;
+      }
       image.data[o] = Math.min(255, color[0] * shade * 255);
       image.data[o + 1] = Math.min(255, color[1] * shade * 255);
       image.data[o + 2] = Math.min(255, color[2] * shade * 255);
@@ -31,6 +44,7 @@ function paintTerrain(canvas: HTMLCanvasElement, world: World): void {
   }
   ctx.putImageData(image, 0, 0);
   for (const poi of world.pois) {
+    if (explored && explored[poi.z * n + poi.x] !== 1) continue;
     ctx.fillStyle = gameData.poiKinds[poi.kind].dangerous ? '#e0574a' : '#f2e6c8';
     ctx.fillRect(poi.x - 1, n - 1 - poi.z - 1, 3, 3);
   }
@@ -42,11 +56,13 @@ function paintTerrain(canvas: HTMLCanvasElement, world: World): void {
 export function Minimap({ onNavigate }: { onNavigate: (x: number, z: number) => void }) {
   const world = useWorld((s) => s.world);
   const view = useWorld((s) => s.view);
+  const explored = useWorld((s) => s.explored);
+  const fogRevision = useWorld((s) => s.fogRevision);
   const terrainRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
-    if (world && terrainRef.current) paintTerrain(terrainRef.current, world);
-  }, [world]);
+    if (world && terrainRef.current) paintTerrain(terrainRef.current, world, explored);
+  }, [world, explored, fogRevision]);
 
   if (!world) return null;
   const n = world.size;

@@ -2,7 +2,13 @@ import { BIOME_IDS, gameData } from '@frontier/game-data';
 import { generateWorld, terrainHeightAt } from '@frontier/simulation';
 import { describe, expect, it } from 'vitest';
 import { biomePalette, biomeSeasonColor, hexToRgb } from './palette';
-import { buildSkirt, buildTerrainChunk, CHUNK_SIZE } from './terrainGeometry';
+import {
+  buildSkirt,
+  buildTerrainChunk,
+  CHUNK_SIZE,
+  cornerExplored,
+  terrainChunkColors,
+} from './terrainGeometry';
 import { pickSurface, pickTile, surfaceHeightAt } from './terrainPick';
 
 const world = generateWorld({ seed: 'render-tests', size: 'small', data: gameData });
@@ -68,5 +74,27 @@ describe('terrain picking', () => {
   it('misses when the ray never reaches the map', () => {
     expect(pickSurface(world, { x: -10, y: 50, z: -10 }, { x: -1, y: -1, z: 0 })).toBeNull();
     expect(pickSurface(world, { x: 10, y: 50, z: 10 }, { x: 0, y: 1, z: 0 })).toBeNull();
+  });
+});
+
+describe('fog of war shading', () => {
+  it('blends corners by how many of their tiles are explored', () => {
+    const explored = new Uint8Array(4); // 2×2 tiles
+    explored[0] = 1;
+    expect(cornerExplored(explored, 2, 0, 0)).toBe(1);
+    expect(cornerExplored(explored, 2, 1, 1)).toBe(0.25);
+    expect(cornerExplored(explored, 2, 2, 2)).toBe(0);
+    expect(cornerExplored(explored, 2, 1, 0)).toBe(0.5);
+  });
+
+  it('darkens unexplored land', () => {
+    const world = generateWorld({ seed: 'fog-shade', size: 'small', data: gameData });
+    const palette = biomePalette(gameData, 'summer');
+    const lit = terrainChunkColors(world, 0, 0, palette);
+    const dark = terrainChunkColors(world, 0, 0, palette, new Uint8Array(world.size ** 2));
+    const brightness = (c: Float32Array) => c.reduce((a, b, i) => (i % 4 === 3 ? a : a + b), 0);
+    expect(brightness(dark)).toBeLessThan(brightness(lit) * 0.4);
+    const all = terrainChunkColors(world, 0, 0, palette, new Uint8Array(world.size ** 2).fill(1));
+    expect(all).toEqual(lit);
   });
 });

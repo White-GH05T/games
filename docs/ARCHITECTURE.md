@@ -155,7 +155,9 @@ ledger roll, spoilage, heating, regrowth), `survivorSystem` (hourly needs, meals
 arrivals; job assignment when something changed; every tick each survivor's goal, arrival,
 task and labour, then budgeted path planning) and `buildingSystem` (hourly construction and
 production from the labour survivors delivered; upkeep at midnight). Weather, threats,
-research and exploration slot in with their phases.
+research slots in with its phase. `explorationSystem` (every few ticks: the fog lifts
+around survivors and, when the layout changes, buildings) runs after survivors and before
+`wildlifeSystem`.
 
 ### 4.3 Commands, events, deltas
 
@@ -342,6 +344,16 @@ ward, else a pen beyond every ward), walk routes planned on the survivors' navig
 (`timedRoute` is shared), re-plan as people move, strike when within range and go home.
 Wards come from building data (`ward` tiles around the footprint). Packs are sent whole in
 deltas when the wildlife revision changes; clients interpolate their routes like survivors.
+
+**Exploration** (`exploration/fog.ts`, `explorationSystem`, after survivors): the fog of
+war is a bitset of 32-bit words in `SimState.exploration` (tile `i` is bit `i & 31` of word
+`i >> 5`), so it stays small in saves and snapshots. `ctx.reveal(x, z, r)` lifts it within a
+disc, records newly explored tiles for the next delta (`revealed`) and emits `poiSighted`
+for points of interest among them. Survivors reveal every few ticks; buildings when the
+layout key (ids and levels) changes. Placement takes an optional `explored` predicate, so
+the client's preview applies the same rule. Scouting is a survivor goal (`purpose:
+'scout'`, a target tile instead of a building) chosen before work while `survivor.scout` is
+set; at night the goal is dropped so the scout camps where they stand.
 
 ### 4.9 Saves and migrations
 

@@ -40,6 +40,7 @@ export const buildings: Record<BuildingId, BuildingDef> = {
         storage: { stockpile: 400, granary: 300, warehouse: 100, cistern: 150 },
         maintenancePerDay: {},
         ward: 6,
+        sight: 12,
       },
     ],
   },
@@ -491,7 +492,7 @@ export const buildings: Record<BuildingId, BuildingDef> = {
     id: 'watchfire',
     name: 'Watchfire',
     description:
-      'A fire kept burning on a stone hearth. Wolves will not come near it, so it guards fields, pens and paths.',
+      'A fire kept burning on a stone hearth. Wolves will not come near it, so it guards fields, pens and paths, and from it you can see far into the land around.',
     category: 'defence',
     buildable: true,
     unlockedInAge: 'primitive',
@@ -509,6 +510,7 @@ export const buildings: Record<BuildingId, BuildingDef> = {
         storage: {},
         maintenancePerDay: { wood: 1 },
         ward: 9,
+        sight: 10,
       },
       {
         name: 'Beacon',
@@ -520,6 +522,7 @@ export const buildings: Record<BuildingId, BuildingDef> = {
         storage: {},
         maintenancePerDay: { wood: 1.5 },
         ward: 14,
+        sight: 16,
       },
     ],
   },

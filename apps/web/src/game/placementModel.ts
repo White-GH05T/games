@@ -29,6 +29,8 @@ export class SettlementModel {
   occupancy: Int32Array;
   private buildings: readonly BuildingView[] = [];
   private nodes: Readonly<Record<number, number>> = {};
+  /** Explored tiles; until set, all land counts as explored. */
+  private explored: Uint8Array | null = null;
 
   constructor(
     readonly world: World,
@@ -36,6 +38,11 @@ export class SettlementModel {
     public age: AgeId,
   ) {
     this.occupancy = new Int32Array(world.size * world.size);
+  }
+
+  /** Uses the fog of war (shared, updated in place) in placement checks. */
+  setExplored(explored: Uint8Array): void {
+    this.explored = explored;
   }
 
   setBuildings(buildings: readonly BuildingView[]): void {
@@ -61,6 +68,7 @@ export class SettlementModel {
       age: this.age,
       occupancy: this.occupancy,
       nodeRemaining: (id) => this.remaining(id),
+      ...(this.explored ? { explored: (tile: number) => this.explored?.[tile] === 1 } : {}),
     };
   }
 
