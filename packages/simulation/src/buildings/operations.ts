@@ -1,6 +1,7 @@
 import { STORAGE_KIND_IDS, type CropId, type GameData, type ResourceId } from '@frontier/game-data';
 import { calendarAt } from '../calendar.js';
 import { isExplored } from '../exploration/fog.js';
+import { territoryOf } from '../exploration/territory.js';
 import { addResource, takeResource, toMilli, type EconomyState } from '../economy/economy.js';
 import type { SimState } from '../state.js';
 import type { World } from '../world/world.js';
@@ -26,6 +27,7 @@ export function nodeRemaining(state: SimState, world: World, nodeId: number): nu
 }
 
 export function placementContext(state: SimState, world: World, data: GameData): PlacementContext {
+  const territory = territoryOf(world, data, state.buildings.list).mask;
   return {
     world,
     data,
@@ -33,6 +35,7 @@ export function placementContext(state: SimState, world: World, data: GameData):
     occupancy: buildOccupancy(world.size, state.buildings.list, data),
     nodeRemaining: (id) => nodeRemaining(state, world, id),
     explored: (tile) => isExplored(state.exploration, tile),
+    claimed: (tile) => territory[tile] === 1,
   };
 }
 

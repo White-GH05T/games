@@ -110,8 +110,10 @@ describe('wolves', () => {
   });
 
   it('keep away from people within a ward', () => {
-    const data = hungry();
-    const stray = strayNearDen(data);
+    const data = hungry() as Mutable<GameData>;
+    // The camp claims the whole valley, so a fire may go up by the den.
+    data.buildings.camp.levels[0]!.claim = 256;
+    const stray = strayNearDen(data as GameData);
     const { spot } = stray;
     // The land about the den is known, so a fire may be built there.
     let sim = rewrite(stray.sim, (save) => {

@@ -1,5 +1,5 @@
 import { gameData } from '@frontier/game-data';
-import type { World } from '@frontier/simulation';
+import { borderTiles, territoryOf, type World } from '@frontier/simulation';
 import { useEffect, useRef, type PointerEvent } from 'react';
 import { biomePalette } from '../../render/world/palette';
 import { useWorld } from '../../state/worldStore';
@@ -8,16 +8,20 @@ const SIZE_PX = 176;
 
 /** Unexplored land on the minimap. */
 const FOG: readonly [number, number, number] = [22, 25, 31];
+/** The border of the settlement's territory. */
+const BORDER: readonly [number, number, number] = [250, 199, 92];
 
 /**
  * Renders the world's biomes, shaded by elevation, with resources and sites marked.
- * Unexplored land is dark, and sites on it are not shown.
+ * Unexplored land is dark, and sites on it are not shown. The territory's border is
+ * drawn in gold.
  */
 function paintTerrain(
   canvas: HTMLCanvasElement,
   world: World,
   explored: Uint8Array | null,
   searched: ReadonlySet<number>,
+  border: readonly number[],
 ): void {
   const n = world.size;
   canvas.width = n;
@@ -47,6 +51,12 @@ function paintTerrain(
       image.data[o + 3] = 255;
     }
   }
+  for (const i of border) {
+    const o = ((n - 1 - Math.floor(i / n)) * n + (i % n)) * 4;
+    image.data[o] = BORDER[0];
+    image.data[o + 1] = BORDER[1];
+    image.data[o + 2] = BORDER[2];
+  }
   ctx.putImageData(image, 0, 0);
   for (const poi of world.pois) {
     if (explored && explored[poi.z * n + poi.x] !== 1) continue;
@@ -69,6 +79,9 @@ export function Minimap({ onNavigate }: { onNavigate: (x: number, z: number) => 
   const explored = useWorld((s) => s.explored);
   const fogRevision = useWorld((s) => s.fogRevision);
   const sites = useWorld((s) => s.sites);
+  const buildings = useWorld((s) => s.buildings);
+  // Redraw when the claimed land changes (its key identifies it).
+  const territoryKey = world ? territoryOf(world, gameData, buildings).key : '';
   const searchedKey = sites
     .filter((s) => s.finding !== null)
     .map((s) => s.poi)
@@ -78,8 +91,10 @@ export function Minimap({ onNavigate }: { onNavigate: (x: number, z: number) => 
   useEffect(() => {
     if (!world || !terrainRef.current) return;
     const searched = new Set(searchedKey ? searchedKey.split(',').map(Number) : []);
-    paintTerrain(terrainRef.current, world, explored, searched);
-  }, [world, explored, fogRevision, searchedKey]);
+    const territory = territoryOf(world, gameData, useWorld.getState().buildings);
+    const border = borderTiles(territory.mask, world.size);
+    paintTerrain(terrainRef.current, world, explored, searched, border);
+  }, [world, explored, fogRevision, searchedKey, territoryKey]);
 
   if (!world) return null;
   const n = world.size;

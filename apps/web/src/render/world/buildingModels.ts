@@ -40,6 +40,7 @@ const DANGER: Rgb = [0.95, 0.3, 0.25];
 const HERB: Rgb = [0.36, 0.55, 0.3];
 const EMBER: Rgb = [1, 0.55, 0.15];
 const LINEN: Rgb = [0.92, 0.9, 0.84];
+const BANNER: Rgb = [0.95, 0.72, 0.3];
 
 /** Visual stage of a construction site, from its progress. */
 export type SiteStage = 0 | 1 | 2;
@@ -512,6 +513,51 @@ function structure(add: Add, type: BuildingId, level: number, w: number, d: numb
         }
         add(cylinder(0.15, 0.2, 0.15, 6), DARK_STONE, [0, 1.2, 0]);
         add(ico(0.1, 0), EMBER, [0, 1.35, 0], { scale: [1, 1.5, 1] });
+      }
+      break;
+    }
+    case 'outpost': {
+      // A lookout platform on four poles with a banner and a small fire; the stockade
+      // rings it with pointed stakes and raises the lookout.
+      const tall = level >= 2 ? 1.9 : 1.35;
+      const at = level >= 2 ? 0 : -0.25;
+      for (const [x, z] of [
+        [at - 0.3, at - 0.3],
+        [at + 0.3, at - 0.3],
+        [at - 0.3, at + 0.3],
+        [at + 0.3, at + 0.3],
+      ] as const) {
+        post(add, x, z, tall, 0.06);
+      }
+      add(box(0.8, 0.07, 0.8), PLANK, [at, tall, at]);
+      pyramidRoof(add, 0.75, 0.75, [at, tall + 0.4, at], 0.3, DARK_THATCH);
+      post(add, at - 0.3, at - 0.3, tall + 0.4, 0.05);
+      post(add, at + 0.3, at + 0.3, tall + 0.4, 0.05);
+      post(add, at - 0.3, at + 0.3, tall + 0.4, 0.05);
+      post(add, at + 0.3, at - 0.3, tall + 0.4, 0.05);
+      // A banner on a pole, in the border's gold.
+      post(add, 0.7, -0.7, tall + 0.9, 0.035);
+      add(box(0.04, 0.32, 0.5), BANNER, [0.7, tall + 0.7, -0.45]);
+      // A fire ring.
+      add(cylinder(0.1, 0.25, 0.28, 7), STONE, [0.55, 0.05, 0.55]);
+      add(ico(0.1, 0), EMBER, [0.55, 0.16, 0.55], { scale: [1, 1.5, 1] });
+      if (level >= 2) {
+        const edge = w / 2 - 0.08;
+        for (let i = 0; i < 9; i++) {
+          const t = -edge + (2 * edge * i) / 8;
+          for (const [x, z] of [
+            [t, -edge],
+            [t, edge],
+            [-edge, t],
+            [edge, t],
+          ] as const) {
+            if (Math.abs(x) < 0.2 && z === edge) continue; // the gate
+            add(cylinder(0.75, 0, 0.09, 5), BARK, [x, 0.8, z]);
+            add(cylinder(0.6, 0.09, 0.09, 5), BARK, [x, 0.3, z]);
+          }
+        }
+      } else {
+        crate(add, -0.6, 0.6, 0.3);
       }
       break;
     }

@@ -654,6 +654,21 @@ export class GameClient {
           });
         }
         break;
+      case 'territoryChanged':
+        notify(
+          event.change > 0
+            ? {
+                tone: 'highlight',
+                title: 'Your territory grows',
+                body: `${event.change} more tiles are yours to build on (${event.tiles} in all). The golden line marks the border.`,
+              }
+            : {
+                tone: 'warning',
+                title: 'Your territory shrinks',
+                body: `${-event.change} tiles are no longer claimed. Buildings there stay, but nothing new can go up.`,
+              },
+        );
+        break;
       case 'wolvesDrivenOff':
         notify({ tone: 'info', title: 'Wolves driven off', body: 'The fires kept them at bay.' });
         break;
@@ -774,6 +789,7 @@ export class GameClient {
     if (!settlement) return;
     this.buildingSights = buildings.map((b) => buildingSight(b, gameData));
     settlement.setBuildings(buildings);
+    this.renderer?.setTerritory(settlement.territory.mask, settlement.territory.key);
     this.settlementRevision++;
     useWorld.getState().setBuildings(buildings);
     this.renderer?.buildingsView.sync(buildings);

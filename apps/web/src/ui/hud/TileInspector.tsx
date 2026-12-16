@@ -1,4 +1,5 @@
 import { gameData } from '@frontier/game-data';
+import { territoryOf } from '@frontier/simulation';
 import { useWorld } from '../../state/worldStore';
 import { describeTile, poiAt } from './tileInfo';
 import { siteStatus } from './siteModel';
@@ -17,6 +18,7 @@ export function TileInspector({ onClose }: { onClose: () => void }) {
   const world = useWorld((s) => s.world);
   const selected = useWorld((s) => s.selected);
   const sites = useWorld((s) => s.sites);
+  const buildings = useWorld((s) => s.buildings);
   // Re-read when the fog lifts: the tile may have just been explored.
   const unexplored = useWorld((s) =>
     s.selected !== null && s.explored ? s.explored[s.selected] !== 1 : false,
@@ -25,6 +27,7 @@ export function TileInspector({ onClose }: { onClose: () => void }) {
   const info = describeTile(world, gameData, selected);
   const sitePoi = poiAt(world, selected % world.size, Math.floor(selected / world.size));
   const site = sitePoi ? siteStatus(gameData, sitePoi, sites) : null;
+  const claimed = territoryOf(world, gameData, buildings).mask[selected] === 1;
   if (unexplored) {
     return (
       <aside
@@ -97,6 +100,18 @@ export function TileInspector({ onClose }: { onClose: () => void }) {
             ) : (
               <span className="text-ink-muted">No · {info.blockedBy}</span>
             )
+          }
+        />
+        <Row
+          label="Territory"
+          value={
+            <span data-testid="tile-territory">
+              {claimed ? (
+                <span className="text-moss">Yours</span>
+              ) : (
+                <span className="text-ink-muted">Not claimed · build an outpost near it</span>
+              )}
+            </span>
           }
         />
         {info.node ? (

@@ -69,6 +69,12 @@ describe('building HUD model', () => {
     expect(lines).toContain('Stores 300 stockpile');
   });
 
+  it('says how much land an outpost claims', () => {
+    const [first, second] = gameData.buildings.outpost.levels;
+    expect(describeLevel(gameData, first!)).toContain('Claims the land 12 tiles around');
+    expect(describeLevel(gameData, second!)).toContain('Claims the land 16 tiles around');
+  });
+
   it('counts workers, idle survivors and beds', () => {
     const buildings = [
       view({ id: 1, type: 'camp', level: 1, workers: 0, status: 'passive' }),

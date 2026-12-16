@@ -384,6 +384,18 @@ reports them as sighted) or nothing; the site is recorded in `discoveries.search
 everyone searching it goes back to their usual day. Snapshots carry `sites`; deltas carry
 them when progress moves a whole percent or a finding is made.
 
+**Territory** (`exploration/territory.ts`): the settlement's land is derived, not stored.
+Every finished building whose level has a `claim` (the camp, outposts) claims the tiles
+whose centres lie within that many tiles of its footprint's centre; `territoryOf` turns the
+claims into a mask, cached per world until the claims change (`claimsKey`). Placement takes
+it as `PlacementContext.claimed`, so new buildings, relocations and the client's preview
+all refuse unclaimed land (`outsideTerritory`). Sites still going up claim nothing, and an
+upgrade keeps its level's claim until it finishes. The simulation compares the territory
+after every tick with the last one it saw (held outside the state, and set again on load)
+and emits `territoryChanged` with the new size and the change. Clients compute the same
+mask from the buildings they hold, so neither saves nor the protocol carry it; the client
+draws its border (`borderTiles`, `TerritoryView`) on the terrain and the minimap.
+
 ### 4.9 Saves and migrations
 
 `SaveGame = { saveVersion, gameDataVersion, world: { size, version, hash }, state, rng }`

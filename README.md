@@ -84,6 +84,7 @@ pnpm --filter @frontier/web dev
 | Population list    | P                                          |
 | Expeditions        | X, or "Expeditions" in the resource bar    |
 | Build menu         | B                                          |
+| Claim more land    | Build an Outpost near the golden border    |
 | Rotate building    | R (while placing)                          |
 | Place building     | Click; Shift+click to place several        |
 | Cancel placement   | Esc or right-click (also cancels scouting) |

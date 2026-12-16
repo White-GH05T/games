@@ -46,6 +46,7 @@ import {
   type ExpeditionView,
 } from './expeditions/expeditions.js';
 import { createSitesState, siteViews } from './exploration/sites.js';
+import { territoryOf } from './exploration/territory.js';
 import { createExplorationState, revealDisc, sightings } from './exploration/fog.js';
 import { createWildlifeState, packView, type PackView } from './wildlife/wolves.js';
 import { buildNavGrid, Pathfinder, terrainCosts, type NavGrid } from './survivors/navigation.js';
@@ -126,6 +127,8 @@ export class Simulation {
   private lastWildlifeRevision: number;
   private lastExpeditionsRevision: number;
   private lastSitesRevision: number;
+  /** Claimed land as of the last tick, to report when it grows or shrinks. */
+  private lastTerritory: { key: string; tiles: number };
   private changedNodes = new Set<number>();
   private changedSurvivors = new Set<number>();
   private departedSurvivors: number[] = [];
@@ -230,6 +233,8 @@ export class Simulation {
     this.lastWildlifeRevision = this.state.wildlife.revision;
     this.lastExpeditionsRevision = this.state.expeditions.revision;
     this.lastSitesRevision = this.state.discoveries.revision;
+    const territory = territoryOf(this.world, this.data, this.state.buildings.list);
+    this.lastTerritory = { key: territory.key, tiles: territory.tiles };
   }
 
   get tick(): number {
@@ -312,11 +317,28 @@ export class Simulation {
     }
   }
 
+  /** Reports when finished, upgraded or demolished buildings change the claimed land. */
+  private noteTerritory(): void {
+    const territory = territoryOf(this.world, this.data, this.state.buildings.list);
+    if (territory.key === this.lastTerritory.key) return;
+    const change = territory.tiles - this.lastTerritory.tiles;
+    this.lastTerritory = { key: territory.key, tiles: territory.tiles };
+    if (change !== 0) {
+      this.pendingEvents.push({
+        type: 'territoryChanged',
+        tick: this.state.tick,
+        tiles: territory.tiles,
+        change,
+      });
+    }
+  }
+
   /** Advances the simulation by exactly one tick. */
   step(): void {
     this.processCommands();
     this.state.tick += 1;
     for (const system of SYSTEMS) system.update(this.state, this.ctx);
+    this.noteTerritory();
     if (this.state.skipUntil !== null && this.state.tick >= this.state.skipUntil) {
       this.state.skipUntil = null;
     }

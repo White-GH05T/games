@@ -22,7 +22,7 @@ Prisma 7.10, PostgreSQL 16, Vitest 5, Playwright 1.66.
 | 4   | Construction ✅    | Placement with grid/collision/terrain validation, rotation, construction sites, costs, progress, upgrades, health, maintenance, demolition                      | Build → construct → operate loop playable                        |
 | 5   | Survivors ✅       | Survivor entities with full attribute set, needs, professions/skills/XP, job assignment, A*/flow-field navigation, animated characters, selection/inspect panel | 100 survivors self-organize; tick budget met                     |
 | 6   | Survival ✅        | Agriculture (crops, irrigation, growth, harvest, husbandry, storage), seasons, weather affecting sim, health/disease/medicine, wildlife threats                 | Settlement can starve or thrive depending on choices             |
-| 7   | Exploration 🚧     | Fog of war, scouting, expeditions consuming supplies with risk outcomes, discoveries, territory expansion                                                       | Expedition loop playable and tested                              |
+| 7   | Exploration ✅     | Fog of war, scouting, expeditions consuming supplies with risk outcomes, discoveries, territory expansion                                                       | Expedition loop playable and tested                              |
 | 8   | Combat             | Wildlife, bandits, factions, raids, walls/towers/guards/patrols, weapons, stat-based tactical resolution                                                        | Raids resolved purely by mechanics; balance tests                |
 | 9   | Progression        | Auth (JWT, guest), research tree (4 ages), difficulty, save/load (local ✅ + cloud), autosave ✅, migrations, achievements, campaign goals                      | Save round-trip and migration tests; full Age 1→4 path reachable |
 | 10  | Multiplayer        | Colyseus co-op rooms, lobby, invitations, roles/permissions, authoritative sim, delta sync, reconnection                                                        | 4-player co-op session over network; reconnection test           |
@@ -502,11 +502,11 @@ food for winter; cold, hunger and a poor diet bring illness, and the sick need h
 medicine; work far from the fires invites wolves. Each part has simulation tests, and the
 whole loop runs in the browser.
 
-## Phase 7 — Exploration 🚧 (in progress)
+## Phase 7 — Exploration ✅ (complete)
 
 Built in four parts: 7a fog of war and scouting; 7b expeditions with supplies and risky
-outcomes; 7c discoveries at points of interest; 7d territory and outposts. 7a, 7b and 7c
-are done.
+outcomes; 7c discoveries at points of interest; 7d territory and outposts. All four are
+done.
 
 ### Delivered so far (7a — fog of war and scouting)
 
@@ -625,6 +625,46 @@ are done.
 - **Deviations**: no end-to-end test drives a search, because ruins lie in the fog far
   from the camp and clicking one on the 3D map is not reliable in CI. The 3D ruin models do
   not change once searched (the minimap marks them).
+
+### Delivered so far (7d — territory and outposts)
+
+- **Data** (data version 15): buildings may **claim** land, a radius from the centre of
+  their footprint. The camp claims 20 tiles (validation requires it to claim, and an
+  upgrade may not claim less). A new **Outpost** (Territory category: 30 wood, 10 stone, 16
+  builder-hours; upkeep half a wood a day) claims 12 tiles, sees 8, keeps wolves 5 tiles
+  away and stores 40 in its yard; upgraded to a **Stockade** (40 wood, 25 stone, 2 tools)
+  it claims 16, sees 12, keeps wolves 7 away and stores 80.
+- **Simulation**: the settlement's territory is the land its finished buildings claim.
+  Nothing new may be built outside it (a new placement rule, which moving exhausted
+  gatherers also obeys). An outpost claims nothing while going up; once finished, the
+  territory grows around it, so outposts at the edge carry it outwards step by step.
+  Taking one down gives the land up again (buildings already standing there stay). A
+  `territoryChanged` event reports each change. The territory is worked out from the
+  buildings, so **saves are unchanged** (still version 8); **protocol 16** for the new
+  building and event.
+- **Client**: a golden band marks the territory's border on the land, brighter while a
+  building is being placed; the minimap draws it too. Placement previews and the green
+  "fits here" tiles stop at the border, with the reason "This land is outside your
+  territory. Build an outpost near here to claim it." The tile inspector says whether a
+  tile is yours. Building details list the land a level claims. A lookout tower with a
+  banner and a fire stands for the outpost; the stockade raises it and rings it with
+  stakes. Notifications when the territory grows or shrinks.
+- **Tests**: the camp's starting land, refusing to build beyond it, an outpost claiming
+  land only once finished and the new land being buildable, a stockade claiming more,
+  demolition giving land up, territory after saving and loading (with no false report),
+  the border; validation of claims; the client agreeing with the simulation at the border,
+  claim descriptions and the border bands; end-to-end checks that land by the camp is
+  yours and that the build menu offers the outpost. Checked in the browser on a save with
+  a finished outpost.
+- **Deviations**: territory has no effect yet beyond where you may build and what outposts
+  see and guard. Competing claims between players come with Phase 11.
+
+### Phase 7 exit criteria
+
+Survivors push back the fog by scouting, parties travel beyond the valley on rations and
+come back with goods or losses, ruins give up what they hold, and outposts carry the
+settlement's land outwards. Each part has simulation tests, and the expedition loop runs
+in the browser end to end.
 
 ## Delivered early: local saving and skipping the night
 

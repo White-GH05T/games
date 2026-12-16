@@ -98,6 +98,7 @@ export const BUILDING_IDS = [
   'herbalist',
   'healer',
   'watchfire',
+  'outpost',
 ] as const;
 export type BuildingId = (typeof BUILDING_IDS)[number];
 
@@ -108,6 +109,7 @@ export const BUILDING_CATEGORY_IDS = [
   'farming',
   'health',
   'defence',
+  'territory',
   'workshop',
   'storage',
 ] as const;

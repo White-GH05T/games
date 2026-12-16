@@ -15,6 +15,7 @@ export type PlacementProblem =
   | 'locked'
   | 'outOfBounds'
   | 'unexplored'
+  | 'outsideTerritory'
   | 'terrain'
   | 'uneven'
   | 'occupied'
@@ -38,6 +39,8 @@ export interface PlacementContext {
   readonly nodeRemaining: (nodeId: number) => number;
   /** Whether a tile has been explored; everything counts as explored when absent. */
   readonly explored?: (tile: number) => boolean;
+  /** Whether a tile is the settlement's land; everything counts as claimed when absent. */
+  readonly claimed?: (tile: number) => boolean;
 }
 
 /**
@@ -154,6 +157,12 @@ export function checkPlacement(
       const i = tz * world.size + tx;
       if (ctx.explored && !ctx.explored(i)) {
         return fail('unexplored', 'No one has explored this land yet.');
+      }
+      if (ctx.claimed && !ctx.claimed(i)) {
+        return fail(
+          'outsideTerritory',
+          'This land is outside your territory. Build an outpost near here to claim it.',
+        );
       }
       if (ctx.occupancy[i] !== 0) return fail('occupied', 'Another building is in the way.');
       if (world.buildable[i] !== 1) {

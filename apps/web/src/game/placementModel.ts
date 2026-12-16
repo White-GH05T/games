@@ -5,10 +5,12 @@ import {
   footprintSize,
   remainingIn,
   siteValue,
+  territoryOf,
   type BuildingView,
   type PlacementContext,
   type PlacementResult,
   type Rotation,
+  type Territory,
   type World,
 } from '@frontier/simulation';
 import type { TileRect } from '../render/world/FootprintMarker';
@@ -31,6 +33,8 @@ export class SettlementModel {
   private nodes: Readonly<Record<number, number>> = {};
   /** Explored tiles; until set, all land counts as explored. */
   private explored: Uint8Array | null = null;
+  /** The settlement's land, as claimed by the buildings last set. */
+  territory: Territory;
 
   constructor(
     readonly world: World,
@@ -38,6 +42,7 @@ export class SettlementModel {
     public age: AgeId,
   ) {
     this.occupancy = new Int32Array(world.size * world.size);
+    this.territory = territoryOf(world, data, []);
   }
 
   /** Uses the fog of war (shared, updated in place) in placement checks. */
@@ -48,6 +53,7 @@ export class SettlementModel {
   setBuildings(buildings: readonly BuildingView[]): void {
     this.buildings = buildings;
     this.occupancy = buildOccupancy(this.world.size, buildings, this.data);
+    this.territory = territoryOf(this.world, this.data, buildings);
   }
 
   /** Merges changed node amounts into what is known (deltas only carry changes). */
@@ -69,6 +75,7 @@ export class SettlementModel {
       occupancy: this.occupancy,
       nodeRemaining: (id) => this.remaining(id),
       ...(this.explored ? { explored: (tile: number) => this.explored?.[tile] === 1 } : {}),
+      claimed: (tile: number) => this.territory.mask[tile] === 1,
     };
   }
 

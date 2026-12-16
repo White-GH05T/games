@@ -152,6 +152,15 @@ describe('world definitions', () => {
     expect(issues).toContain('buildings.camp: the starting camp must not be buildable');
   });
 
+  it('rejects a camp that claims no land and upgrades that claim less', () => {
+    const data = structuredClone(gameData) as GameData;
+    delete (data.buildings.camp.levels[0] as { claim?: number }).claim;
+    (data.buildings.outpost.levels[1] as { claim?: number }).claim = 4;
+    const issues = validateGameData(data);
+    expect(issues).toContain('buildings.camp: every level must claim land');
+    expect(issues).toContain('buildings.outpost: an upgrade must not claim less land');
+  });
+
   it('rejects water collectors that can be placed away from water, and bad work hours', () => {
     const data = clone();
     (data.buildings.waterCollector as { placement: object }).placement = {};

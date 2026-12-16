@@ -269,6 +269,16 @@ export function validateGameData(data: GameData): string[] {
   if (camp && (camp.footprint.width > 5 || camp.footprint.depth > 5)) {
     issues.push('buildings.camp: footprint must fit the 5×5 flat area world generation clears');
   }
+  // Nothing can be built without claimed land, which starts as the camp's.
+  if (camp && !camp.levels.every((l) => (l.claim ?? 0) > 0)) {
+    issues.push('buildings.camp: every level must claim land');
+  }
+  for (const [key, def] of Object.entries(data.buildings)) {
+    const claims = def.levels.map((l) => l.claim ?? 0);
+    if (claims.some((c, i) => i > 0 && c < (claims[i - 1] as number))) {
+      issues.push(`buildings.${key}: an upgrade must not claim less land`);
+    }
+  }
 
   return issues;
 }

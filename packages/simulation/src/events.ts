@@ -132,6 +132,15 @@ export type SimEvent =
       readonly revealed: readonly number[];
     }
   | {
+      /** Buildings claiming land were finished, upgraded or taken down. */
+      readonly type: 'territoryChanged';
+      readonly tick: number;
+      /** Tiles claimed now. */
+      readonly tiles: number;
+      /** Tiles gained (positive) or lost (negative). */
+      readonly change: number;
+    }
+  | {
       /** A party set out from the camp. */
       readonly type: 'expeditionDeparted';
       readonly tick: number;

@@ -106,6 +106,27 @@ test('world: tiles can be inspected and the minimap moves the camera', async ({ 
   const inspector = page.getByTestId('tile-inspector');
   await expect(inspector).toBeVisible();
   await expect(inspector).toContainText('Tile');
+  await page.keyboard.press('Escape');
+
+  // Land near the camp is the settlement's own (a click may land on a survivor instead).
+  const territory = inspector.getByTestId('tile-territory');
+  let inspected = false;
+  for (const [dx, dy] of [
+    [-0.18, 0.12],
+    [0.18, -0.12],
+    [-0.15, -0.15],
+    [0.15, 0.15],
+  ] as const) {
+    await page.mouse.click(cx + box.width * dx, cy + box.height * dy);
+    inspected = await territory.waitFor({ timeout: 1_500 }).then(
+      () => true,
+      () => false,
+    );
+    if (inspected) break;
+    await page.keyboard.press('Escape');
+  }
+  expect(inspected).toBe(true);
+  await expect(territory).toHaveText('Yours');
 
   // Escape clears the selection before it opens the menu.
   await page.keyboard.press('Escape');
@@ -203,6 +224,8 @@ test('construction: place a building, watch it built, then put it to work', asyn
   await expect(page.getByTestId('build-menu')).toBeVisible();
   // The menu counts what is already built; there is no woodcutter's hut yet.
   await expect(page.getByTestId('build-count-woodcutter')).toHaveCount(0);
+  // Outposts claim more land to build on.
+  await expect(page.getByTestId('build-outpost')).toContainText('Outpost');
   await page.getByTestId('build-woodcutter').click();
   const hint = page.getByTestId('placement-hint');
   await expect(hint).toBeVisible();

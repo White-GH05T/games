@@ -129,6 +129,12 @@ export const BuildingLevelSchema = z.strictObject({
   ward: z.number().int().min(1).max(30).optional(),
   /** How far (tiles, from the footprint's edge) the building sees through the fog of war. */
   sight: z.number().int().min(0).max(40).optional(),
+  /**
+   * Land the finished building claims for the settlement: every tile whose centre lies
+   * within this many tiles of the footprint's centre. New buildings may only go up on
+   * claimed land.
+   */
+  claim: z.number().int().min(1).max(256).optional(),
 });
 export type BuildingLevel = z.infer<typeof BuildingLevelSchema>;
 

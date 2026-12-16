@@ -38,7 +38,7 @@ import type { ExpeditionsDef } from './expedition-schemas.js';
 import type { SiteDef } from './discovery-schemas.js';
 
 /** Bumped whenever definitions change in a way that affects saved games. */
-export const GAME_DATA_VERSION = 14;
+export const GAME_DATA_VERSION = 15;
 
 export interface GameData {
   readonly version: number;
