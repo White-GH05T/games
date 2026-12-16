@@ -11,7 +11,6 @@ export const seasons: readonly SeasonDef[] = [
     sunsetHour: 19,
     cropGrowth: 1.2,
     spoilage: 1,
-    heatingFuelPerHour: 0.5,
   },
   {
     id: 'summer',
@@ -21,7 +20,6 @@ export const seasons: readonly SeasonDef[] = [
     sunsetHour: 21,
     cropGrowth: 1,
     spoilage: 1.6,
-    heatingFuelPerHour: 0.2,
   },
   {
     id: 'autumn',
@@ -31,7 +29,6 @@ export const seasons: readonly SeasonDef[] = [
     sunsetHour: 18,
     cropGrowth: 0.6,
     spoilage: 1,
-    heatingFuelPerHour: 0.8,
   },
   {
     id: 'winter',
@@ -41,7 +38,6 @@ export const seasons: readonly SeasonDef[] = [
     sunsetHour: 16,
     cropGrowth: 0,
     spoilage: 0.5,
-    heatingFuelPerHour: 1.6,
   },
 ] satisfies (SeasonDef & { id: SeasonId })[];
 

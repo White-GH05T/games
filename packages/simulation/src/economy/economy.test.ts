@@ -1,4 +1,4 @@
-import { gameData, type GameData } from '@frontier/game-data';
+import { gameData, type GameData, type WeatherId } from '@frontier/game-data';
 import { describe, expect, it } from 'vitest';
 import type { SimEvent } from '../events.js';
 import { Simulation } from '../simulation.js';
@@ -12,12 +12,28 @@ import {
 } from './economy.js';
 import { netFlow } from './ledger.js';
 import { activeModifiers, factorFor } from './modifiers.js';
+import { heatingFuelPerHour, temperatureAt } from '../weather/weather.js';
 
 /** Ticks per game hour with the built-in timing (30 s per tick). */
 const HOUR = 3600 / gameData.timing.gameSecondsPerTick;
 /** Ticks from the 07:00 start to a later hour of day 1 (or day 2 for hour ≤ 7). */
 const ticksUntil = (hour: number) =>
   ((hour - gameData.timing.startHour + 24) % 24) * HOUR || 24 * HOUR;
+
+/** Game data where every season has only the given weather. */
+const steadyWeather = (data: GameData, kind: WeatherId): GameData => ({
+  ...data,
+  weather: {
+    ...data.weather,
+    start: kind,
+    seasons: {
+      spring: { [kind]: 1 },
+      summer: { [kind]: 1 },
+      autumn: { [kind]: 1 },
+      winter: { [kind]: 1 },
+    },
+  },
+});
 
 const newSim = (difficulty: 'easy' | 'normal' | 'hard' = 'normal', data?: GameData) =>
   new Simulation({ seed: 'economy', difficulty, worldSize: 'small', ...(data ? { data } : {}) });
@@ -99,16 +115,23 @@ describe('settlement upkeep', () => {
     expect(before - sim.economy().stock.water).toBe(toMilli((10 * 2 * 0.8) / 3));
   });
 
-  it('burns fuel before wood through the night', () => {
-    const sim = newSim('normal', withStart({ fuel: 1, wood: 50, food: 100, water: 100 }));
-    run(sim, ticksUntil(20));
+  it('burns fuel before wood through the night, more the colder it gets', () => {
+    const base = withStart({ fuel: 1, wood: 50, food: 100, water: 100 });
+    const data = steadyWeather(base, 'cloudy');
+    const heating = { ...data.economy.heating, comfortC: 18, fuelPerDegreeHour: 0.1 };
+    const sim = newSim('normal', { ...data, economy: { ...data.economy, heating } });
+    const burn = (hour: number) =>
+      toMilli(heatingFuelPerHour(temperatureAt(ticksUntil(hour), 'cloudy', sim.data), sim.data));
+    run(sim, ticksUntil(18));
+    // Spring nights start at 19:00: nothing burns by day, however cool.
+    expect(sim.economy().stock.fuel).toBe(1_000);
+    run(sim, 2 * HOUR); // 19:00 and 20:00
     const { stock, today } = sim.economy();
-    // Spring burns 0.5 fuel an hour; nights start at 19:00, so 19:00 and 20:00 have burned.
     expect(stock.fuel).toBe(0);
-    expect(today.flows.wood).toBeUndefined();
-    expect(stock.wood).toBe(50_000);
-    run(sim, HOUR);
-    expect(sim.economy().stock.wood).toBe(49_500);
+    expect(today.flows.wood?.heating).toBe(1_000 - burn(19) - burn(20)); // negative: burned
+    // The night cools towards 05:00, so each hour burns more than the one before.
+    expect(burn(20)).toBeGreaterThan(burn(19));
+    expect(burn(4)).toBeGreaterThan(burn(23));
   });
 
   it('spoils perishable stock at midnight and rolls the ledger', () => {

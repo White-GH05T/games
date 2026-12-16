@@ -30,6 +30,20 @@ export type DifficultyId = (typeof DIFFICULTY_IDS)[number];
 export const SEASON_IDS = ['spring', 'summer', 'autumn', 'winter'] as const;
 export type SeasonId = (typeof SEASON_IDS)[number];
 
+/** Kinds of weather. Each season draws its weather from weighted spells of these. */
+export const WEATHER_IDS = [
+  'clear',
+  'cloudy',
+  'fog',
+  'rain',
+  'storm',
+  'heatwave',
+  'snow',
+  'blizzard',
+  'coldSnap',
+] as const;
+export type WeatherId = (typeof WEATHER_IDS)[number];
+
 export const AGE_IDS = ['primitive', 'agricultural', 'industrial', 'advanced'] as const;
 export type AgeId = (typeof AGE_IDS)[number];
 

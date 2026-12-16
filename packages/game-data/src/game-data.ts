@@ -5,6 +5,7 @@ import { economy } from './data/economy.js';
 import { resources } from './data/resources.js';
 import { professions, skills, survivors } from './data/survivors.js';
 import { biomes, nodeKinds, poiKinds, worldGen } from './data/world.js';
+import { weather } from './data/weather.js';
 import type { BuildingDef, ConstructionDef } from './building-schemas.js';
 import type {
   BiomeId,
@@ -20,9 +21,10 @@ import type { EconomyDef } from './economy-schemas.js';
 import type { ProfessionDef, SkillDef, SurvivorDef } from './survivor-schemas.js';
 import type { DifficultyDef, ResourceDef, SeasonDef, TimingDef } from './schemas.js';
 import type { BiomeDef, NodeKindDef, PoiKindDef, WorldGenDef } from './world-schemas.js';
+import type { WeatherDef } from './weather-schemas.js';
 
 /** Bumped whenever definitions change in a way that affects saved games. */
-export const GAME_DATA_VERSION = 5;
+export const GAME_DATA_VERSION = 6;
 
 export interface GameData {
   readonly version: number;
@@ -40,6 +42,7 @@ export interface GameData {
   readonly skills: Readonly<Record<SkillId, SkillDef>>;
   readonly professions: Readonly<Record<ProfessionId, ProfessionDef>>;
   readonly survivors: SurvivorDef;
+  readonly weather: WeatherDef;
 }
 
 /** The built-in game definitions. Validated by `validateGameData` in tests and at startup. */
@@ -59,4 +62,5 @@ export const gameData: GameData = {
   skills,
   professions,
   survivors,
+  weather,
 };

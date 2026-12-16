@@ -5,6 +5,7 @@ import {
   type ResourceId,
   type SeasonDef,
   type StorageKindId,
+  type WeatherId,
 } from '@frontier/game-data';
 import {
   FLOW_SOURCES,
@@ -12,6 +13,7 @@ import {
   activeModifiers,
   factorFor,
   netFlow,
+  nightFuel,
   type EconomyView,
   type FlowSource,
   type LedgerDay,
@@ -83,13 +85,6 @@ export function usedStorage(view: EconomyView, kind: StorageKindId, data: GameDa
   return total;
 }
 
-/** Hours of the day the camp heats in a season. */
-export function nightHours(season: SeasonDef): number {
-  let hours = 0;
-  for (let h = 0; h < 24; h++) if (h >= season.sunsetHour || h < season.sunriseHour) hours++;
-  return hours;
-}
-
 export interface SupplyOutlook {
   need: NeedId;
   /** Milli-units (milli-nutrition for food) used per day at the current rates. */
@@ -102,13 +97,15 @@ export interface SupplyOutlook {
 
 /**
  * How long food, water and heating fuel last at today's rates, ignoring spoilage and any
- * future production. The rates match the simulation's economy system.
+ * future production. Heating assumes tonight is like the current weather all night. The
+ * rates match the simulation's economy system.
  */
 export function supplyOutlook(
   view: EconomyView,
   data: GameData,
   season: SeasonDef,
   difficulty: DifficultyId,
+  weather: WeatherId = data.weather.start,
 ): SupplyOutlook[] {
   const consumption = factorFor(activeModifiers(difficulty, season.id, data), 'consumption');
   const { needs, heating } = data.economy;
@@ -131,7 +128,7 @@ export function supplyOutlook(
   return [
     outlook('food', view.survivors * needs.nutritionPerSurvivorPerDay * consumption, food),
     outlook('water', view.survivors * needs.waterPerSurvivorPerDay * consumption, view.stock.water),
-    outlook('heat', nightHours(season) * season.heatingFuelPerHour * consumption, fuel),
+    outlook('heat', nightFuel(season, weather, data) * consumption, fuel),
   ];
 }
 

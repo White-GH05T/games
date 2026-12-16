@@ -3,6 +3,7 @@ import { RESOURCE_IDS, type GameData, type ResourceId } from '@frontier/game-dat
 import { housingCapacity } from '../buildings/operations.js';
 import { takeResource, toMilli, type EconomyState } from '../economy/economy.js';
 import { recordUnmet } from '../economy/ledger.js';
+import { temperatureAt, weatherKind } from '../weather/weather.js';
 import type { SimState } from '../state.js';
 import type { SystemContext } from '../systems/system.js';
 import {
@@ -84,15 +85,16 @@ function moraleFactor(morale: number, data: GameData): number {
   return low + ((high - low) * morale) / MAX_POINTS;
 }
 
-/** Recomputes how fast a survivor works, in permille. */
-export function updateEfficiency(s: Survivor, data: GameData): void {
+/** Recomputes how fast a survivor works, in permille, given the weather's work speed. */
+export function updateEfficiency(s: Survivor, data: GameData, weather = 1): void {
   const skill = data.professions[s.profession].skill;
   const level = skillLevel(skillHours(s.experience[skill], data), data);
   const tired = s.energy < toPoints(data.survivors.needs.exhausted * 2);
   const factor =
     skillFactor(level, data) *
     moraleFactor(s.morale, data) *
-    (tired ? data.survivors.mood.tiredWorkSpeed : 1);
+    (tired ? data.survivors.mood.tiredWorkSpeed : 1) *
+    weather;
   s.efficiency = Math.max(1, Math.round(1000 * factor));
 }
 
@@ -101,7 +103,8 @@ const approach = (value: number, target: number, step: number): number =>
 
 /**
  * One hour of needs for everyone: hunger and thirst rise, energy follows what they were
- * doing, health suffers from starvation, thirst and cold (and slowly heals otherwise),
+ * doing, health suffers from starvation, thirst, unheated nights and bitter cold outdoors
+ * (and slowly heals otherwise),
  * happiness drifts toward what their circumstances deserve and morale toward happiness
  * less the settlement's grief. Survivors whose health reaches zero die.
  */
@@ -110,6 +113,10 @@ export function hourOfNeeds(state: SimState, ctx: SystemContext): void {
   const def = data.survivors.needs;
   const mood = data.survivors.mood;
   const cold = state.survivors.cold;
+  const weather = weatherKind(state.weather, data);
+  // Bitter cold harms anyone out in it, day or night, however well the homes are heated.
+  const freezing =
+    temperatureAt(state.tick, state.weather.kind, data) < data.economy.heating.exposureC;
   const dead: Survivor[] = [];
   for (const s of state.survivors.list) {
     s.hunger = clampPoints(s.hunger + toPoints(def.hungerPerHour));
@@ -145,8 +152,11 @@ export function hourOfNeeds(state: SimState, ctx: SystemContext): void {
       damage += toPoints(def.dehydrationDamagePerHour);
       s.harm = 'dehydration';
     }
-    if (cold) {
-      damage += toPoints(def.coldDamagePerHour) * (s.home === null ? 2 : 1);
+    const outdoors = !inBed;
+    const exposed = freezing && outdoors;
+    if (cold || exposed) {
+      const times = (cold && s.home === null ? 2 : 1) + (exposed && cold ? 1 : 0);
+      damage += toPoints(def.coldDamagePerHour) * times;
       if (s.harm === null) s.harm = 'cold';
     }
     if (damage > 0) s.health = clampPoints(s.health - damage);
@@ -167,7 +177,8 @@ export function hourOfNeeds(state: SimState, ctx: SystemContext): void {
     if (s.hunger >= toPoints(50)) happiness += mood.hungry;
     if (s.thirst >= toPoints(50)) happiness += mood.thirsty;
     if (s.energy < toPoints(25)) happiness += mood.tired;
-    if (cold) happiness += mood.cold;
+    if (cold || exposed) happiness += mood.cold;
+    happiness += weather.mood;
     if (s.health < toPoints(50)) happiness += mood.unwell;
     if (s.job !== null || s.site !== null) happiness += mood.employed;
     s.happiness = approach(
@@ -180,7 +191,7 @@ export function hourOfNeeds(state: SimState, ctx: SystemContext): void {
       clampPoints(s.happiness - state.survivors.grief),
       toPoints(mood.moraleChangePerHour),
     );
-    updateEfficiency(s, data);
+    updateEfficiency(s, data, weather.workSpeed);
     ctx.survivorChanged(s.id);
   }
   for (const s of dead) killSurvivor(state, ctx, s);
@@ -266,7 +277,7 @@ export function welcomeNewcomers(state: SimState, ctx: SystemContext, day: numbe
     s.energy = toPoints(rng.int(50, 70));
     s.happiness = toPoints(70);
     s.morale = toPoints(70);
-    updateEfficiency(s, data);
+    updateEfficiency(s, data, weatherKind(state.weather, data).workSpeed);
     arrivals.push(s);
     ctx.survivorChanged(s.id);
   }

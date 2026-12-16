@@ -32,6 +32,8 @@ import { createEconomy, economyView } from './economy/economy.js';
 import { calendarSystem } from './systems/calendar-system.js';
 import { buildingSystem } from './systems/building-system.js';
 import { economySystem } from './systems/economy-system.js';
+import { weatherSystem } from './systems/weather-system.js';
+import { startSpell, weatherView } from './weather/weather.js';
 import type { System, SystemContext } from './systems/system.js';
 import { survivorSystem } from './systems/survivor-system.js';
 import { buildNavGrid, Pathfinder, terrainCosts, type NavGrid } from './survivors/navigation.js';
@@ -63,7 +65,13 @@ export interface SimulationOptions extends NewGameConfig {
 }
 
 /** Systems in execution order. Order is part of the game rules: do not reorder casually. */
-const SYSTEMS: readonly System[] = [calendarSystem, economySystem, survivorSystem, buildingSystem];
+const SYSTEMS: readonly System[] = [
+  calendarSystem,
+  weatherSystem,
+  economySystem,
+  survivorSystem,
+  buildingSystem,
+];
 
 const validatedData = new WeakSet<GameData>();
 
@@ -94,6 +102,7 @@ export class Simulation {
   private lastDeltaTick: number;
   private lastEconomyRevision: number;
   private lastBuildingsRevision: number;
+  private lastWeatherRevision: number;
   private changedNodes = new Set<number>();
   private changedSurvivors = new Set<number>();
   private departedSurvivors: number[] = [];
@@ -126,8 +135,11 @@ export class Simulation {
       buildings: { list: [this.startingCamp()], nextId: 2, revision: 0 },
       survivors: createSurvivorsState(),
       nodes: {},
+      weather: { kind: this.data.weather.start, since: 0, until: 0 },
+      weatherRevision: 0,
     };
     this.rng = new RngStreams(seed);
+    this.state.weather = startSpell(this.data.weather.start, 0, this.rng.get('weather'), this.data);
     this.populate();
     this.authorize = options.authorize ?? (() => true);
     this.ctx = {
@@ -149,6 +161,7 @@ export class Simulation {
     this.lastDeltaTick = this.state.tick;
     this.lastEconomyRevision = this.state.economy.revision;
     this.lastBuildingsRevision = this.state.buildings.revision;
+    this.lastWeatherRevision = this.state.weatherRevision;
   }
 
   get tick(): number {
@@ -214,6 +227,7 @@ export class Simulation {
     const nodesChanged = this.changedNodes.size > 0;
     const survivorsChanged = this.changedSurvivors.size > 0;
     const departed = this.departedSurvivors.length > 0;
+    const weatherChanged = this.state.weatherRevision !== this.lastWeatherRevision;
     if (
       !clockChanged &&
       !tickChanged &&
@@ -222,6 +236,7 @@ export class Simulation {
       !nodesChanged &&
       !survivorsChanged &&
       !departed &&
+      !weatherChanged &&
       this.pendingEvents.length === 0
     ) {
       return null;
@@ -234,6 +249,7 @@ export class Simulation {
       ...(nodesChanged ? { nodes: this.nodeView([...this.changedNodes]) } : {}),
       ...(survivorsChanged ? { survivors: this.survivors(this.changedSurvivors) } : {}),
       ...(departed ? { departed: this.departedSurvivors } : {}),
+      ...(weatherChanged ? { weather: weatherView(this.state.weather) } : {}),
       events: this.pendingEvents,
     };
     this.pendingEvents = [];
@@ -241,6 +257,7 @@ export class Simulation {
     this.lastDeltaTick = this.state.tick;
     this.lastEconomyRevision = this.state.economy.revision;
     this.lastBuildingsRevision = this.state.buildings.revision;
+    this.lastWeatherRevision = this.state.weatherRevision;
     this.changedNodes = new Set();
     this.changedSurvivors = new Set();
     this.departedSurvivors = [];
@@ -259,6 +276,7 @@ export class Simulation {
       economy: economyView(this.state.economy),
       buildings: this.buildings(),
       survivors: this.survivors(),
+      weather: weatherView(this.state.weather),
       nodes: this.nodeView(Object.keys(this.state.nodes).map(Number)),
     };
   }

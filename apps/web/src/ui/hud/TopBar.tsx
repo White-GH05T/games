@@ -1,5 +1,6 @@
 import { gameData } from '@frontier/game-data';
 import { SIM_SPEEDS, type SimSpeed } from '@frontier/shared';
+import { temperatureAt } from '@frontier/simulation';
 import { useHud } from '../../state/hudStore';
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -18,8 +19,13 @@ export function TopBar(props: {
 }) {
   const calendar = useHud((s) => s.calendar);
   const clock = useHud((s) => s.clock);
+  const weather = useHud((s) => s.weather);
   if (!calendar || !clock) return null;
   const season = gameData.seasons[calendar.seasonIndex];
+  const kind = weather ? gameData.weather.kinds[weather.kind] : null;
+  const temperature = weather
+    ? Math.round(temperatureAt(calendar.tick, weather.kind, gameData))
+    : null;
 
   return (
     <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-between gap-2 p-3">
@@ -40,6 +46,15 @@ export function TopBar(props: {
           {pad(calendar.hour)}:{pad(calendar.minute)}
         </div>
         <span className="text-xs text-ink-faint">{calendar.isDaylight ? 'Day' : 'Night'}</span>
+        {kind && temperature !== null ? (
+          <span
+            className={`text-xs ${kind.warn ? 'text-danger' : 'text-ink-muted'}`}
+            title={`${kind.description} Homes need heating at night below ${gameData.economy.heating.comfortC} °C; below ${gameData.economy.heating.exposureC} °C anyone outdoors suffers.`}
+            data-testid="weather"
+          >
+            {kind.name} · <span className="font-mono tabular-nums">{temperature} °C</span>
+          </span>
+        ) : null}
       </div>
 
       <div className="flex items-start gap-2">

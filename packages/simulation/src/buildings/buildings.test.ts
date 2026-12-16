@@ -1,4 +1,4 @@
-import { gameData, type BuildingId, type GameData } from '@frontier/game-data';
+import { gameData, SEASON_IDS, type BuildingId, type GameData } from '@frontier/game-data';
 import { LOCAL_PLAYER_ID, type Command } from '@frontier/shared';
 import { describe, expect, it } from 'vitest';
 import type { SimEvent } from '../events.js';
@@ -23,6 +23,8 @@ function steady(data: GameData = clone()): GameData {
   data.survivors.mood.workSpeedAtFullMorale = 1;
   data.survivors.mood.tiredWorkSpeed = 1;
   data.survivors.walkTilesPerHour = 240;
+  // Always clear: no weather slowing work or filling water collectors.
+  for (const season of SEASON_IDS) data.weather.seasons[season] = { clear: 1 };
   return data;
 }
 

@@ -48,7 +48,7 @@ export const SeasonDefSchema = z
   .strictObject({
     id: z.enum(SEASON_IDS),
     name: z.string().min(1),
-    /** Average daytime temperature in °C; weather varies around it (Phase 6). */
+    /** Temperature at the warmest hour of a clear day, in °C; nights and weather vary it. */
     baseTemperatureC: z.number().min(-40).max(50),
     sunriseHour: z.number().min(0).max(24),
     sunsetHour: z.number().min(0).max(24),
@@ -56,8 +56,6 @@ export const SeasonDefSchema = z
     cropGrowth: z.number().min(0).max(3),
     /** Multiplier on food and water spoilage (heat speeds decay). */
     spoilage: z.number().min(0).max(5),
-    /** Fuel units the camp burns per hour of darkness to keep survivors warm. */
-    heatingFuelPerHour: z.number().min(0).max(20),
   })
   .refine((s) => s.sunriseHour < s.sunsetHour, {
     message: 'sunriseHour must be before sunsetHour',

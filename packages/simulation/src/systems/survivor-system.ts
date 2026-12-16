@@ -9,6 +9,7 @@ import { BASE_STEP, type GoalRect, type NavGrid } from '../survivors/navigation.
 import { dayOfMourning, hourOfNeeds, serveMeal, welcomeNewcomers } from '../survivors/needs.js';
 import { positionAt, type Route } from '../survivors/routes.js';
 import type { Goal, Survivor, SurvivorTask } from '../survivors/survivors.js';
+import { temperatureAt, weatherKind } from '../weather/weather.js';
 import type { System, SystemContext } from './system.js';
 
 /**
@@ -66,8 +67,11 @@ export const survivorSystem: System = {
     const byId = new Map(state.buildings.list.map((b) => [b.id, b]));
     const camp = state.buildings.list.find((b) => b.type === 'camp');
     const working = isWorkTime(calendar, data);
+    // In bitter cold, anyone without work stays in.
+    const freezing =
+      temperatureAt(state.tick, state.weather.kind, data) < data.economy.heating.exposureC;
     for (const s of survivors.list) {
-      const wanted = desiredGoal(s, calendar, data, camp);
+      const wanted = desiredGoal(s, calendar, data, camp, freezing);
       if (!sameGoal(wanted, s.goal)) retarget(s, wanted, state.tick, ctx);
       if (s.route && state.tick >= s.route.arrive) {
         const { points } = s.route;
@@ -101,6 +105,7 @@ function desiredGoal(
   calendar: Calendar,
   data: GameData,
   camp: Building | undefined,
+  freezing: boolean,
 ): Goal | null {
   const home: Goal | null =
     s.home !== null
@@ -115,6 +120,7 @@ function desiredGoal(
     const node = s.goal?.purpose === 'work' && s.goal.building === s.job ? s.goal.node : null;
     return { purpose: 'work', building: s.job, node };
   }
+  if (freezing) return home;
   return camp ? { purpose: 'camp', building: camp.id, node: null } : null;
 }
 
@@ -286,14 +292,15 @@ function planPaths(
       }
       continue;
     }
-    s.route = makeRoute(s, result.path, target.spot, grid, state.tick, data);
+    const pace = weatherKind(state.weather, data).walkSpeed;
+    s.route = makeRoute(s, result.path, target.spot, grid, state.tick, pace, data);
   }
 }
 
 /**
  * Turns a tile path into a timed route: through tile centres (straight runs over equal
  * ground merged), ending at the survivor's own spot. Each step takes longer on rough
- * ground, in proportion to the tile's walking cost.
+ * ground, in proportion to the tile's walking cost, and longer in snow or fog.
  */
 function makeRoute(
   s: Survivor,
@@ -301,11 +308,13 @@ function makeRoute(
   spot: { x: number; z: number } | null,
   grid: NavGrid,
   tick: number,
+  /** Weather's multiplier on walking speed, fixed for the whole route. */
+  pace: number,
   data: GameData,
 ): Route | null {
   const n = grid.size;
   const ticksPerHour = 3600 / data.timing.gameSecondsPerTick;
-  const speed = (data.survivors.walkTilesPerHour * 1000) / ticksPerHour;
+  const speed = (data.survivors.walkTilesPerHour * pace * 1000) / ticksPerHour;
   const points = [s.x, s.z];
   const times = [0];
   let lastDir = '';

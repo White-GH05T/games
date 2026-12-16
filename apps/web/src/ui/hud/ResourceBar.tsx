@@ -29,13 +29,14 @@ export function ResourceBar() {
   const economy = useHud((s) => s.economy);
   const difficulty = useHud((s) => s.difficulty);
   const calendar = useHud((s) => s.calendar);
+  const weather = useHud((s) => s.weather);
   const toggleLedger = useHud((s) => s.toggleLedger);
   const buildings = useWorld((s) => s.buildings);
   const survivors = useWorld((s) => s.survivors);
   const togglePopulation = useWorld((s) => s.togglePopulation);
   if (!economy || !difficulty || !calendar) return null;
   const season = gameData.seasons[calendar.seasonIndex] as SeasonDef;
-  const outlook = supplyOutlook(economy, gameData, season, difficulty);
+  const outlook = supplyOutlook(economy, gameData, season, difficulty, weather?.kind);
   const work = labour(gameData, buildings, economy.survivors);
   const people = populationSummary(survivors);
 

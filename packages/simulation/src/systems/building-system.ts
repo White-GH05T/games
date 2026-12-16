@@ -12,6 +12,7 @@ import { harvestableNodes } from '../survivors/jobs.js';
 import { addResource, freeSpaceFor, takeResource, toMilli } from '../economy/economy.js';
 import { activeModifiers, factorFor } from '../economy/modifiers.js';
 import type { SimState } from '../state.js';
+import { weatherKind } from '../weather/weather.js';
 import type { System, SystemContext } from './system.js';
 
 /**
@@ -200,7 +201,13 @@ function produce(
     case 'collect': {
       const room = freeSpaceFor(economy, data, production.resource);
       if (room === 0) return 'storageFull';
-      const amount = Math.min(room, Math.round(production.perWorkerHour * labour * factor));
+      // Rain fills water collectors; frost and drought starve them.
+      const weather =
+        production.resource === 'water' ? weatherKind(state.weather, data).waterCollection : 1;
+      const amount = Math.min(
+        room,
+        Math.round(production.perWorkerHour * labour * factor * weather),
+      );
       addResource(economy, data, production.resource, amount, 'production');
       return 'operating';
     }

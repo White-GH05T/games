@@ -4,6 +4,7 @@ import { BuildingDefSchema, ConstructionDefSchema } from './building-schemas.js'
 import { EconomyDefSchema } from './economy-schemas.js';
 import { ProfessionDefSchema, SkillDefSchema, SurvivorDefSchema } from './survivor-schemas.js';
 import { SEASON_IDS, STORAGE_KIND_IDS } from './ids.js';
+import { WeatherDefSchema } from './weather-schemas.js';
 import {
   BiomeDefSchema,
   NodeKindDefSchema,
@@ -178,6 +179,17 @@ export function validateGameData(data: GameData): string[] {
   }
   const names = new Set(data.survivors.names);
   if (names.size !== data.survivors.names.length) issues.push('survivors.names: duplicate names');
+
+  check('weather', WeatherDefSchema, data.weather);
+  for (const [key, def] of Object.entries(data.weather.kinds)) {
+    if (def.id !== key) issues.push(`weather.kinds.${key}: id "${def.id}" does not match its key`);
+  }
+  for (const season of SEASON_IDS) {
+    const weights = data.weather.seasons[season];
+    if (!weights || Object.keys(weights).length === 0) {
+      issues.push(`weather.seasons.${season}: needs at least one kind of weather`);
+    }
+  }
 
   const camp = data.buildings.camp;
   if (camp && (camp.footprint.width > 5 || camp.footprint.depth > 5)) {

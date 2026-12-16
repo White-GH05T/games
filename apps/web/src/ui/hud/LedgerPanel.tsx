@@ -38,10 +38,11 @@ export function LedgerPanel() {
   const economy = useHud((s) => s.economy);
   const difficulty = useHud((s) => s.difficulty);
   const calendar = useHud((s) => s.calendar);
+  const weather = useHud((s) => s.weather);
   const toggleLedger = useHud((s) => s.toggleLedger);
   if (!open || !economy || !difficulty || !calendar) return null;
   const season = gameData.seasons[calendar.seasonIndex] as SeasonDef;
-  const modifiers = activeModifiers(difficulty, season.id, gameData);
+  const modifiers = activeModifiers(difficulty, season.id, gameData, weather?.kind);
   const rows = ledgerRows(economy);
   const sources = usedSources(economy.today);
 

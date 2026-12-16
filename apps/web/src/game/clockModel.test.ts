@@ -14,6 +14,7 @@ const snapshot: SimSnapshot = {
   economy: economyView(createEconomy('normal', gameData, 1)),
   buildings: [],
   survivors: [],
+  weather: { kind: 'clear', since: 0 },
   nodes: {},
 };
 

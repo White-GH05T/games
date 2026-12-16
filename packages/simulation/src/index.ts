@@ -24,3 +24,4 @@ export * from './commands.js';
 export * from './survivors/survivors.js';
 export * from './survivors/routes.js';
 export * from './survivors/navigation.js';
+export * from './weather/weather.js';

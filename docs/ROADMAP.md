@@ -21,7 +21,7 @@ Prisma 7.10, PostgreSQL 16, Vitest 5, Playwright 1.66.
 | 3   | Core simulation ✅ | Calendar, resource definitions (all 14), stockpiles, capacity, production/consumption ledger, modifiers, HUD resource bar                                       | Ledger tests; HUD shows live sim values                          |
 | 4   | Construction ✅    | Placement with grid/collision/terrain validation, rotation, construction sites, costs, progress, upgrades, health, maintenance, demolition                      | Build → construct → operate loop playable                        |
 | 5   | Survivors ✅       | Survivor entities with full attribute set, needs, professions/skills/XP, job assignment, A*/flow-field navigation, animated characters, selection/inspect panel | 100 survivors self-organize; tick budget met                     |
-| 6   | Survival           | Agriculture (crops, irrigation, growth, harvest, husbandry, storage), seasons, weather affecting sim, health/disease/medicine, wildlife threats                 | Settlement can starve or thrive depending on choices             |
+| 6   | Survival (6a ✅)   | Agriculture (crops, irrigation, growth, harvest, husbandry, storage), seasons, weather affecting sim, health/disease/medicine, wildlife threats                 | Settlement can starve or thrive depending on choices             |
 | 7   | Exploration        | Fog of war, scouting, expeditions consuming supplies with risk outcomes, discoveries, territory expansion                                                       | Expedition loop playable and tested                              |
 | 8   | Combat             | Wildlife, bandits, factions, raids, walls/towers/guards/patrols, weapons, stat-based tactical resolution                                                        | Raids resolved purely by mechanics; balance tests                |
 | 9   | Progression        | Auth (JWT, guest), research tree (4 ages), difficulty, save/load (local + cloud), autosave, migrations, achievements, campaign goals                            | Save round-trip and migration tests; full Age 1→4 path reachable |
@@ -356,6 +356,39 @@ phases add gameplay instead of rewiring the foundation.
 - Manual job assignment of a named survivor, priorities between buildings (Phase 12 polish).
 - Hauling and carriers between storage buildings (later, if storage becomes local).
 - Tool wear for gathering buildings beyond their daily upkeep (Phase 6).
+
+## Phase 6 — Survival (in progress)
+
+Built in four parts, each shipped when complete: **6a weather and seasons ✅**, 6b farming
+and husbandry, 6c health and medicine, 6d wildlife threats.
+
+### Delivered so far (6a — weather and seasons)
+
+- **Weather data** (`packages/game-data`, data version 6): nine kinds of weather (clear,
+  overcast, fog, rain, storm, heatwave, snow, blizzard, cold snap), each with a temperature
+  offset, spell length, effects on work speed, walking speed, crop growth (used from 6b),
+  water collection, spoilage, building wear and mood, a warning flag and visual settings;
+  per-season weights; the daily temperature swing. Heating is now by temperature
+  (`comfortC`, `fuelPerDegreeHour`), with an exposure threshold for bitter cold.
+- **Simulation** (`weather/`, `weatherSystem`): weather comes in spells drawn on the hour
+  from the season's weights with its own RNG stream; the end of a spell is never sent to
+  clients. Temperature is a pure function of the tick and the weather (season base, weather
+  offset, warmest at 15:00 and coldest at 05:00), using only exactly-rounded arithmetic.
+- **Effects**: night heating burns fuel in proportion to how far the temperature is below
+  comfort, so winter nights and cold snaps cost far more than spring; survivors work and walk
+  slower in rain, snow, fog, heatwaves and storms; storms and blizzards wear buildings down
+  (never below 1 health); rain fills water collectors and frost slows them; heatwaves speed
+  spoilage (a weather modifier in the ledger); bad weather lowers happiness; below the
+  exposure threshold anyone outdoors loses health even by day, and idle survivors stay in.
+- **Protocol 6**: snapshots carry the weather; deltas carry it when it changes. Event:
+  weather changed.
+- **Client**: rain, snow, cloud cover, fog and lightning (particles in a box that follows the
+  camera, eased between kinds; fewer particles on low quality); the weather and temperature
+  beside the clock; warnings for storms, heatwaves, blizzards and cold snaps; the heat
+  outlook and ledger modifiers follow the current weather.
+- **Tests**: temperature curve and seasons, heating by temperature, spells per season and
+  determinism, storm wear, slower work and walking, exposure in bitter cold; e2e checks the
+  weather readout.
 
 ---
 

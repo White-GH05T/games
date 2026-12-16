@@ -179,4 +179,12 @@ describe('world definitions', () => {
     expect(issues).toContain('survivors: needs.exhausted must be below needs.rested');
     expect(issues).toContain('survivors.names: duplicate names');
   });
+  it('rejects a season without weather and inverted spell lengths', () => {
+    const data = clone();
+    (data.weather.seasons as Record<string, object>).winter = {};
+    (data.weather.kinds.storm as { hours: object }).hours = { min: 10, max: 3 };
+    const issues = validateGameData(data);
+    expect(issues).toContain('weather.seasons.winter: needs at least one kind of weather');
+    expect(issues).toContain('weather.kinds.storm.hours: hours.min must not exceed hours.max');
+  });
 });

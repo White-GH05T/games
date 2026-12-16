@@ -12,6 +12,7 @@ import {
   type SimulationHost,
   type SurvivorView,
   type Unsubscribe,
+  type WeatherView,
   type World,
 } from '@frontier/simulation';
 import { config } from '../config';
@@ -155,12 +156,14 @@ export class GameClient {
     this.clock = clock;
     this.difficulty = snapshot.difficulty;
     useHud.getState().setEconomy(snapshot.economy, snapshot.difficulty);
+    this.applyWeather(snapshot.weather);
     this.unsubscribers.push(
       this.host.onDelta((delta) => {
         clock.apply(delta, performance.now());
         if (delta.economy) useHud.getState().setEconomy(delta.economy, this.difficulty);
         if (delta.buildings) this.applyBuildings(delta.buildings);
         if (delta.nodes) this.applyNodes(delta.nodes);
+        if (delta.weather) this.applyWeather(delta.weather);
         if (delta.survivors || delta.departed) {
           this.applySurvivors(delta.survivors ?? [], delta.departed ?? []);
         }
@@ -381,10 +384,20 @@ export class GameClient {
         });
         break;
       }
+      case 'weatherChanged': {
+        const kind = gameData.weather.kinds[event.weather];
+        if (kind.warn) notify({ tone: 'warning', title: kind.name, body: kind.description });
+        break;
+      }
       case 'nodeDepleted':
         // Shown on the map (the node disappears) and on the gathering building's status.
         break;
     }
+  }
+
+  private applyWeather(weather: WeatherView): void {
+    useHud.getState().setWeather(weather);
+    this.renderer?.setWeather(gameData.weather.kinds[weather.kind]);
   }
 
   private applyBuildings(buildings: readonly BuildingView[]): void {

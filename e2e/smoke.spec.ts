@@ -47,6 +47,8 @@ test('offline single-player: world renders and the simulation clock advances', a
   await startGame(page, { seed: 'e2e-offline' });
   await expect(page.getByTestId('calendar')).toContainText('Spring');
   await expect(page.getByTestId('game-canvas')).toBeVisible();
+  // The weather and the temperature show beside the clock.
+  await expect(page.getByTestId('weather')).toHaveText(/^\S.* · -?\d+ °C$/);
 
   const start = await clockMinutes(page);
   await expect.poll(() => clockMinutes(page), { timeout: 10_000 }).toBeGreaterThan(start + 5);

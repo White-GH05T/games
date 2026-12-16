@@ -7,7 +7,7 @@ import { ShadowGenerator } from '@babylonjs/core/Lights/Shadows/shadowGenerator'
 import { Color3, Color4 } from '@babylonjs/core/Maths/math.color';
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { Scene } from '@babylonjs/core/scene';
-import type { GameData, SeasonId } from '@frontier/game-data';
+import type { GameData, SeasonId, WeatherKindDef } from '@frontier/game-data';
 import { footprintSize, type World } from '@frontier/simulation';
 import type { GraphicsQuality, RendererPreference } from '../state/settingsStore';
 import { createEngine, type CreatedEngine } from './createEngine';
@@ -17,6 +17,7 @@ import { pickTile, surfaceHeightAt, type Vec3 } from './world/terrainPick';
 import { BuildingsView, type GhostSpec } from './world/BuildingsView';
 import { FootprintMarker, type TileRect } from './world/FootprintMarker';
 import { FIGURE_HEIGHT, SurvivorsView } from './world/SurvivorsView';
+import { WeatherView } from './world/WeatherView';
 import { WorldView } from './world/WorldView';
 
 const QUALITY: Record<GraphicsQuality, { maxDpr: number; shadowMapSize: number | null }> = {
@@ -64,6 +65,8 @@ export class GameRenderer {
   readonly worldView: WorldView;
   readonly buildingsView: BuildingsView;
   readonly survivorsView: SurvivorsView;
+  private readonly weatherView: WeatherView;
+  private dayFactor = 1;
   /** Hover and selection outline. */
   private readonly marker: FootprintMarker;
   /** Footprint of a building being placed. */
@@ -101,6 +104,7 @@ export class GameRenderer {
     this.worldView = new WorldView(scene, world, data);
     this.buildingsView = new BuildingsView(scene, world, data);
     this.survivorsView = new SurvivorsView(scene, world, data);
+    this.weatherView = new WeatherView(scene);
     this.marker = new FootprintMarker(scene, world, 'marker');
     this.placementMarker = new FootprintMarker(scene, world, 'placement-marker');
     this.setQuality(options.quality);
@@ -135,6 +139,7 @@ export class GameRenderer {
       const dt = this.engine.getDeltaTime() / 1000;
       beforeFrame(dt);
       this.camera.update(dt);
+      this.weatherView.update(dt, this.camera.camera.target, this.dayFactor);
       this.followShadows();
       this.worldView.update(dt);
       this.updateHover();
@@ -142,16 +147,35 @@ export class GameRenderer {
     });
   }
 
+  /** Lights the scene for the time of day, dimmed and greyed by the weather. */
   applyDaylight(light: Daylight): void {
+    const { clouds, fog, flash } = this.weatherView.sky;
+    this.dayFactor = light.dayFactor;
     const d = light.lightDirection;
     this.sun.direction.set(d.x, d.y, d.z);
-    this.sun.intensity = light.lightIntensity;
+    this.sun.intensity = light.lightIntensity * (1 - 0.65 * clouds);
     this.sun.diffuse.set(...light.lightColor);
-    this.ambient.intensity = light.ambientIntensity;
-    this.ambient.diffuse.set(...light.skyColor);
-    this.ambient.groundColor.set(...light.groundColor);
+    this.ambient.intensity = light.ambientIntensity * (1 - 0.35 * clouds) + flash * 1.4;
     const [r, g, b] = light.skyColor;
-    this.scene.clearColor = new Color4(r * 0.55, g * 0.55, b * 0.6, 1);
+    // Overcast skies are greyer and darker.
+    const lum = ((r + g + b) / 3) * 0.7;
+    const grey = (c: number) => c + (lum - c) * clouds * 0.85;
+    this.ambient.diffuse.set(grey(r), grey(g), grey(b));
+    this.ambient.groundColor.set(...light.groundColor);
+    const sky = new Color4(grey(r) * 0.55, grey(g) * 0.55, grey(b) * 0.6, 1);
+    this.scene.clearColor = sky;
+    if (fog > 0.01) {
+      this.scene.fogMode = Scene.FOGMODE_EXP2;
+      this.scene.fogDensity = 0.022 * fog;
+      this.scene.fogColor.set(sky.r * 1.3, sky.g * 1.3, sky.b * 1.3);
+    } else {
+      this.scene.fogMode = Scene.FOGMODE_NONE;
+    }
+  }
+
+  /** Shows the weather (purely visual). */
+  setWeather(kind: WeatherKindDef | null): void {
+    this.weatherView.setWeather(kind);
   }
 
   setSeason(season: SeasonId): void {
@@ -217,6 +241,7 @@ export class GameRenderer {
     this.buildingsView.setShadowGenerator(this.shadows);
     this.survivorsView.setShadowGenerator(this.shadows);
     this.sun.shadowEnabled = shadowMapSize !== null;
+    this.weatherView.setQuality(quality);
     this.sun.specular = Color3.Black();
   }
 
@@ -232,6 +257,7 @@ export class GameRenderer {
     this.placementMarker.dispose();
     this.buildingsView.dispose();
     this.survivorsView.dispose();
+    this.weatherView.dispose();
     this.worldView.dispose();
     this.scene.dispose();
     this.engine.dispose();

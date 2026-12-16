@@ -1,4 +1,4 @@
-import type { BuildingId, NodeKindId, SeasonId } from '@frontier/game-data';
+import type { BuildingId, NodeKindId, SeasonId, WeatherId } from '@frontier/game-data';
 import type { CommandType, PlayerId, RejectionCode } from '@frontier/shared';
 import type { NeedId } from './economy/ledger.js';
 import type { DeathCause } from './survivors/survivors.js';
@@ -66,6 +66,12 @@ export type SimEvent =
       readonly tick: number;
       readonly survivors: readonly number[];
       readonly names: readonly string[];
+    }
+  | {
+      readonly type: 'weatherChanged';
+      readonly tick: number;
+      readonly weather: WeatherId;
+      readonly previous: WeatherId;
     };
 
 export type SimEventType = SimEvent['type'];

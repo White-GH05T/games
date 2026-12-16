@@ -4,6 +4,7 @@ import type { SimSpeed } from '@frontier/shared';
 import type { EconomyState, EconomyView } from './economy/economy.js';
 import type { SimEvent } from './events.js';
 import type { SurvivorsState, SurvivorView } from './survivors/survivors.js';
+import type { WeatherState, WeatherView } from './weather/weather.js';
 
 /** The complete authoritative simulation state (grows with each phase). */
 export interface SimState {
@@ -23,6 +24,9 @@ export interface SimState {
    * hold their generated amount (see `nodeRemaining`).
    */
   nodes: Record<number, number>;
+  weather: WeatherState;
+  /** Bumped when the kind of weather changes, so deltas carry it. */
+  weatherRevision: number;
 }
 
 /** Time-control portion of the state, sent to clients whenever it changes. */
@@ -52,6 +56,7 @@ export interface SimSnapshot {
   readonly economy: EconomyView;
   readonly buildings: readonly BuildingView[];
   readonly survivors: readonly SurvivorView[];
+  readonly weather: WeatherView;
   /** Milli-units left in every harvested node (untouched nodes are full). */
   readonly nodes: Readonly<Record<number, number>>;
 }
@@ -71,5 +76,7 @@ export interface SimDelta {
   readonly survivors?: readonly SurvivorView[];
   /** Ids of survivors who died since the previous delta. */
   readonly departed?: readonly number[];
+  /** Present only when the kind of weather changed. */
+  readonly weather?: WeatherView;
   readonly events: readonly SimEvent[];
 }
