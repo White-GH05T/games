@@ -4,6 +4,7 @@ import {
   STORAGE_KIND_IDS,
   type BuildingCategoryId,
   type BuildingDef,
+  type BuildingId,
   type BuildingLevel,
   type DifficultyId,
   type GameData,
@@ -138,6 +139,25 @@ const amounts = (data: GameData, values: Partial<Record<ResourceId, number>>): s
     .join(' + ');
 
 /** One line on what a level produces, per worker. */
+/** How many of a kind of building the settlement has: standing, and still going up. */
+export interface BuildingCount {
+  readonly built: number;
+  readonly underway: number;
+}
+
+/** Buildings by type: those finished at least once, and first constructions underway. */
+export function countByType(buildings: readonly BuildingView[]): Map<BuildingId, BuildingCount> {
+  const counts = new Map<BuildingId, BuildingCount>();
+  for (const b of buildings) {
+    const c = counts.get(b.type) ?? { built: 0, underway: 0 };
+    counts.set(
+      b.type,
+      b.level >= 1 ? { ...c, built: c.built + 1 } : { ...c, underway: c.underway + 1 },
+    );
+  }
+  return counts;
+}
+
 export function describeProduction(data: GameData, production: ProductionDef): string {
   switch (production.type) {
     case 'gather': {

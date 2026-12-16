@@ -10,6 +10,7 @@ import {
   STATUS_INFO,
   buildMenu,
   costLines,
+  countByType,
   describeLevel,
   describeProduction,
   formatCost,
@@ -106,5 +107,19 @@ describe('building HUD model', () => {
       'passive',
     ];
     for (const status of statuses) expect(STATUS_INFO[status].label).toBeTruthy();
+  });
+});
+
+describe('countByType', () => {
+  it('counts standing buildings and first constructions separately', () => {
+    const counts = countByType([
+      view({ id: 1, type: 'camp', level: 1 }),
+      view({ id: 2, type: 'shelter', level: 1 }),
+      view({ id: 3, type: 'shelter', level: 2 }),
+      view({ id: 4, type: 'shelter', level: 0 }),
+    ]);
+    expect(counts.get('shelter')).toEqual({ built: 2, underway: 1 });
+    expect(counts.get('camp')).toEqual({ built: 1, underway: 0 });
+    expect(counts.get('farm' as never)).toBeUndefined();
   });
 });

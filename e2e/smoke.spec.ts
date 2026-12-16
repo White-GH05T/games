@@ -201,6 +201,8 @@ test('construction: place a building, watch it built, then put it to work', asyn
 
   await page.keyboard.press('KeyB');
   await expect(page.getByTestId('build-menu')).toBeVisible();
+  // The menu counts what is already built; there is no woodcutter's hut yet.
+  await expect(page.getByTestId('build-count-woodcutter')).toHaveCount(0);
   await page.getByTestId('build-woodcutter').click();
   const hint = page.getByTestId('placement-hint');
   await expect(hint).toBeVisible();
@@ -235,6 +237,10 @@ test('construction: place a building, watch it built, then put it to work', asyn
   const panel = page.getByTestId('building-panel');
   await expect(panel).toContainText("Woodcutter's hut");
   await expect(page.getByTestId('building-construction')).toBeVisible();
+  // The menu now shows one woodcutter's hut going up.
+  await page.keyboard.press('KeyB');
+  await expect(page.getByTestId('build-count-woodcutter')).toHaveText('+1');
+  await page.keyboard.press('KeyB');
 
   // Idle survivors build it during working hours; on completion it takes on workers.
   await page.getByRole('button', { name: '4×' }).click();
