@@ -7,6 +7,14 @@ import type {
   ResourceId,
 } from '@frontier/game-data';
 import { toMilli } from '../economy/economy.js';
+import {
+  farmView,
+  herdView,
+  type FarmState,
+  type FarmView,
+  type HerdState,
+  type HerdView,
+} from './farming.js';
 
 export type Rotation = 0 | 1 | 2 | 3;
 
@@ -16,6 +24,8 @@ export type Rotation = 0 | 1 | 2 | 3;
  * - `operating`: producing; `noWorkers`: has job slots but nobody assigned.
  * - `exhausted`: no harvestable nodes left in range; `missingInputs`: a workshop lacks
  *   materials; `storageFull`: nowhere to put the output.
+ * - `unreachable`: survivors cannot find a way to it (it is retried when buildings change
+ *   and every midnight).
  * - `passive`: storage or housing, which work without workers.
  */
 export type BuildingStatus =
@@ -26,6 +36,10 @@ export type BuildingStatus =
   | 'exhausted'
   | 'missingInputs'
   | 'storageFull'
+  | 'unreachable'
+  | 'fallow'
+  | 'growing'
+  | 'empty'
   | 'passive';
 
 export interface Construction {
@@ -47,15 +61,34 @@ export interface Building {
   /** Completed levels: 0 while the first construction is underway. */
   level: number;
   construction: Construction | null;
-  /** Survivors assigned to the building's jobs. */
+  /** Survivors employed in the building's jobs (kept in step by job assignment). */
   workers: number;
-  /** Survivors who built here during the last working hour. */
+  /** How many of the building's jobs the player wants filled. */
+  workerTarget: number;
+  /** Survivors assigned to build here. */
   builders: number;
+  /**
+   * Labour delivered since the last working hour, in worker-ticks × efficiency permille:
+   * one survivor at full speed for an hour adds 1000 × ticks per hour.
+   */
+  labour: number;
+  /** Labour delivered to the construction (same units). */
+  buildLabour: number;
+  /** A survivor could not find a path here. */
+  unreachable: boolean;
   health: number;
   /** Milli-units paid for completed levels; demolition refunds a share of it. */
   invested: Partial<Record<ResourceId, number>>;
   /** Milli worker-hours towards the next workshop batch. */
   craftProgress: number;
+  /** Crop fields only. */
+  farm: FarmState | null;
+  /** Livestock pens only. */
+  herd: HerdState | null;
+  /** Gathering buildings: move to a new site when nothing is left in reach. */
+  autoRelocate: boolean;
+  /** Why the last automatic move failed (announced once), or null. */
+  relocateBlocked: string | null;
   status: BuildingStatus;
 }
 
@@ -80,10 +113,15 @@ export interface BuildingView {
     readonly required: number;
   } | null;
   readonly workers: number;
+  readonly workerTarget: number;
   readonly builders: number;
   readonly health: number;
   readonly maxHealth: number;
   readonly status: BuildingStatus;
+  readonly farm?: FarmView;
+  readonly herd?: HerdView;
+  /** Gathering buildings only: whether it moves itself when its resources run out. */
+  readonly autoRelocate?: boolean;
 }
 
 /** Footprint size after rotation: quarter turns swap width and depth. */
@@ -145,10 +183,16 @@ export function buildingView(building: Building, data: GameData): BuildingView {
           }
         : null,
     workers: building.workers,
+    workerTarget: building.workerTarget,
     builders: building.builders,
     health: building.health,
     maxHealth: def.maxHealth,
     status: building.status,
+    ...(building.farm ? { farm: farmView(building, building.farm, data) } : {}),
+    ...(building.herd ? { herd: herdView(building.herd) } : {}),
+    ...(def.levels[0]?.production?.type === 'gather'
+      ? { autoRelocate: building.autoRelocate }
+      : {}),
   };
 }
 

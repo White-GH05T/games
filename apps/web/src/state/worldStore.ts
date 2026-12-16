@@ -1,5 +1,11 @@
 import type { AgeId, BuildingId } from '@frontier/game-data';
-import type { BuildingView, PlacementResult, Rotation, World } from '@frontier/simulation';
+import type {
+  BuildingView,
+  PlacementResult,
+  Rotation,
+  SurvivorView,
+  World,
+} from '@frontier/simulation';
 import { create } from 'zustand';
 
 export interface ViewPoint {
@@ -25,36 +31,48 @@ interface WorldStore {
   buildings: readonly BuildingView[];
   /** Milli-units left in harvested nodes (untouched nodes are full). */
   nodes: Readonly<Record<number, number>>;
+  /** Survivors as last reported, by id (refreshed a few times a second at most). */
+  survivors: readonly SurvivorView[];
   /** Tile index under the pointer. */
   hovered: number | null;
   /** Tile index the player clicked (when no building was clicked). */
   selected: number | null;
   /** Building the player clicked. */
   selectedBuilding: number | null;
+  /** Survivor the player clicked. */
+  selectedSurvivor: number | null;
   placement: PlacementDraft | null;
   buildMenuOpen: boolean;
+  populationOpen: boolean;
   /** Ground polygon visible on screen, in tile coordinates (for the minimap). */
   view: readonly ViewPoint[] | null;
   setWorld(world: World | null, age?: AgeId): void;
   setBuildings(buildings: readonly BuildingView[]): void;
   setNodes(nodes: Readonly<Record<number, number>>): void;
+  setSurvivors(survivors: readonly SurvivorView[]): void;
   setHovered(tile: number | null): void;
-  /** Selects a tile or a building; selecting one clears the other. */
-  setSelection(selection: { tile: number } | { building: number } | null): void;
+  /** Selects a tile, a building or a survivor; selecting one clears the others. */
+  setSelection(selection: Selection | null): void;
   setPlacement(placement: PlacementDraft | null): void;
   toggleBuildMenu(open?: boolean): void;
+  togglePopulation(open?: boolean): void;
   setView(view: readonly ViewPoint[]): void;
 }
+
+export type Selection = { tile: number } | { building: number } | { survivor: number };
 
 const empty = {
   hovered: null,
   selected: null,
   selectedBuilding: null,
+  selectedSurvivor: null,
   placement: null,
   buildMenuOpen: false,
+  populationOpen: false,
   view: null,
   buildings: [] as readonly BuildingView[],
   nodes: {} as Readonly<Record<number, number>>,
+  survivors: [] as readonly SurvivorView[],
 };
 
 /**
@@ -76,13 +94,23 @@ export const useWorld = create<WorldStore>()((set) => ({
           : null,
     })),
   setNodes: (nodes) => set({ nodes }),
+  setSurvivors: (survivors) =>
+    set((s) => ({
+      survivors,
+      selectedSurvivor:
+        s.selectedSurvivor !== null && survivors.some((v) => v.id === s.selectedSurvivor)
+          ? s.selectedSurvivor
+          : null,
+    })),
   setHovered: (hovered) => set({ hovered }),
   setSelection: (selection) =>
     set({
       selected: selection && 'tile' in selection ? selection.tile : null,
       selectedBuilding: selection && 'building' in selection ? selection.building : null,
+      selectedSurvivor: selection && 'survivor' in selection ? selection.survivor : null,
     }),
   setPlacement: (placement) => set({ placement }),
   toggleBuildMenu: (open) => set((s) => ({ buildMenuOpen: open ?? !s.buildMenuOpen })),
+  togglePopulation: (open) => set((s) => ({ populationOpen: open ?? !s.populationOpen })),
   setView: (view) => set({ view }),
 }));

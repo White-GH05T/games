@@ -11,6 +11,7 @@ export const construction: ConstructionDef = {
   workHours: { start: 7, end: 18 },
   maxFootprintRise: 0.06,
   demolitionRefund: 0.5,
+  relocationRadius: 30,
   repairPerDay: 0.1,
   decayPerDay: 0.2,
   fullOutputHealth: 0.5,
@@ -26,6 +27,7 @@ export const buildings: Record<BuildingId, BuildingDef> = {
     unlockedInAge: 'primitive',
     footprint: { width: 5, depth: 5 },
     maxHealth: 500,
+    walkable: true,
     placement: {},
     levels: [
       {
@@ -82,6 +84,7 @@ export const buildings: Record<BuildingId, BuildingDef> = {
     unlockedInAge: 'primitive',
     footprint: { width: 2, depth: 2 },
     maxHealth: 120,
+    profession: 'woodcutter',
     placement: {},
     levels: [
       {
@@ -122,6 +125,7 @@ export const buildings: Record<BuildingId, BuildingDef> = {
     unlockedInAge: 'primitive',
     footprint: { width: 2, depth: 2 },
     maxHealth: 150,
+    profession: 'stonecutter',
     placement: {},
     levels: [
       {
@@ -157,6 +161,7 @@ export const buildings: Record<BuildingId, BuildingDef> = {
     unlockedInAge: 'primitive',
     footprint: { width: 2, depth: 2 },
     maxHealth: 100,
+    profession: 'forager',
     placement: {},
     levels: [
       {
@@ -192,6 +197,7 @@ export const buildings: Record<BuildingId, BuildingDef> = {
     unlockedInAge: 'primitive',
     footprint: { width: 2, depth: 2 },
     maxHealth: 100,
+    profession: 'fisher',
     placement: { nearWater: 2 },
     levels: [
       {
@@ -216,6 +222,7 @@ export const buildings: Record<BuildingId, BuildingDef> = {
     unlockedInAge: 'primitive',
     footprint: { width: 2, depth: 2 },
     maxHealth: 100,
+    profession: 'waterCarrier',
     placement: { nearWater: 2 },
     levels: [
       {
@@ -251,6 +258,7 @@ export const buildings: Record<BuildingId, BuildingDef> = {
     unlockedInAge: 'primitive',
     footprint: { width: 2, depth: 2 },
     maxHealth: 100,
+    profession: 'clayDigger',
     placement: {},
     levels: [
       {
@@ -275,6 +283,7 @@ export const buildings: Record<BuildingId, BuildingDef> = {
     unlockedInAge: 'primitive',
     footprint: { width: 2, depth: 2 },
     maxHealth: 120,
+    profession: 'toolmaker',
     placement: {},
     levels: [
       {
@@ -295,6 +304,103 @@ export const buildings: Record<BuildingId, BuildingDef> = {
       },
     ],
   },
+  field: {
+    id: 'field',
+    name: 'Crop field',
+    description:
+      'Farmers plant, tend and harvest a crop. Needs fertile soil; rivers and lakes nearby water it.',
+    category: 'farming',
+    buildable: true,
+    unlockedInAge: 'primitive',
+    footprint: { width: 4, depth: 4 },
+    maxHealth: 60,
+    profession: 'farmer',
+    walkable: true,
+    placement: {},
+    levels: [
+      {
+        name: 'Crop field',
+        cost: { wood: 6 },
+        buildHours: 8,
+        maxBuilders: 3,
+        workers: 2,
+        housing: 0,
+        storage: {},
+        maintenancePerDay: {},
+        production: { type: 'farm', irrigationRadius: 3, irrigatedGrowth: 1.25, tendedGrowth: 0.3 },
+      },
+      {
+        name: 'Irrigated field',
+        cost: { wood: 8, stone: 6, tools: 1 },
+        buildHours: 16,
+        maxBuilders: 3,
+        workers: 3,
+        housing: 0,
+        storage: {},
+        maintenancePerDay: {},
+        production: { type: 'farm', irrigationRadius: 7, irrigatedGrowth: 1.35, tendedGrowth: 0.4 },
+      },
+    ],
+  },
+  pen: {
+    id: 'pen',
+    name: 'Sheep pen',
+    description:
+      'A herder keeps sheep for wool and meat. They eat grain, vegetables or forage and breed when cared for.',
+    category: 'farming',
+    buildable: true,
+    unlockedInAge: 'primitive',
+    footprint: { width: 3, depth: 3 },
+    maxHealth: 80,
+    profession: 'herder',
+    placement: {},
+    levels: [
+      {
+        name: 'Sheep pen',
+        cost: { wood: 14 },
+        buildHours: 10,
+        maxBuilders: 2,
+        workers: 1,
+        housing: 0,
+        storage: {},
+        maintenancePerDay: { wood: 0.1 },
+        production: {
+          type: 'husbandry',
+          animal: 'Sheep',
+          startingAnimals: 2,
+          capacity: 6,
+          nutritionPerAnimalPerDay: 1,
+          feeds: ['grain', 'vegetables', 'food'],
+          careHoursPerAnimalPerDay: 0.5,
+          birthsPerAnimalPerDay: 0.08,
+          productsPerAnimalPerDay: { clothing: 0.02 },
+          slaughter: { meat: 8 },
+        },
+      },
+      {
+        name: 'Sheepfold',
+        cost: { wood: 20, stone: 8 },
+        buildHours: 16,
+        maxBuilders: 3,
+        workers: 2,
+        housing: 0,
+        storage: {},
+        maintenancePerDay: { wood: 0.15 },
+        production: {
+          type: 'husbandry',
+          animal: 'Sheep',
+          startingAnimals: 2,
+          capacity: 12,
+          nutritionPerAnimalPerDay: 1,
+          feeds: ['grain', 'vegetables', 'food'],
+          careHoursPerAnimalPerDay: 0.5,
+          birthsPerAnimalPerDay: 0.09,
+          productsPerAnimalPerDay: { clothing: 0.025 },
+          slaughter: { meat: 8 },
+        },
+      },
+    ],
+  },
   stockpileYard: {
     id: 'stockpileYard',
     name: 'Stockpile yard',
@@ -304,6 +410,7 @@ export const buildings: Record<BuildingId, BuildingDef> = {
     unlockedInAge: 'primitive',
     footprint: { width: 3, depth: 3 },
     maxHealth: 100,
+    walkable: true,
     placement: {},
     levels: [
       {

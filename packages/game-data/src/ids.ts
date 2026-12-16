@@ -30,6 +30,20 @@ export type DifficultyId = (typeof DIFFICULTY_IDS)[number];
 export const SEASON_IDS = ['spring', 'summer', 'autumn', 'winter'] as const;
 export type SeasonId = (typeof SEASON_IDS)[number];
 
+/** Kinds of weather. Each season draws its weather from weighted spells of these. */
+export const WEATHER_IDS = [
+  'clear',
+  'cloudy',
+  'fog',
+  'rain',
+  'storm',
+  'heatwave',
+  'snow',
+  'blizzard',
+  'coldSnap',
+] as const;
+export type WeatherId = (typeof WEATHER_IDS)[number];
+
 export const AGE_IDS = ['primitive', 'agricultural', 'industrial', 'advanced'] as const;
 export type AgeId = (typeof AGE_IDS)[number];
 
@@ -79,6 +93,8 @@ export const BUILDING_IDS = [
   'granary',
   'cistern',
   'storehouse',
+  'field',
+  'pen',
 ] as const;
 export type BuildingId = (typeof BUILDING_IDS)[number];
 
@@ -86,6 +102,7 @@ export const BUILDING_CATEGORY_IDS = [
   'camp',
   'housing',
   'gathering',
+  'farming',
   'workshop',
   'storage',
 ] as const;
@@ -93,3 +110,40 @@ export type BuildingCategoryId = (typeof BUILDING_CATEGORY_IDS)[number];
 
 export const WORLD_SIZE_IDS = ['small', 'medium', 'large'] as const;
 export type WorldSizeId = (typeof WORLD_SIZE_IDS)[number];
+
+/** What survivors get better at by doing it. */
+export const SKILL_IDS = [
+  'construction',
+  'woodcutting',
+  'mining',
+  'foraging',
+  'fishing',
+  'crafting',
+  'farming',
+  'herding',
+  'labour',
+] as const;
+export type SkillId = (typeof SKILL_IDS)[number];
+
+/**
+ * A survivor's current trade, decided by the job they hold. `labourer` is anyone without a
+ * job; `builder` is anyone assigned to a construction site.
+ */
+export const PROFESSION_IDS = [
+  'labourer',
+  'builder',
+  'woodcutter',
+  'stonecutter',
+  'forager',
+  'fisher',
+  'waterCarrier',
+  'clayDigger',
+  'toolmaker',
+  'farmer',
+  'herder',
+] as const;
+export type ProfessionId = (typeof PROFESSION_IDS)[number];
+
+/** Crops a field can grow. */
+export const CROP_IDS = ['wheat', 'vegetables'] as const;
+export type CropId = (typeof CROP_IDS)[number];

@@ -47,6 +47,8 @@ test('offline single-player: world renders and the simulation clock advances', a
   await startGame(page, { seed: 'e2e-offline' });
   await expect(page.getByTestId('calendar')).toContainText('Spring');
   await expect(page.getByTestId('game-canvas')).toBeVisible();
+  // The weather and the temperature show beside the clock.
+  await expect(page.getByTestId('weather')).toHaveText(/^\S.* · -?\d+ °C$/);
 
   const start = await clockMinutes(page);
   await expect.poll(() => clockMinutes(page), { timeout: 10_000 }).toBeGreaterThan(start + 5);
@@ -110,6 +112,36 @@ test('in-game menu pauses the game and can exit to the main menu', async ({ page
   await expect(page.getByRole('heading', { name: 'Frontier' })).toBeVisible();
 });
 
+test('saving: a saved game continues from the main menu', async ({ page }) => {
+  await startGame(page, { seed: 'e2e-save' });
+  await page.getByRole('button', { name: '4×' }).click();
+  await expect.poll(() => clockMinutes(page), { timeout: 15_000 }).toBeGreaterThan(7 * 60 + 20);
+
+  await page.keyboard.press('Escape'); // the menu pauses the game
+  await expect(page.getByTestId('save-status')).toContainText('Not saved yet');
+  await page.getByTestId('save-game').click();
+  await expect(page.getByText('Game saved')).toBeVisible();
+  await expect(page.getByTestId('save-status')).toContainText('Last saved just now');
+  const savedAt = await page.getByTestId('clock').textContent();
+  await page.getByRole('button', { name: 'Save and exit to main menu' }).click();
+
+  // Continue resumes exactly where the game was saved, still paused.
+  await expect(page.getByRole('heading', { name: 'Frontier' })).toBeVisible();
+  await page.getByTestId('continue').click();
+  await expect(page.getByTestId('clock')).toHaveText(savedAt ?? '', { timeout: 30_000 });
+  await expect(page.getByTestId('pause-button')).toHaveText('Paused');
+
+  // The load screen lists the save and can delete it.
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Save and exit to main menu' }).click();
+  await page.getByTestId('load-game').click();
+  await expect(page.getByTestId('save-row')).toHaveCount(1);
+  await expect(page.getByTestId('save-row')).toContainText('Settlement “e2e-save”');
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await page.getByRole('button', { name: 'Delete for good' }).click();
+  await expect(page.getByTestId('no-saves')).toBeVisible();
+});
+
 test('server-hosted simulation: clock is driven by the game server', async ({ page }) => {
   await startGame(page, { seed: 'e2e-server', server: true });
   const start = await clockMinutes(page);
@@ -150,6 +182,9 @@ test('construction: place a building, watch it built, then put it to work', asyn
   await page.getByTestId('build-woodcutter').click();
   const hint = page.getByTestId('placement-hint');
   await expect(hint).toBeVisible();
+  await expect(page.getByTestId('placement-legend')).toHaveText(
+    'Green tiles fit it: the brighter, the more wood within reach.',
+  );
 
   // Sweep the pointer outwards from the camp until the shared placement check accepts a site.
   const box = (await page.getByTestId('game-canvas').boundingBox())!;
@@ -185,7 +220,42 @@ test('construction: place a building, watch it built, then put it to work', asyn
   await expect(page.getByTestId('building-worker-count')).toHaveText('2 / 2');
   await expect(page.getByTestId('idle-survivors')).toContainText('6');
 
-  // Workers can be taken off the job.
-  await page.getByRole('button', { name: 'Remove a worker' }).click();
+  // The workers are named; one fewer can be wanted, and the newest hire goes back to idle.
+  await expect(page.getByTestId('building-worker-names').getByRole('button')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Want one worker fewer' }).click();
   await expect(page.getByTestId('building-worker-count')).toHaveText('1 / 2');
+  await expect(page.getByTestId('building-worker-target')).toHaveText('1 wanted');
+
+  // It will move itself to fresh trees when these run out, unless told not to.
+  const autoMove = page.getByTestId('building-auto-relocate');
+  await expect(autoMove).toBeChecked();
+  await autoMove.click();
+  await expect(autoMove).not.toBeChecked();
+});
+
+test('survivors: list the population and inspect one', async ({ page }) => {
+  await startGame(page, { seed: 'e2e-people' });
+  await expect(page.getByTestId('survivors')).toContainText('8');
+
+  await page.keyboard.press('KeyP');
+  const population = page.getByTestId('population-panel');
+  await expect(population).toBeVisible();
+  await expect(page.getByTestId('population-summary')).toContainText('8 survivors');
+  const rows = page.getByTestId('population-row');
+  await expect(rows).toHaveCount(8);
+  const name = (await rows.first().locator('td').first().innerText()).trim();
+
+  // Choosing a row selects that survivor and shows everything about them.
+  await rows.first().click();
+  const panel = page.getByTestId('survivor-panel');
+  await expect(panel).toBeVisible();
+  await expect(page.getByTestId('survivor-name')).toHaveText(name);
+  await expect(page.getByTestId('survivor-profession')).toHaveText('Labourer');
+  await expect(page.getByTestId('survivor-needs').locator('li')).toHaveCount(6);
+  await expect(page.getByTestId('survivor-skills').locator('li')).toHaveCount(9);
+
+  await page.keyboard.press('Escape'); // closes the list
+  await expect(population).toBeHidden();
+  await page.keyboard.press('Escape'); // then the selection
+  await expect(panel).toBeHidden();
 });

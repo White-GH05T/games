@@ -20,11 +20,11 @@ Prisma 7.10, PostgreSQL 16, Vitest 5, Playwright 1.66.
 | 2   | 3D environment ✅  | Seeded world gen (biomes, rivers, lakes, mountains, deposits, POIs), chunked terrain, instanced trees/rocks, water, day/night lighting, minimap                 | Same seed ⇒ same map (tested); 256×256 map at 60 FPS budget      |
 | 3   | Core simulation ✅ | Calendar, resource definitions (all 14), stockpiles, capacity, production/consumption ledger, modifiers, HUD resource bar                                       | Ledger tests; HUD shows live sim values                          |
 | 4   | Construction ✅    | Placement with grid/collision/terrain validation, rotation, construction sites, costs, progress, upgrades, health, maintenance, demolition                      | Build → construct → operate loop playable                        |
-| 5   | Survivors          | Survivor entities with full attribute set, needs, professions/skills/XP, job assignment, A*/flow-field navigation, animated characters, selection/inspect panel | 100 survivors self-organize; tick budget met                     |
-| 6   | Survival           | Agriculture (crops, irrigation, growth, harvest, husbandry, storage), seasons, weather affecting sim, health/disease/medicine, wildlife threats                 | Settlement can starve or thrive depending on choices             |
+| 5   | Survivors ✅       | Survivor entities with full attribute set, needs, professions/skills/XP, job assignment, A*/flow-field navigation, animated characters, selection/inspect panel | 100 survivors self-organize; tick budget met                     |
+| 6   | Survival (6a–b ✅) | Agriculture (crops, irrigation, growth, harvest, husbandry, storage), seasons, weather affecting sim, health/disease/medicine, wildlife threats                 | Settlement can starve or thrive depending on choices             |
 | 7   | Exploration        | Fog of war, scouting, expeditions consuming supplies with risk outcomes, discoveries, territory expansion                                                       | Expedition loop playable and tested                              |
 | 8   | Combat             | Wildlife, bandits, factions, raids, walls/towers/guards/patrols, weapons, stat-based tactical resolution                                                        | Raids resolved purely by mechanics; balance tests                |
-| 9   | Progression        | Auth (JWT, guest), research tree (4 ages), difficulty, save/load (local + cloud), autosave, migrations, achievements, campaign goals                            | Save round-trip and migration tests; full Age 1→4 path reachable |
+| 9   | Progression        | Auth (JWT, guest), research tree (4 ages), difficulty, save/load (local ✅ + cloud), autosave ✅, migrations, achievements, campaign goals                      | Save round-trip and migration tests; full Age 1→4 path reachable |
 | 10  | Multiplayer        | Colyseus co-op rooms, lobby, invitations, roles/permissions, authoritative sim, delta sync, reconnection                                                        | 4-player co-op session over network; reconnection test           |
 | 11  | Advanced MP        | Competitive worlds, territories, trading, alliances, diplomacy, configurable PvP                                                                                | Competitive session playable end to end                          |
 | 12  | Polish & ship      | Art pass, audio, animation, performance tuning, accessibility, full e2e suite, Vercel + backend deployment                                                      | Production deployment live                                       |
@@ -276,6 +276,197 @@ phases add gameplay instead of rewiring the foundation.
 - Tool wear for gathering buildings beyond their daily upkeep, and per-profession output
   (Phase 5).
 - Moving a building, repairing on demand, and building damage from threats (Phase 8).
+
+## Phase 5 — Survivors ✅ (complete)
+
+### Delivered
+
+- **Survivor data** (`packages/game-data`, data version 5): seven skills, nine professions
+  (each production building names the profession it employs), and a survivors block with
+  names, ages, skill levels and their work-speed bonus, walking speed, the need rates,
+  thresholds, meal times and bedtimes, mood effects, immigration rules and the pathfinding
+  budget. Validation checks that every job has a trade, that builders train construction,
+  that survivors are awake through working hours, and more.
+- **Survivors** (`packages/simulation/src/survivors`): every survivor has a unique id, name,
+  age, health, hunger, thirst, energy, happiness, morale, profession, experience per skill,
+  current task, job, home and route. Skill levels come from hours of practice; work speed
+  combines skill, morale and tiredness.
+- **Job assignment** (`jobs.ts`): stable assignments; food and water buildings are staffed
+  first; each opening goes to the survivor with the most practice in that trade; whoever is
+  left builds sites in order, the best builders first. The player sets how many workers a
+  building wants (`setWorkers` now sets a target); assignment fills it as people are free.
+  Homes are handed out from buildings with free beds.
+- **Daily routine**: work 07:00–18:00 at the job or site, home in the evening, asleep from
+  21:00 to 06:00; the exhausted rest. Labour is real: a building produces from the
+  worker-hours of survivors standing at it, and a site is built by the builder-hours of
+  builders present. Gatherers walk to the trees, bushes or rocks they harvest; fishers work
+  from the hut.
+- **Navigation** (`navigation.ts`): a cost grid from terrain and buildings (camp and
+  stockpile yard can be walked through, other buildings cannot, water cannot), and A* with
+  an octile heuristic, no corner cutting, goal rectangles and its own binary heap. Searches
+  share a per-tick node budget, so a burst of requests is spread over ticks. A route is a
+  list of corners with arrival times: position is a pure function of the tick, so the
+  server only checks arrival and the client interpolates smoothly between deltas.
+  Unreachable workplaces are flagged and the building says so.
+- **Needs**: hunger and thirst rise every hour; meals at 07:00, 12:00 and 19:00 relieve them
+  in proportion to the rations available. Energy falls with work and walking and recovers
+  with rest and sleep (better in a bed). Severe hunger or thirst and cold nights (worse
+  without a bed) cost health; the well fed heal. Survivors die of starvation, dehydration or
+  exposure, and the settlement mourns.
+- **Mood**: happiness moves towards a target set by beds, food, water, rest, warmth, health
+  and employment; morale follows happiness, less grief. Morale changes work speed.
+- **Newcomers**: at midday, a settlement with free beds, three days of food and water and
+  good morale attracts one or two survivors, who walk in from the edge of the clearing.
+- **Regrowth**: berry bushes and fish shoals recover a little each day.
+- **Protocol 5**: snapshots carry survivors; deltas carry changed survivors and the ids of
+  those who died. Events: survivor died, survivors arrived.
+- **Client**: animated low-poly figures (one thin-instanced mesh per body part, shirts in the
+  colour of the profession) that walk, chop, build, stand and sleep, and face the way they
+  last walked; people with an indoor home disappear inside at night. Click a survivor to
+  select it (a ring marks it); the survivor panel shows the task, destination, needs,
+  skills, job and home. The population list (P) shows everyone with their job and needs.
+  The building panel names its workers and builders and sets the number wanted. The
+  resource bar shows morale; notifications report deaths and arrivals.
+- **Tests**: navigation (costs, walls, water, corners, budgets), routines, labour, needs,
+  death, newcomers, homelessness, regrowth, determinism; a hundred survivors with eight
+  buildings self-organize (staffed, building, fed, alive) within the tick budget (mean
+  < 4 ms per tick asserted; measured about 0.01 ms mean, 5 ms worst); HUD model tests; an e2e
+  test that opens the population list and inspects a survivor.
+
+### Deviations from the plan
+
+- **No flow fields yet.** A* with a shared budget handles 100+ survivors well inside the tick
+  budget, so flow fields and hierarchical paths wait until larger maps or crowds need them.
+- **Meals are eaten wherever the survivor is**: no walking to a kitchen, and no hauling of
+  goods between buildings; production goes straight into shared storage.
+- **Routes are fixed when planned**: a building placed across a route mid-walk is walked
+  through until the next route.
+- **Gathering takes from the nearest nodes in range**, as in Phase 4, not exactly from the
+  node a worker stands at; workers spread over the nearest few so it looks right.
+- **Survivors are objects in a list**, not struct-of-arrays stores: at the population sizes
+  tested this costs nothing measurable.
+- **Characters are procedural**, not a skinned base model; poses are computed per frame.
+- **Regrowth** of berries and fish was added for balance, and the starting-survivor limit was
+  raised to 200 for tests and benchmarks.
+
+### Pending (moved to later phases)
+
+- Medicine, disease and injuries (Phase 6); food types and diet quality (Phase 6).
+- Ageing, births and family ties (Phase 9 or later).
+- Manual job assignment of a named survivor, priorities between buildings (Phase 12 polish).
+- Hauling and carriers between storage buildings (later, if storage becomes local).
+- Tool wear for gathering buildings beyond their daily upkeep (Phase 6).
+
+## Phase 6 — Survival (in progress)
+
+Built in four parts, each shipped when complete: **6a weather and seasons ✅**, **6b farming
+and husbandry ✅**, 6c health and medicine, 6d wildlife threats.
+
+### Delivered so far (6a — weather and seasons)
+
+- **Weather data** (`packages/game-data`, data version 6): nine kinds of weather (clear,
+  overcast, fog, rain, storm, heatwave, snow, blizzard, cold snap), each with a temperature
+  offset, spell length, effects on work speed, walking speed, crop growth (used from 6b),
+  water collection, spoilage, building wear and mood, a warning flag and visual settings;
+  per-season weights; the daily temperature swing. Heating is now by temperature
+  (`comfortC`, `fuelPerDegreeHour`), with an exposure threshold for bitter cold.
+- **Simulation** (`weather/`, `weatherSystem`): weather comes in spells drawn on the hour
+  from the season's weights with its own RNG stream; the end of a spell is never sent to
+  clients. Temperature is a pure function of the tick and the weather (season base, weather
+  offset, warmest at 15:00 and coldest at 05:00), using only exactly-rounded arithmetic.
+- **Effects**: night heating burns fuel in proportion to how far the temperature is below
+  comfort, so winter nights and cold snaps cost far more than spring; survivors work and walk
+  slower in rain, snow, fog, heatwaves and storms; storms and blizzards wear buildings down
+  (never below 1 health); rain fills water collectors and frost slows them; heatwaves speed
+  spoilage (a weather modifier in the ledger); bad weather lowers happiness; below the
+  exposure threshold anyone outdoors loses health even by day, and idle survivors stay in.
+- **Protocol 6**: snapshots carry the weather; deltas carry it when it changes. Event:
+  weather changed.
+- **Client**: rain, snow, cloud cover, fog and lightning (particles in a box that follows the
+  camera, eased between kinds; fewer particles on low quality); the weather and temperature
+  beside the clock; warnings for storms, heatwaves, blizzards and cold snaps; the heat
+  outlook and ledger modifiers follow the current weather.
+- **Tests**: temperature curve and seasons, heating by temperature, spells per season and
+  determinism, storm wear, slower work and walking, exposure in bitter cold; e2e checks the
+  weather readout.
+
+### Delivered so far (6b — farming and husbandry)
+
+- **Data** (data version 7): crops (wheat for grain, vegetables) with grow time, yield per
+  tile, planting and harvest labour, sowing seasons, a frost-kill temperature and colours;
+  farming rules (minimum soil fertility, yield across fertility, ripe-crop loss per day);
+  two new buildings in a new Farming category: the **crop field** (4×4, walkable; upgrades
+  to an irrigated field with a wider irrigation reach) and the **sheep pen** (upgrades to a
+  sheepfold); farming and herding skills and the farmer and herder professions. Validation
+  checks crops yield food, herds feed on food and start within capacity, and every level of
+  a farm building keeps the same production type.
+- **Fields**: soil fertility and irrigation (water within reach) are measured when the field
+  is built; fields cannot be placed on soil too poor to farm. A field goes fallow → planting
+  (farmers' labour) → growing (hourly, faster with irrigation, good weather and farmers
+  tending it) → ripe → harvest (labour, into storage) → fallow. Yield depends on fertility,
+  difficulty and condition. Frost below a crop's threshold kills it; ripe crops left in the
+  field rot a little each day. Crops are sown only in their seasons, so winter food must be
+  stored.
+- **Herds**: a pen starts with two animals. Herders' care is counted through the day; at
+  midnight the herd eats from storage (ledger source "Livestock feed"), gives wool (clothing)
+  in proportion to care, may breed when fed and cared for (its own RNG stream), loses an
+  animal when hungry, and surplus beyond capacity is slaughtered for meat.
+- **Protocol 7**: `setCrop` command (refused while a crop is in the ground); building views
+  carry field and herd state. Events: harvest completed, crop failed.
+- **Client**: field model (soil, furrows, crops coloured from young to ripe, ditches when
+  irrigated) and pen model (fence, shelter, trough, one sheep per animal); field panel with
+  crop choice, stage and progress, fertility and irrigation; herd panel with animals,
+  feeding and care; harvest and frost notifications; poor-soil placement hint.
+- **Tests**: poor soil, a full sow-to-harvest cycle, irrigation and tending speeding growth,
+  frost, crop-change rules, a herd breeding to capacity and being slaughtered, a starving
+  herd dwindling; e2e counts the new skills.
+- **Deviations**: farming is available from the primitive age (research arrives in Phase 9),
+  so grain and vegetables now unlock in the primitive age; herds feed straight from shared
+  storage, with no hauling.
+
+## Delivered early: local saving and skipping the night
+
+Requested by the player ahead of Phase 9; built between 6b and 6c.
+
+- **Saving** (`packages/simulation/src/save.ts`): `Simulation.save()` captures the full state
+  and RNG streams; `Simulation.load()` regenerates the world from the seed, checks its hash
+  and restores the game exactly (tested: a loaded game stays hash-identical to one that
+  never stopped). Save format version 1 with a migration chain ready for later phases;
+  damaged, newer or incompatible saves are refused with a reason.
+- **In the browser**: each game saves to its own slot in local storage — from the in-game
+  menu, when exiting, and automatically every midnight. The main menu's **Continue**
+  resumes the latest save and **Load game** lists, loads and deletes saves. Games hosted on
+  the game server cannot be saved yet.
+- **Skip night**: after sunset a "Skip night" button (or N) fast-forwards to sunrise in about
+  two seconds. It is a simulation command, so the night is simulated in full (meals,
+  heating, frost, births) — only faster — and works the same on the game server. Pausing
+  stops it.
+- **Protocol 8, data version 8**: `skipNight` command, `clock.skipping`,
+  `timing.nightSkipTicksPerSecond`.
+- **Tests**: save round-trip and continued play, refused saves, worker save/load messages,
+  save slots and full storage, night skip timing and determinism; e2e saves, continues and
+  deletes a game.
+- **Pending (Phase 9)**: cloud saves and accounts, saves for server-hosted games.
+
+## Delivered early: moving exhausted gatherers, placement overlay
+
+Requested by the player; built between 6b and 6c.
+
+- **Auto-move**: gathering buildings (woodcutter, quarry, forager, …) whose reach is
+  emptied move themselves at midnight to the best valid site within 30 tiles of the camp
+  (most resources for the walk): a new one is ordered and paid for, keeping its wanted
+  workers, and the old one is demolished for half its cost back. On by default, with a
+  per-building toggle and a "Move now" button; when it cannot move (no site, not enough
+  stock) the player is told once and it retries each night.
+- **Suitability overlay**: while placing, every tile around the view where the building
+  would fit is tinted green, brighter where more resources are in reach (or the soil is
+  richer, for fields). It uses the simulation's own placement check, so it never disagrees.
+- **Save format 2** (migration from 1 tested), protocol 9, data version 9
+  (`construction.relocationRadius`); commands `setAutoRelocate`, `relocateBuilding`;
+  events `buildingRelocated`, `relocationBlocked`.
+- **Tests**: automatic move and its cost, keeping settings, switched off, blocked by stock
+  and announced once, manual move, migration; overlay tiles match the placement check and
+  are graded; e2e checks the legend and the toggle.
 
 ---
 

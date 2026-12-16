@@ -59,6 +59,30 @@ describe('client settlement model', () => {
     expect(outcomes.size).toBeGreaterThan(3);
   });
 
+  it('marks exactly the tiles where pointing would place validly, graded by value', () => {
+    const sim = settledSim();
+    const model = new SettlementModel(sim.world, gameData, 'primitive');
+    model.setBuildings(sim.buildings());
+    const { start } = sim.world;
+    const def = gameData.buildings.woodcutter;
+    const tiles = model.suitableTiles('woodcutter', 0, start, 12);
+    expect(tiles.length).toBeGreaterThan(10);
+    const marked = new Set(tiles.map((t) => `${t.x},${t.z}`));
+    for (let z = start.z - 12; z <= start.z + 12; z++) {
+      for (let x = start.x - 12; x <= start.x + 12; x++) {
+        if ((x - start.x) ** 2 + (z - start.z) ** 2 > 144) continue;
+        const a = anchorAt(def, 0, x, z);
+        expect(marked.has(`${x},${z}`)).toBe(sim.checkPlacement('woodcutter', a.x, a.z, 0).ok);
+      }
+    }
+    // Woodcutters are graded by the trees in reach: the best spot is full strength.
+    const strengths = tiles.map((t) => t.strength);
+    expect(Math.max(...strengths)).toBe(1);
+    expect(Math.min(...strengths)).toBeLessThan(1);
+    // Buildings that gather nothing are simply allowed or not.
+    expect(model.suitableTiles('shelter', 0, start, 8).every((t) => t.strength === 1)).toBe(true);
+  });
+
   it('finds buildings by tile and outlines their footprint', () => {
     const sim = settledSim();
     const model = new SettlementModel(sim.world, gameData, 'primitive');

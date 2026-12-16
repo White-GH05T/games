@@ -22,6 +22,7 @@ export const CATEGORY_LABELS: Record<BuildingCategoryId, string> = {
   camp: 'Camp',
   housing: 'Housing',
   gathering: 'Gathering',
+  farming: 'Farming',
   workshop: 'Workshops',
   storage: 'Storage',
 };
@@ -38,14 +39,18 @@ export const STATUS_INFO: Record<BuildingStatus, StatusInfo> = {
   waitingForBuilders: {
     label: 'Waiting for builders',
     tone: 'warning',
-    hint: 'Idle survivors build between 07:00 and 18:00. Free some workers to speed it up.',
+    hint: 'Survivors without a job build between 07:00 and 18:00. Lower the workers wanted elsewhere to free some.',
   },
   operating: { label: 'Working', tone: 'good' },
-  noWorkers: { label: 'No workers', tone: 'warning', hint: 'Assign workers to start production.' },
+  noWorkers: {
+    label: 'No workers',
+    tone: 'warning',
+    hint: 'Nobody is free for these jobs. Raise the workers wanted, or wait for newcomers.',
+  },
   exhausted: {
     label: 'Nothing left to gather',
     tone: 'danger',
-    hint: 'Everything in range has been harvested. Build anew closer to fresh resources.',
+    hint: 'Everything in range has been harvested. It moves itself at midnight if "Move when resources run out" is on, or press Move now.',
   },
   missingInputs: {
     label: 'Missing materials',
@@ -56,6 +61,22 @@ export const STATUS_INFO: Record<BuildingStatus, StatusInfo> = {
     label: 'Storage full',
     tone: 'warning',
     hint: 'Build storage for what this building produces.',
+  },
+  unreachable: {
+    label: 'Unreachable',
+    tone: 'danger',
+    hint: 'Survivors cannot find a way here. It is tried again when buildings change and at midnight.',
+  },
+  fallow: {
+    label: 'Fallow',
+    tone: 'neutral',
+    hint: 'Nothing can be sown this season. Planting starts when the season allows the chosen crop.',
+  },
+  growing: { label: 'Growing', tone: 'good' },
+  empty: {
+    label: 'No animals',
+    tone: 'danger',
+    hint: 'The flock is gone. Demolish and rebuild the pen to catch new animals.',
   },
   passive: { label: 'In use', tone: 'good' },
 };
@@ -128,6 +149,10 @@ export function describeProduction(data: GameData, production: ProductionDef): s
       return `Collects ${data.resources[production.resource].name.toLowerCase()} · ${production.perWorkerHour} per worker-hour`;
     case 'craft':
       return `Makes ${amounts(data, production.outputs)} from ${amounts(data, production.inputs)} every ${production.workerHours} worker-hours`;
+    case 'farm':
+      return `Grows crops · irrigated by water within ${production.irrigationRadius} tiles (+${Math.round((production.irrigatedGrowth - 1) * 100)}% growth) · tending adds up to +${Math.round(production.tendedGrowth * 100)}%`;
+    case 'husbandry':
+      return `Keeps up to ${production.capacity} ${production.animal.toLowerCase()} · ${amounts(data, production.productsPerAnimalPerDay)} each per day · surplus gives ${amounts(data, production.slaughter)}`;
   }
 }
 
@@ -148,9 +173,11 @@ export function describeLevel(data: GameData, level: BuildingLevel): string[] {
 
 export interface Labour {
   survivors: number;
-  /** Assigned to building jobs. */
+  /** Employed in building jobs. */
   workers: number;
-  /** Free to build (and, from Phase 5, to do other work). */
+  /** Assigned to construction sites. */
+  builders: number;
+  /** Neither employed nor building. */
   idle: number;
   /** Beds in finished buildings. */
   housing: number;
@@ -162,12 +189,20 @@ export function labour(
   survivors: number,
 ): Labour {
   let workers = 0;
+  let builders = 0;
   let housing = 0;
   for (const b of buildings) {
     workers += b.workers;
+    builders += b.builders;
     housing += data.buildings[b.type].levels[b.level - 1]?.housing ?? 0;
   }
-  return { survivors, workers, idle: Math.max(0, survivors - workers), housing };
+  return {
+    survivors,
+    workers,
+    builders,
+    idle: Math.max(0, survivors - workers - builders),
+    housing,
+  };
 }
 
 /** The level whose numbers apply now (undefined while the first construction runs). */
@@ -177,3 +212,26 @@ export const currentLevel = (data: GameData, b: BuildingView): BuildingLevel | u
 /** The next level, if the building can be upgraded. */
 export const nextLevel = (data: GameData, b: BuildingView): BuildingLevel | undefined =>
   data.buildings[b.type].levels[b.level];
+
+export const FARM_STAGE_LABELS = {
+  fallow: 'Fallow',
+  planting: 'Planting',
+  growing: 'Growing',
+  ripe: 'Ripe, harvesting',
+} as const;
+
+/** Lines describing a field for its panel. */
+export function farmLines(data: GameData, farm: NonNullable<BuildingView['farm']>): string[] {
+  const crop = data.crops[farm.crop];
+  const lines = [
+    `Soil fertility ${farm.fertility} of 100 · ${farm.irrigated ? 'irrigated' : 'not irrigated'}`,
+  ];
+  if (farm.stage === 'ripe')
+    lines.push(
+      `${farm.yieldLeft} ${data.resources[crop.resource].name.toLowerCase()} still in the field`,
+    );
+  lines.push(
+    `${crop.name}: sown in ${crop.plantSeasons.join(', ')} · ripens in about ${crop.growDays} days · killed by frost below ${crop.frostKillC} °C`,
+  );
+  return lines;
+}

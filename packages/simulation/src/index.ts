@@ -21,3 +21,8 @@ export * from './buildings/buildings.js';
 export * from './buildings/placement.js';
 export * from './buildings/operations.js';
 export * from './commands.js';
+export * from './survivors/survivors.js';
+export * from './survivors/routes.js';
+export * from './survivors/navigation.js';
+export * from './weather/weather.js';
+export * from './save.js';

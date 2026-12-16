@@ -146,6 +146,7 @@ export const nodeKinds: Record<NodeKindId, NodeKindDef> = {
     resource: 'food',
     amount: { min: 6, max: 14 },
     blocking: false,
+    regrowPerDay: 0.1,
   },
   rock: {
     id: 'rock',
@@ -174,6 +175,7 @@ export const nodeKinds: Record<NodeKindId, NodeKindDef> = {
     resource: 'food',
     amount: { min: 20, max: 45 },
     blocking: false,
+    regrowPerDay: 0.08,
   },
 };
 

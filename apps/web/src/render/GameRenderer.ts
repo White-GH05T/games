@@ -7,7 +7,7 @@ import { ShadowGenerator } from '@babylonjs/core/Lights/Shadows/shadowGenerator'
 import { Color3, Color4 } from '@babylonjs/core/Maths/math.color';
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { Scene } from '@babylonjs/core/scene';
-import type { GameData, SeasonId } from '@frontier/game-data';
+import type { GameData, SeasonId, WeatherKindDef } from '@frontier/game-data';
 import { footprintSize, type World } from '@frontier/simulation';
 import type { GraphicsQuality, RendererPreference } from '../state/settingsStore';
 import { createEngine, type CreatedEngine } from './createEngine';
@@ -15,7 +15,11 @@ import type { Daylight } from './daylight';
 import { IsoCameraController, type CameraInputSettings } from './IsoCameraController';
 import { pickTile, surfaceHeightAt, type Vec3 } from './world/terrainPick';
 import { BuildingsView, type GhostSpec } from './world/BuildingsView';
+import { SuitabilityOverlay } from './world/SuitabilityOverlay';
+import type { SuitableTile } from '../game/placementModel';
 import { FootprintMarker, type TileRect } from './world/FootprintMarker';
+import { FIGURE_HEIGHT, SurvivorsView } from './world/SurvivorsView';
+import { WeatherView } from './world/WeatherView';
 import { WorldView } from './world/WorldView';
 
 const QUALITY: Record<GraphicsQuality, { maxDpr: number; shadowMapSize: number | null }> = {
@@ -26,6 +30,9 @@ const QUALITY: Record<GraphicsQuality, { maxDpr: number; shadowMapSize: number |
 
 /** Pointer travel (px) below which a press-release counts as a click, not a drag. */
 const CLICK_SLOP_PX = 5;
+/** Screen distance (px) within which a click picks a survivor. */
+/** Least half-width of a survivor's clickable body in CSS pixels, however far out the camera is. */
+const SURVIVOR_PICK_PX = 6;
 
 export interface RendererOptions {
   renderer: RendererPreference;
@@ -35,9 +42,17 @@ export interface RendererOptions {
   onHover?: (tile: number | null) => void;
   /**
    * Called when the player clicks (without dragging). `tile` is null off the map;
-   * `secondary` is a right click; `shift` whether Shift was held.
+   * `survivor` the survivor clicked, if any; `secondary` is a right click; `shift`
+   * whether Shift was held.
    */
-  onClick?: (click: { tile: number | null; secondary: boolean; shift: boolean }) => void;
+  onClick?: (click: ClickInfo) => void;
+}
+
+export interface ClickInfo {
+  tile: number | null;
+  survivor: number | null;
+  secondary: boolean;
+  shift: boolean;
 }
 
 /** Ground-plane polygon covered by the view, in tile coordinates (for the minimap). */
@@ -51,10 +66,14 @@ export class GameRenderer {
   readonly camera: IsoCameraController;
   readonly worldView: WorldView;
   readonly buildingsView: BuildingsView;
+  readonly survivorsView: SurvivorsView;
+  private readonly weatherView: WeatherView;
+  private dayFactor = 1;
   /** Hover and selection outline. */
   private readonly marker: FootprintMarker;
   /** Footprint of a building being placed. */
   private readonly placementMarker: FootprintMarker;
+  private readonly suitability: SuitabilityOverlay;
   private readonly sun: DirectionalLight;
   private readonly ambient: HemisphericLight;
   private shadows: ShadowGenerator | null = null;
@@ -87,8 +106,11 @@ export class GameRenderer {
     this.sun.shadowMaxZ = 400;
     this.worldView = new WorldView(scene, world, data);
     this.buildingsView = new BuildingsView(scene, world, data);
+    this.survivorsView = new SurvivorsView(scene, world, data);
+    this.weatherView = new WeatherView(scene);
     this.marker = new FootprintMarker(scene, world, 'marker');
     this.placementMarker = new FootprintMarker(scene, world, 'placement-marker');
+    this.suitability = new SuitabilityOverlay(scene, world);
     this.setQuality(options.quality);
     window.addEventListener('resize', this.onResize);
     this.bindPointer();
@@ -121,6 +143,7 @@ export class GameRenderer {
       const dt = this.engine.getDeltaTime() / 1000;
       beforeFrame(dt);
       this.camera.update(dt);
+      this.weatherView.update(dt, this.camera.camera.target, this.dayFactor);
       this.followShadows();
       this.worldView.update(dt);
       this.updateHover();
@@ -128,16 +151,35 @@ export class GameRenderer {
     });
   }
 
+  /** Lights the scene for the time of day, dimmed and greyed by the weather. */
   applyDaylight(light: Daylight): void {
+    const { clouds, fog, flash } = this.weatherView.sky;
+    this.dayFactor = light.dayFactor;
     const d = light.lightDirection;
     this.sun.direction.set(d.x, d.y, d.z);
-    this.sun.intensity = light.lightIntensity;
+    this.sun.intensity = light.lightIntensity * (1 - 0.65 * clouds);
     this.sun.diffuse.set(...light.lightColor);
-    this.ambient.intensity = light.ambientIntensity;
-    this.ambient.diffuse.set(...light.skyColor);
-    this.ambient.groundColor.set(...light.groundColor);
+    this.ambient.intensity = light.ambientIntensity * (1 - 0.35 * clouds) + flash * 1.4;
     const [r, g, b] = light.skyColor;
-    this.scene.clearColor = new Color4(r * 0.55, g * 0.55, b * 0.6, 1);
+    // Overcast skies are greyer and darker.
+    const lum = ((r + g + b) / 3) * 0.7;
+    const grey = (c: number) => c + (lum - c) * clouds * 0.85;
+    this.ambient.diffuse.set(grey(r), grey(g), grey(b));
+    this.ambient.groundColor.set(...light.groundColor);
+    const sky = new Color4(grey(r) * 0.55, grey(g) * 0.55, grey(b) * 0.6, 1);
+    this.scene.clearColor = sky;
+    if (fog > 0.01) {
+      this.scene.fogMode = Scene.FOGMODE_EXP2;
+      this.scene.fogDensity = 0.022 * fog;
+      this.scene.fogColor.set(sky.r * 1.3, sky.g * 1.3, sky.b * 1.3);
+    } else {
+      this.scene.fogMode = Scene.FOGMODE_NONE;
+    }
+  }
+
+  /** Shows the weather (purely visual). */
+  setWeather(kind: WeatherKindDef | null): void {
+    this.weatherView.setWeather(kind);
   }
 
   setSeason(season: SeasonId): void {
@@ -161,6 +203,17 @@ export class GameRenderer {
       { x: preview.x, z: preview.z, w, d },
       preview.valid ? 'valid' : 'invalid',
     );
+  }
+
+  /** Tints the tiles where the building being placed fits (null hides them). */
+  setSuitability(tiles: readonly SuitableTile[] | null): void {
+    this.suitability.show(tiles);
+  }
+
+  /** The tile the camera looks at. */
+  viewCentre(): { x: number; z: number } {
+    const target = this.camera.camera.target;
+    return { x: Math.floor(target.x), z: Math.floor(target.z) };
   }
 
   /** Ground area visible on screen, as tile coordinates, clockwise from bottom-left. */
@@ -201,7 +254,9 @@ export class GameRenderer {
       this.shadows = shadows;
     }
     this.buildingsView.setShadowGenerator(this.shadows);
+    this.survivorsView.setShadowGenerator(this.shadows);
     this.sun.shadowEnabled = shadowMapSize !== null;
+    this.weatherView.setQuality(quality);
     this.sun.specular = Color3.Black();
   }
 
@@ -215,7 +270,10 @@ export class GameRenderer {
     this.shadows?.dispose();
     this.marker.dispose();
     this.placementMarker.dispose();
+    this.suitability.dispose();
     this.buildingsView.dispose();
+    this.survivorsView.dispose();
+    this.weatherView.dispose();
     this.worldView.dispose();
     this.scene.dispose();
     this.engine.dispose();
@@ -249,6 +307,42 @@ export class GameRenderer {
       this.camera.camera.getProjectionMatrix(),
     );
     return { origin: ray.origin, direction: ray.direction };
+  }
+
+  /** The survivor drawn nearest a screen point (CSS pixels), within a small radius. */
+  survivorAt(cssX: number, cssY: number): number | null {
+    const width = this.engine.getRenderWidth();
+    const height = this.engine.getRenderHeight();
+    const scaleX = width / Math.max(1, this.canvas.clientWidth);
+    const scaleY = height / Math.max(1, this.canvas.clientHeight);
+    const transform = this.scene.getTransformMatrix();
+    const viewport = this.camera.camera.viewport.toGlobal(width, height);
+    const feet = new Vector3();
+    const head = new Vector3();
+    let best: number | null = null;
+    let bestDistance = Infinity;
+    for (const s of this.survivorsView.positions()) {
+      if (!s.visible) continue;
+      // The clickable area follows the figure from its feet to the top of its head, a
+      // little wider than the body, so clicks beside a crowd still reach the ground.
+      feet.set(s.x, s.y, s.z);
+      head.set(s.x, s.y + FIGURE_HEIGHT, s.z);
+      const a = Vector3.Project(feet, Matrix.IdentityReadOnly, transform, viewport);
+      const b = Vector3.Project(head, Matrix.IdentityReadOnly, transform, viewport);
+      if (a.z < 0 || a.z > 1) continue;
+      const ax = a.x / scaleX;
+      const ay = a.y / scaleY;
+      const bx = b.x / scaleX;
+      const by = b.y / scaleY;
+      const length = Math.hypot(bx - ax, by - ay);
+      const tolerance = Math.max(SURVIVOR_PICK_PX, length * 0.25);
+      const distance = distanceToSegment(cssX, cssY, ax, ay, bx, by);
+      if (distance <= tolerance && distance < bestDistance) {
+        bestDistance = distance;
+        best = s.id;
+      }
+    }
+    return best;
   }
 
   private tileAt(cssX: number, cssY: number): number | null {
@@ -294,9 +388,27 @@ export class GameRenderer {
       if (moved > CLICK_SLOP_PX) return;
       this.options.onClick?.({
         tile: this.tileAt(p.x, p.y),
+        survivor: press.button === 0 ? this.survivorAt(p.x, p.y) : null,
         secondary: press.button === 2,
         shift: e.shiftKey,
       });
     });
   }
+}
+
+/** Distance from (px, py) to the segment from (ax, ay) to (bx, by). */
+function distanceToSegment(
+  px: number,
+  py: number,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+): number {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const lengthSq = dx * dx + dy * dy;
+  const t =
+    lengthSq === 0 ? 0 : Math.min(1, Math.max(0, ((px - ax) * dx + (py - ay) * dy) / lengthSq));
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
 }

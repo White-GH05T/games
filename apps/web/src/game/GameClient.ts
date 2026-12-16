@@ -10,12 +10,14 @@ import {
   type SimEvent,
   type SimSnapshot,
   type SimulationHost,
+  type SurvivorView,
   type Unsubscribe,
+  type WeatherView,
   type World,
 } from '@frontier/simulation';
 import { config } from '../config';
 import { computeDaylight } from '../render/daylight';
-import { GameRenderer } from '../render/GameRenderer';
+import { GameRenderer, type ClickInfo } from '../render/GameRenderer';
 import type { GameLaunchConfig } from '../state/appStore';
 import { useHud } from '../state/hudStore';
 import { useSettings } from '../state/settingsStore';
@@ -23,11 +25,16 @@ import { useWorld } from '../state/worldStore';
 import { ClockModel } from './clockModel';
 import { anchorAt, nextRotation, SettlementModel } from './placementModel';
 import { LocalWorkerHost } from './hosts/LocalWorkerHost';
+import { listSaves, readSave, writeSave } from './saves';
 import { RemoteHost } from './hosts/RemoteHost';
 
 /** HUD refresh interval. The HUD shows minutes; it never needs per-frame updates. */
 const HUD_INTERVAL_MS = 250;
 const FPS_INTERVAL_MS = 500;
+/** How far around the view centre the placement overlay marks suitable tiles. */
+const SUITABILITY_RADIUS = 26;
+/** The overlay is recomputed when the view centre moves this many tiles. */
+const SUITABILITY_STEP = 6;
 
 const seasonName = (id: string): string => gameData.seasons.find((s) => s.id === id)?.name ?? id;
 const buildingName = (type: BuildingId): string => gameData.buildings[type].name;
@@ -76,6 +83,17 @@ export class GameClient {
   private difficulty: SimSnapshot['difficulty'] = 'normal';
   private settlement: SettlementModel | null = null;
   private world: World | null = null;
+  /** Survivors by id, merged from the snapshot and every delta. */
+  private readonly survivors = new Map<number, SurvivorView>();
+  /** Survivors changed since the store was last refreshed (it refreshes with the HUD). */
+  private survivorsDirty = false;
+  /** Save slot this game writes to. */
+  private saveId = '';
+  private saving: Promise<boolean> | null = null;
+  /** Bumped when buildings or nodes change, so the placement overlay is recomputed. */
+  private settlementRevision = 0;
+  /** What the placement overlay currently shows ('' when hidden). */
+  private suitabilityKey = '';
 
   private constructor(private readonly host: SimulationHost) {}
 
@@ -104,11 +122,19 @@ export class GameClient {
     hud.setLoading(
       launch.host === 'server' ? 'Connecting to the game server…' : 'Starting simulation…',
     );
-    const snapshot = await this.host.start({
-      seed: launch.seed,
-      difficulty: launch.difficulty,
-      worldSize: launch.worldSize,
-    });
+    this.saveId = launch.saveId;
+    let snapshot: SimSnapshot;
+    if (launch.resume) {
+      const save = readSave(launch.saveId);
+      if (!save || !this.host.load) throw new Error('This save could not be found.');
+      snapshot = await this.host.load(save);
+    } else {
+      snapshot = await this.host.start({
+        seed: launch.seed,
+        difficulty: launch.difficulty,
+        worldSize: launch.worldSize,
+      });
+    }
     if (this.disposed) return;
     if (
       snapshot.protocolVersion !== PROTOCOL_VERSION ||
@@ -144,17 +170,31 @@ export class GameClient {
     if (this.disposed) return;
     this.applyBuildings(snapshot.buildings);
     this.applyNodes(snapshot.nodes);
+    this.applySurvivors(snapshot.survivors, []);
 
-    const clock = new ClockModel(snapshot, gameData.timing.ticksPerSecond, performance.now());
+    const clock = new ClockModel(
+      snapshot,
+      gameData.timing.ticksPerSecond,
+      performance.now(),
+      gameData.timing.nightSkipTicksPerSecond,
+    );
     this.clock = clock;
     this.difficulty = snapshot.difficulty;
+    useHud
+      .getState()
+      .setSaving(!!this.host.save, listSaves().find((s) => s.id === this.saveId)?.savedAt ?? null);
     useHud.getState().setEconomy(snapshot.economy, snapshot.difficulty);
+    this.applyWeather(snapshot.weather);
     this.unsubscribers.push(
       this.host.onDelta((delta) => {
         clock.apply(delta, performance.now());
         if (delta.economy) useHud.getState().setEconomy(delta.economy, this.difficulty);
         if (delta.buildings) this.applyBuildings(delta.buildings);
         if (delta.nodes) this.applyNodes(delta.nodes);
+        if (delta.weather) this.applyWeather(delta.weather);
+        if (delta.survivors || delta.departed) {
+          this.applySurvivors(delta.survivors ?? [], delta.departed ?? []);
+        }
         for (const event of delta.events) this.handleEvent(event);
       }),
       this.host.onError((message) => useHud.getState().setError(message)),
@@ -168,7 +208,7 @@ export class GameClient {
     let lastHud = -Infinity;
     let lastFps = -Infinity;
     const renderer = this.renderer;
-    renderer.start(() => {
+    renderer.start((dt) => {
       const now = performance.now();
       const tick = clock.estimateTick(now);
       const calendar = calendarAt(Math.floor(tick), gameData);
@@ -176,11 +216,17 @@ export class GameClient {
       const season = gameData.seasons[calendar.seasonIndex] as SeasonDef;
       renderer.applyDaylight(computeDaylight(hour, season));
       renderer.setSeason(season.id);
+      renderer.survivorsView.update(tick, dt);
 
       if (now - lastHud >= HUD_INTERVAL_MS) {
         lastHud = now;
+        if (this.survivorsDirty) {
+          this.survivorsDirty = false;
+          useWorld.getState().setSurvivors([...this.survivors.values()]);
+        }
         useHud.getState().setTime(clock.current, calendar);
         useWorld.getState().setView(renderer.viewFootprint());
+        this.refreshSuitability();
       }
       if (useSettings.getState().showFps && now - lastFps >= FPS_INTERVAL_MS) {
         lastFps = now;
@@ -219,13 +265,29 @@ export class GameClient {
   /** Selects a tile (as if clicked) or clears the selection. */
   selectTile(tile: number | null): void {
     useWorld.getState().setSelection(tile === null ? null : { tile });
+    this.renderer?.survivorsView.setSelected(null);
     this.refreshPointer();
   }
 
   /** Selects a building or clears the selection. */
   selectBuilding(id: number | null): void {
     useWorld.getState().setSelection(id === null ? null : { building: id });
+    this.renderer?.survivorsView.setSelected(null);
     this.refreshPointer();
+  }
+
+  /** Selects a survivor or clears the selection. */
+  selectSurvivor(id: number | null): void {
+    useWorld.getState().setSelection(id === null ? null : { survivor: id });
+    this.renderer?.survivorsView.setSelected(id);
+    this.refreshPointer();
+  }
+
+  /** Moves the camera to a survivor and selects them. */
+  focusSurvivor(id: number): void {
+    const drawn = this.renderer?.survivorsView.positions().find((s) => s.id === id);
+    if (drawn) this.focusCamera(drawn.x, drawn.z);
+    this.selectSurvivor(id);
   }
 
   /** Enters placement mode: the building follows the pointer until placed or cancelled. */
@@ -260,6 +322,56 @@ export class GameClient {
     this.send({ type: 'setWorkers', id, workers: Math.max(0, workers) });
   }
 
+  setCrop(id: number, crop: string): void {
+    this.send({ type: 'setCrop', id, crop });
+  }
+
+  setAutoRelocate(id: number, enabled: boolean): void {
+    this.send({ type: 'setAutoRelocate', id, enabled });
+  }
+
+  relocateBuilding(id: number): void {
+    this.send({ type: 'relocateBuilding', id });
+  }
+
+  /** Fast-forwards to sunrise (only at night). */
+  skipNight(): void {
+    this.send({ type: 'skipNight' });
+  }
+
+  /**
+   * Saves the game to its slot in this browser. Autosaves are silent unless they fail.
+   * Resolves to whether the save succeeded.
+   */
+  saveGame(auto = false): Promise<boolean> {
+    if (this.saving) return this.saving;
+    const save = this.host.save?.bind(this.host);
+    if (!save) return Promise.resolve(false);
+    const { notify, setSaving } = useHud.getState();
+    this.saving = save()
+      .then((data) => {
+        if (this.disposed) return false;
+        const summary = writeSave(this.saveId, data, Date.now());
+        setSaving(true, summary.savedAt);
+        if (!auto) notify({ tone: 'info', title: 'Game saved' });
+        return true;
+      })
+      .catch((error: unknown) => {
+        if (!this.disposed) {
+          notify({
+            tone: 'warning',
+            title: auto ? 'Autosave failed' : 'Could not save',
+            body: error instanceof Error ? error.message : String(error),
+          });
+        }
+        return false;
+      })
+      .finally(() => {
+        this.saving = null;
+      });
+    return this.saving;
+  }
+
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
@@ -276,6 +388,7 @@ export class GameClient {
     const { notify } = useHud.getState();
     switch (event.type) {
       case 'dayStarted': {
+        void this.saveGame(true); // autosave every midnight
         const calendar = calendarAt(event.tick, gameData);
         notify({
           tone: 'info',
@@ -327,36 +440,149 @@ export class GameClient {
         });
         break;
       }
+      case 'survivorDied': {
+        const causes = {
+          starvation: 'starved',
+          dehydration: 'died of thirst',
+          cold: 'died of cold',
+        } as const;
+        notify({
+          tone: 'warning',
+          title: `${event.name} ${causes[event.cause]}`,
+          body: 'The settlement mourns. Morale has fallen.',
+        });
+        break;
+      }
+      case 'survivorsArrived': {
+        const names = event.names;
+        const who =
+          names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+        notify({
+          tone: 'highlight',
+          title: names.length === 1 ? 'A newcomer arrives' : `${names.length} newcomers arrive`,
+          body: `${who} ${names.length === 1 ? 'has' : 'have'} come to join the settlement.`,
+        });
+        break;
+      }
+      case 'weatherChanged': {
+        const kind = gameData.weather.kinds[event.weather];
+        if (kind.warn) notify({ tone: 'warning', title: kind.name, body: kind.description });
+        break;
+      }
+      case 'harvestCompleted':
+        notify({
+          tone: 'highlight',
+          title: `${gameData.crops[event.crop].name} harvested`,
+          body: 'The field lies fallow until the next sowing.',
+        });
+        break;
+      case 'cropFailed':
+        notify({
+          tone: 'warning',
+          title: `Frost killed the ${gameData.crops[event.crop].name.toLowerCase()}`,
+          body: 'The field must be sown again.',
+        });
+        break;
+      case 'buildingRelocated':
+        notify({
+          tone: 'highlight',
+          title: `${buildingName(event.buildingType)} moved`,
+          body: 'Nothing was left to gather, so it is being rebuilt where there is more.',
+        });
+        if (useWorld.getState().selectedBuilding === event.from) this.selectBuilding(event.to);
+        break;
+      case 'relocationBlocked':
+        notify({
+          tone: 'warning',
+          title: `${buildingName(event.buildingType)} cannot move`,
+          body: `Nothing is left to gather. ${event.reason}`,
+        });
+        break;
       case 'nodeDepleted':
         // Shown on the map (the node disappears) and on the gathering building's status.
         break;
     }
   }
 
+  private applyWeather(weather: WeatherView): void {
+    useHud.getState().setWeather(weather);
+    this.renderer?.setWeather(gameData.weather.kinds[weather.kind]);
+  }
+
+  /** While placing: tints the tiles around the view where the building would fit. */
+  private refreshSuitability(): void {
+    const renderer = this.renderer;
+    const settlement = this.settlement;
+    if (!renderer || !settlement) return;
+    const placement = useWorld.getState().placement;
+    if (!placement) {
+      if (this.suitabilityKey !== '') renderer.setSuitability(null);
+      this.suitabilityKey = '';
+      return;
+    }
+    const view = renderer.viewCentre();
+    const centre = {
+      x: Math.round(view.x / SUITABILITY_STEP) * SUITABILITY_STEP,
+      z: Math.round(view.z / SUITABILITY_STEP) * SUITABILITY_STEP,
+    };
+    const key = `${placement.type}:${placement.rotation}:${centre.x}:${centre.z}:${this.settlementRevision}`;
+    if (key === this.suitabilityKey) return;
+    this.suitabilityKey = key;
+    renderer.setSuitability(
+      settlement.suitableTiles(placement.type, placement.rotation, centre, SUITABILITY_RADIUS),
+    );
+  }
+
   private applyBuildings(buildings: readonly BuildingView[]): void {
     const settlement = this.settlement;
     if (!settlement) return;
     settlement.setBuildings(buildings);
+    this.settlementRevision++;
     useWorld.getState().setBuildings(buildings);
     this.renderer?.buildingsView.sync(buildings);
+    this.renderer?.survivorsView.setIndoorHomes(
+      new Set(
+        buildings
+          .filter((b) => {
+            const def = gameData.buildings[b.type];
+            return !def.walkable && (def.levels[b.level - 1]?.housing ?? 0) > 0;
+          })
+          .map((b) => b.id),
+      ),
+    );
     this.renderer?.worldView.setHiddenNodes(settlement.hiddenNodes());
     this.refreshPointer();
+  }
+
+  private applySurvivors(changed: readonly SurvivorView[], departed: readonly number[]): void {
+    for (const s of changed) this.survivors.set(s.id, s);
+    for (const id of departed) this.survivors.delete(id);
+    this.survivorsDirty = true;
+    this.renderer?.survivorsView.sync([...this.survivors.values()]);
+    if (departed.length > 0 && departed.includes(useWorld.getState().selectedSurvivor ?? -1)) {
+      this.selectSurvivor(null);
+    }
   }
 
   private applyNodes(changes: Readonly<Record<number, number>>): void {
     const settlement = this.settlement;
     if (!settlement) return;
     useWorld.getState().setNodes(settlement.updateNodes(changes));
+    this.settlementRevision++;
     this.renderer?.worldView.setHiddenNodes(settlement.hiddenNodes());
     this.refreshPointer();
   }
 
-  private handleClick(click: { tile: number | null; secondary: boolean; shift: boolean }): void {
+  private handleClick(click: ClickInfo): void {
     const world = useWorld.getState();
     const settlement = this.settlement;
     if (world.placement) {
       if (click.secondary) this.cancelPlacement();
       else this.place(click.shift);
+      return;
+    }
+    if (click.survivor !== null && !click.secondary) {
+      this.selectSurvivor(world.selectedSurvivor === click.survivor ? null : click.survivor);
       return;
     }
     if (click.secondary || click.tile === null || !settlement) {

@@ -72,7 +72,7 @@ export const resources: Record<ResourceId, ResourceDef> = {
     baseValue: 2,
     nutrition: 4,
     spoilagePerDay: 0.005,
-    unlockedInAge: 'agricultural',
+    unlockedInAge: 'primitive',
   },
   meat: {
     id: 'meat',
@@ -94,7 +94,7 @@ export const resources: Record<ResourceId, ResourceDef> = {
     baseValue: 3,
     nutrition: 4,
     spoilagePerDay: 0.03,
-    unlockedInAge: 'agricultural',
+    unlockedInAge: 'primitive',
   },
   fuel: {
     id: 'fuel',

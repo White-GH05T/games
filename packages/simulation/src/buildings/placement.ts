@@ -20,7 +20,8 @@ export type PlacementProblem =
   | 'blocked'
   | 'pointOfInterest'
   | 'noWater'
-  | 'noNodes';
+  | 'noNodes'
+  | 'poorSoil';
 
 export type PlacementResult =
   | { readonly ok: true }
@@ -191,6 +192,15 @@ export function checkPlacement(
   }
 
   const production = levelDef(def, 1)?.production;
+  if (production?.type === 'farm') {
+    const fertility = averageFertility(world, x, z, w, d);
+    if (fertility < data.farming.minFertility) {
+      return fail(
+        'poorSoil',
+        `The soil here is too poor to farm (${Math.round(fertility)} of the ${data.farming.minFertility} needed).`,
+      );
+    }
+  }
   if (production?.type === 'gather') {
     const nodes = nodesInRange(
       world,
@@ -210,8 +220,9 @@ export function checkPlacement(
   return { ok: true };
 }
 
-function waterWithin(
-  ctx: PlacementContext,
+/** Whether a river or lake lies within `distance` tiles of a footprint. */
+export function waterWithin(
+  ctx: Pick<PlacementContext, 'world' | 'data'>,
   x: number,
   z: number,
   w: number,
@@ -233,4 +244,76 @@ function waterWithin(
     }
   }
   return false;
+}
+
+/** Mean soil fertility (0–100) over a footprint. */
+export function averageFertility(world: World, x: number, z: number, w: number, d: number): number {
+  let total = 0;
+  for (let tz = z; tz < z + d; tz++) {
+    for (let tx = x; tx < x + w; tx++) total += world.fertility[tz * world.size + tx] as number;
+  }
+  return total / (w * d);
+}
+
+/**
+ * How good a valid site is for its building: units left in the nodes a gathering building
+ * would reach, soil fertility (with the irrigation bonus) for fields, otherwise 1. Used
+ * to pick relocation sites and to shade the placement overlay.
+ */
+export function siteValue(
+  ctx: PlacementContext,
+  type: BuildingId,
+  x: number,
+  z: number,
+  rotation: Rotation,
+): number {
+  const def = ctx.data.buildings[type];
+  const production = def.levels[0]?.production;
+  const { w, d } = footprintSize(def, rotation);
+  if (production?.type === 'gather') {
+    const nodes = nodesInRange(
+      ctx.world,
+      production.nodeKinds,
+      production.radius,
+      x,
+      z,
+      w,
+      d,
+      ctx.nodeRemaining,
+    );
+    let total = 0;
+    for (const id of nodes) total += ctx.nodeRemaining(id);
+    return Math.floor(total / 1000);
+  }
+  if (production?.type === 'farm') {
+    const fertility = averageFertility(ctx.world, x, z, w, d);
+    const irrigated = waterWithin(ctx, x, z, w, d, production.irrigationRadius);
+    return Math.round(fertility * (irrigated ? production.irrigatedGrowth : 1));
+  }
+  return 1;
+}
+
+/**
+ * The best valid site for a building within `radius` tiles of `centre`: the most value
+ * (see `siteValue`) for the walk, ties broken by position. Deterministic; null if none.
+ */
+export function bestSite(
+  ctx: PlacementContext,
+  type: BuildingId,
+  rotation: Rotation,
+  centre: { readonly x: number; readonly z: number },
+  radius: number,
+): { x: number; z: number; value: number } | null {
+  let best: { x: number; z: number; value: number; score: number } | null = null;
+  const { w, d } = footprintSize(ctx.data.buildings[type], rotation);
+  for (let z = Math.max(0, centre.z - radius); z <= centre.z + radius; z++) {
+    for (let x = Math.max(0, centre.x - radius); x <= centre.x + radius; x++) {
+      const distance = Math.sqrt(doubledDistanceSq(x, z, w, d, centre.x, centre.z)) / 2;
+      if (distance > radius || !checkPlacement(ctx, type, x, z, rotation).ok) continue;
+      const value = siteValue(ctx, type, x, z, rotation);
+      const score = value / (10 + distance);
+      if (!best || score > best.score) best = { x, z, value, score };
+    }
+  }
+  return best && { x: best.x, z: best.z, value: best.value };
 }

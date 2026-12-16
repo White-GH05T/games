@@ -31,6 +31,8 @@ export const NodeKindDefSchema = z.strictObject({
   amount: z.strictObject({ min: z.number().int().positive(), max: z.number().int().positive() }),
   /** Whether the node blocks walking and building on its tile. */
   blocking: z.boolean(),
+  /** Share of its generated amount a harvested node grows back each day (bushes, fish). */
+  regrowPerDay: z.number().min(0).max(1).optional(),
 });
 export type NodeKindDef = z.infer<typeof NodeKindDefSchema>;
 

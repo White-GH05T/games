@@ -37,7 +37,7 @@ export const DifficultyDefSchema = z.strictObject({
   id: z.enum(DIFFICULTY_IDS),
   name: z.string().min(1),
   description: z.string().min(1),
-  startingSurvivors: z.number().int().min(1).max(50),
+  startingSurvivors: z.number().int().min(1).max(200),
   /** Whole units of each resource in the starting stockpile. */
   startingResources: z.partialRecord(z.enum(RESOURCE_IDS), z.number().int().nonnegative()),
   modifiers: DifficultyModifiersSchema,
@@ -48,7 +48,7 @@ export const SeasonDefSchema = z
   .strictObject({
     id: z.enum(SEASON_IDS),
     name: z.string().min(1),
-    /** Average daytime temperature in °C; weather varies around it (Phase 6). */
+    /** Temperature at the warmest hour of a clear day, in °C; nights and weather vary it. */
     baseTemperatureC: z.number().min(-40).max(50),
     sunriseHour: z.number().min(0).max(24),
     sunsetHour: z.number().min(0).max(24),
@@ -56,8 +56,6 @@ export const SeasonDefSchema = z
     cropGrowth: z.number().min(0).max(3),
     /** Multiplier on food and water spoilage (heat speeds decay). */
     spoilage: z.number().min(0).max(5),
-    /** Fuel units the camp burns per hour of darkness to keep survivors warm. */
-    heatingFuelPerHour: z.number().min(0).max(20),
   })
   .refine((s) => s.sunriseHour < s.sunsetHour, {
     message: 'sunriseHour must be before sunsetHour',
@@ -75,6 +73,8 @@ export const TimingDefSchema = z
     startHour: z.number().int().min(0).max(23),
     /** Maximum ticks a host may run to catch up in one step, to avoid a spiral of death. */
     maxCatchUpTicks: z.number().int().min(1).max(1000),
+    /** Ticks per real second while skipping the night (a fast-forward to sunrise). */
+    nightSkipTicksPerSecond: z.number().int().min(1).max(5000),
   })
   .refine((t) => 3600 % t.gameSecondsPerTick === 0, {
     message: 'gameSecondsPerTick must divide 3600 so every hour (and day) starts on a tick',

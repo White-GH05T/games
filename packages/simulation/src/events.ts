@@ -1,6 +1,7 @@
-import type { BuildingId, NodeKindId, SeasonId } from '@frontier/game-data';
+import type { BuildingId, CropId, NodeKindId, SeasonId, WeatherId } from '@frontier/game-data';
 import type { CommandType, PlayerId, RejectionCode } from '@frontier/shared';
 import type { NeedId } from './economy/ledger.js';
+import type { DeathCause } from './survivors/survivors.js';
 
 /** Something that happened in the simulation. Drives notifications, audio and achievements. */
 export type SimEvent =
@@ -52,6 +53,54 @@ export type SimEvent =
       readonly tick: number;
       readonly node: number;
       readonly kind: NodeKindId;
+    }
+  | {
+      readonly type: 'survivorDied';
+      readonly tick: number;
+      readonly survivor: number;
+      readonly name: string;
+      readonly cause: DeathCause;
+    }
+  | {
+      readonly type: 'survivorsArrived';
+      readonly tick: number;
+      readonly survivors: readonly number[];
+      readonly names: readonly string[];
+    }
+  | {
+      readonly type: 'weatherChanged';
+      readonly tick: number;
+      readonly weather: WeatherId;
+      readonly previous: WeatherId;
+    }
+  | {
+      readonly type: 'harvestCompleted';
+      readonly tick: number;
+      readonly building: number;
+      readonly crop: CropId;
+    }
+  | {
+      /** Frost killed a crop still in the field. */
+      readonly type: 'cropFailed';
+      readonly tick: number;
+      readonly building: number;
+      readonly crop: CropId;
+    }
+  | {
+      /** A gathering building ran out of resources and moved itself to a new site. */
+      readonly type: 'buildingRelocated';
+      readonly tick: number;
+      readonly buildingType: BuildingId;
+      readonly from: number;
+      readonly to: number;
+    }
+  | {
+      /** A gathering building ran out of resources and could not move (announced once). */
+      readonly type: 'relocationBlocked';
+      readonly tick: number;
+      readonly buildingType: BuildingId;
+      readonly building: number;
+      readonly reason: string;
     };
 
 export type SimEventType = SimEvent['type'];

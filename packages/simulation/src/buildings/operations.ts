@@ -1,9 +1,18 @@
-import { STORAGE_KIND_IDS, type GameData, type ResourceId } from '@frontier/game-data';
+import { STORAGE_KIND_IDS, type CropId, type GameData, type ResourceId } from '@frontier/game-data';
+import { calendarAt } from '../calendar.js';
 import { addResource, takeResource, toMilli, type EconomyState } from '../economy/economy.js';
 import type { SimState } from '../state.js';
 import type { World } from '../world/world.js';
-import { buildOccupancy, levelCost, levelDef, type Building, type Rotation } from './buildings.js';
 import {
+  buildOccupancy,
+  footprintSize,
+  levelCost,
+  levelDef,
+  type Building,
+  type Rotation,
+} from './buildings.js';
+import {
+  bestSite,
   checkPlacement,
   remainingIn,
   type PlacementContext,
@@ -27,10 +36,6 @@ export function placementContext(state: SimState, world: World, data: GameData):
 
 export const findBuilding = (state: SimState, id: number): Building | undefined =>
   state.buildings.list.find((b) => b.id === id);
-
-/** Survivors assigned to jobs, across all buildings. */
-export const assignedWorkers = (state: SimState): number =>
-  state.buildings.list.reduce((sum, b) => sum + b.workers, 0);
 
 const constructionFactor = (state: SimState, data: GameData): number =>
   data.difficulties[state.difficulty].modifiers.constructionCost;
@@ -86,14 +91,23 @@ export function placeBuilding(
     level: 0,
     construction: { targetLevel: 1, progress: 0, paid: cost },
     workers: 0,
+    workerTarget: 0,
     builders: 0,
+    labour: 0,
+    buildLabour: 0,
+    unreachable: false,
     health: def.maxHealth,
     invested: {},
     craftProgress: 0,
+    farm: null,
+    herd: null,
+    autoRelocate: def.levels[0]?.production?.type === 'gather',
+    relocateBlocked: null,
     status: 'waitingForBuilders',
   };
   state.buildings.list.push(building);
   state.buildings.revision++;
+  state.survivors.jobsDirty = true;
   return { ok: true, building };
 }
 
@@ -111,6 +125,7 @@ export function upgradeBuilding(state: SimState, data: GameData, id: number): Op
   building.construction = { targetLevel: building.level + 1, progress: 0, paid: cost };
   building.status = 'waitingForBuilders';
   state.buildings.revision++;
+  state.survivors.jobsDirty = true;
   return { ok: true, building };
 }
 
@@ -144,6 +159,11 @@ export function demolishBuilding(state: SimState, data: GameData, id: number): O
   return { ok: true, building };
 }
 
+/**
+ * Sets how many of a building's jobs should be filled. Job assignment then hires the
+ * best-suited free survivors or lets the newest workers go; when nobody is free, the
+ * jobs wait.
+ */
 export function setWorkers(
   state: SimState,
   data: GameData,
@@ -155,23 +175,60 @@ export function setWorkers(
   const def = data.buildings[building.type];
   const level = levelDef(def, building.level);
   if (!level) return failure(`${def.name} is not finished yet.`);
+  if (level.workers === 0) return failure(`${level.name} has no jobs.`);
   if (workers > level.workers) {
     return failure(`${level.name} has room for ${level.workers} workers.`);
   }
-  if (workers === building.workers) return failure(`${level.name} already has ${workers} workers.`);
-  const others = assignedWorkers(state) - building.workers;
-  if (others + workers > state.economy.survivors) {
-    return failure('There are not enough free survivors.');
+  if (workers === building.workerTarget) {
+    return failure(`${level.name} is already set to ${workers} workers.`);
   }
-  building.workers = workers;
+  building.workerTarget = workers;
+  state.buildings.revision++;
+  state.survivors.jobsDirty = true;
+  return { ok: true, building };
+}
+
+/**
+ * Chooses what a field grows. Takes effect at once on a fallow field or one still being
+ * planted (the planting starts over); a crop already growing is finished first.
+ */
+export function setCrop(
+  state: SimState,
+  data: GameData,
+  id: number,
+  crop: CropId,
+): OperationResult {
+  const building = findBuilding(state, id);
+  if (!building) return failure('That building no longer exists.');
+  const def = data.buildings[building.type];
+  const farm = building.farm;
+  if (!farm) return failure(`${def.name} grows no crops.`);
+  if (farm.crop === crop)
+    return failure(`${def.name} is already growing ${data.crops[crop].name.toLowerCase()}.`);
+  if (farm.stage === 'growing' || farm.stage === 'ripe') {
+    return failure(`Wait until the ${data.crops[farm.crop].name.toLowerCase()} is harvested.`);
+  }
+  farm.crop = crop;
+  farm.work = 0;
+  if (
+    farm.stage === 'planting' &&
+    !data.crops[crop].plantSeasons.some((s) => s === seasonNow(state, data))
+  ) {
+    farm.stage = 'fallow';
+  }
   state.buildings.revision++;
   return { ok: true, building };
 }
+
+const seasonNow = (state: SimState, data: GameData) =>
+  data.seasons[calendarAt(state.tick, data).seasonIndex]!.id;
 
 /** Takes a building off the map and releases its workers and storage. */
 export function removeBuilding(state: SimState, data: GameData, building: Building): void {
   state.buildings.list = state.buildings.list.filter((b) => b !== building);
   state.buildings.revision++;
+  // Job assignment releases its workers, builders and residents on the next tick.
+  state.survivors.jobsDirty = true;
   refreshCapacity(state, data);
 }
 
@@ -199,4 +256,69 @@ export function housingCapacity(state: SimState, data: GameData): number {
   for (const b of state.buildings.list)
     total += levelDef(data.buildings[b.type], b.level)?.housing ?? 0;
   return total;
+}
+
+/** Turns moving to a new site on or off when a gathering building's resources run out. */
+export function setAutoRelocate(
+  state: SimState,
+  data: GameData,
+  id: number,
+  enabled: boolean,
+): OperationResult {
+  const building = findBuilding(state, id);
+  if (!building) return failure('That building no longer exists.');
+  const def = data.buildings[building.type];
+  if (def.levels[0]?.production?.type !== 'gather') {
+    return failure(`${def.name} does not gather resources.`);
+  }
+  if (building.autoRelocate === enabled) return failure('Nothing to change.');
+  building.autoRelocate = enabled;
+  building.relocateBlocked = null;
+  state.buildings.revision++;
+  return { ok: true, building };
+}
+
+/**
+ * Moves a gathering building to the best site near the camp: orders a new one there (paid
+ * in full, keeping the wanted workers and the auto-move setting) and demolishes the old
+ * one for its usual refund. Returns the new building.
+ */
+export function relocateBuilding(
+  state: SimState,
+  world: World,
+  data: GameData,
+  id: number,
+): OperationResult {
+  const building = findBuilding(state, id);
+  if (!building) return failure('That building no longer exists.');
+  const def = data.buildings[building.type];
+  if (def.levels[0]?.production?.type !== 'gather' || !def.buildable) {
+    return failure(`${def.name} cannot be moved.`);
+  }
+  if (building.construction) return failure(`Wait until the ${def.name.toLowerCase()} is built.`);
+  const camp = state.buildings.list.find((b) => b.type === 'camp') ?? building;
+  const { w, d } = footprintSize(data.buildings[camp.type], camp.rotation);
+  const centre = { x: camp.x + Math.floor(w / 2), z: camp.z + Math.floor(d / 2) };
+  const site = bestSite(
+    placementContext(state, world, data),
+    building.type,
+    building.rotation,
+    centre,
+    data.construction.relocationRadius,
+  );
+  if (!site) return failure(`No site near the camp has anything left to gather.`);
+  const placed = placeBuilding(
+    state,
+    world,
+    data,
+    building.type,
+    site.x,
+    site.z,
+    building.rotation,
+  );
+  if (!placed.ok) return failure(placed.reason);
+  placed.building.workerTarget = building.workerTarget;
+  placed.building.autoRelocate = building.autoRelocate;
+  demolishBuilding(state, data, building.id);
+  return placed;
 }

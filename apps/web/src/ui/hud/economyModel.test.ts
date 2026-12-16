@@ -1,10 +1,15 @@
 import { gameData, type SeasonDef } from '@frontier/game-data';
-import { createEconomy, economyView, recordFlow, rollLedger } from '@frontier/simulation';
+import {
+  createEconomy,
+  economyView,
+  nightFuel,
+  recordFlow,
+  rollLedger,
+} from '@frontier/simulation';
 import { describe, expect, it } from 'vitest';
 import {
   formatAmount,
   ledgerRows,
-  nightHours,
   supplyOutlook,
   usedSources,
   visibleResources,
@@ -32,11 +37,6 @@ describe('economy HUD model', () => {
     expect(visible).not.toContain('steel');
   });
 
-  it('counts night hours per season', () => {
-    expect(nightHours(season('spring'))).toBe(24 - (19 - 6));
-    expect(nightHours(season('winter'))).toBe(24 - (16 - 8));
-  });
-
   it('estimates days of supply at the current rates', () => {
     const view = economyView(createEconomy('normal', gameData, 1));
     const [food, water, heat] = supplyOutlook(view, gameData, season('spring'), 'normal');
@@ -44,7 +44,10 @@ describe('economy HUD model', () => {
     const nutrition = (startingResources.food ?? 0) * (gameData.resources.food.nutrition ?? 0);
     expect(food?.days).toBe(Math.floor(nutrition / (startingSurvivors * 6)));
     expect(water?.days).toBe(Math.floor((startingResources.water ?? 0) / (startingSurvivors * 2)));
-    expect(heat?.dailyUse).toBe(11 * 500);
+    expect(heat?.dailyUse).toBe(Math.round(nightFuel(season('spring'), 'clear', gameData) * 1000));
+    // Colder weather burns more.
+    const [, , snap] = supplyOutlook(view, gameData, season('spring'), 'normal', 'coldSnap');
+    expect(snap!.dailyUse).toBeGreaterThan(heat!.dailyUse);
   });
 
   it('lists ledger rows with today and yesterday', () => {

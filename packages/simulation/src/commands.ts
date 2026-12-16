@@ -1,13 +1,17 @@
-import type { GameData } from '@frontier/game-data';
+import type { CropId, GameData } from '@frontier/game-data';
 import type { Command, CommandEnvelope, RejectionCode } from '@frontier/shared';
 import { err, ok, type Result } from '@frontier/shared';
 import {
   demolishBuilding,
   placeBuilding,
+  relocateBuilding,
+  setAutoRelocate,
+  setCrop,
   setWorkers,
   upgradeBuilding,
   type OperationResult,
 } from './buildings/operations.js';
+import { calendarAt, nextSunrise } from './calendar.js';
 import type { SimState } from './state.js';
 import type { World } from './world/world.js';
 
@@ -41,6 +45,7 @@ const handlers: HandlerMap = {
   pause(state) {
     if (state.paused) return notApplicable('The game is already paused.');
     state.paused = true;
+    state.skipUntil = null;
     return ok(undefined);
   },
   resume(state) {
@@ -51,6 +56,15 @@ const handlers: HandlerMap = {
   setSpeed(state, command) {
     if (state.speed === command.speed) return notApplicable(`Speed is already ${command.speed}×.`);
     state.speed = command.speed;
+    return ok(undefined);
+  },
+  skipNight(state, _command, { data }) {
+    if (state.skipUntil !== null) return notApplicable('Already skipping the night.');
+    if (calendarAt(state.tick, data).isDaylight) {
+      return notApplicable('You can only skip the night after sunset.');
+    }
+    state.skipUntil = nextSunrise(state.tick, data);
+    state.paused = false;
     return ok(undefined);
   },
   placeBuilding(state, command, { data, world }) {
@@ -66,6 +80,18 @@ const handlers: HandlerMap = {
   },
   setWorkers(state, command, { data }) {
     return fromOperation(setWorkers(state, data, command.id, command.workers));
+  },
+  setAutoRelocate(state, command, { data }) {
+    return fromOperation(setAutoRelocate(state, data, command.id, command.enabled));
+  },
+  relocateBuilding(state, command, { data, world }) {
+    return fromOperation(relocateBuilding(state, world, data, command.id));
+  },
+  setCrop(state, command, { data }) {
+    if (!(command.crop in data.crops)) {
+      return notApplicable(`Unknown crop "${command.crop}".`);
+    }
+    return fromOperation(setCrop(state, data, command.id, command.crop as CropId));
   },
 };
 

@@ -2,7 +2,10 @@ import type { z } from 'zod';
 import type { GameData } from './game-data.js';
 import { BuildingDefSchema, ConstructionDefSchema } from './building-schemas.js';
 import { EconomyDefSchema } from './economy-schemas.js';
+import { ProfessionDefSchema, SkillDefSchema, SurvivorDefSchema } from './survivor-schemas.js';
 import { SEASON_IDS, STORAGE_KIND_IDS } from './ids.js';
+import { WeatherDefSchema } from './weather-schemas.js';
+import { CropDefSchema, FarmingDefSchema } from './farm-schemas.js';
 import {
   BiomeDefSchema,
   NodeKindDefSchema,
@@ -150,11 +153,75 @@ export function validateGameData(data: GameData): string[] {
         if (Object.keys(production.outputs).length === 0)
           issues.push(`${where}: craft needs outputs`);
       }
+      if (level.workers > 0 && !def.profession) {
+        issues.push(`${where}: buildings with jobs must name the profession of their workers`);
+      }
       if (production?.type === 'collect' && def.placement.nearWater === undefined) {
         issues.push(`${where}: collecting buildings must be placed near water`);
       }
     });
   }
+  for (const [key, def] of Object.entries(data.buildings)) {
+    if (def.profession === 'labourer' || def.profession === 'builder') {
+      issues.push(`buildings.${key}: "${def.profession}" is not a building trade`);
+    }
+  }
+
+  keyed('skills', data.skills, SkillDefSchema);
+  keyed('professions', data.professions, ProfessionDefSchema);
+  check('survivors', SurvivorDefSchema, data.survivors);
+  if (data.professions.builder?.skill !== 'construction') {
+    issues.push('professions.builder: builders must train construction');
+  }
+  const { bedtimeHour, wakeHour } = data.survivors.needs;
+  const { start, end } = data.construction.workHours;
+  if (!(wakeHour <= start && end <= bedtimeHour)) {
+    issues.push('survivors.needs: survivors must be awake through the working hours');
+  }
+  const names = new Set(data.survivors.names);
+  if (names.size !== data.survivors.names.length) issues.push('survivors.names: duplicate names');
+
+  check('weather', WeatherDefSchema, data.weather);
+  for (const [key, def] of Object.entries(data.weather.kinds)) {
+    if (def.id !== key) issues.push(`weather.kinds.${key}: id "${def.id}" does not match its key`);
+  }
+  for (const season of SEASON_IDS) {
+    const weights = data.weather.seasons[season];
+    if (!weights || Object.keys(weights).length === 0) {
+      issues.push(`weather.seasons.${season}: needs at least one kind of weather`);
+    }
+  }
+
+  keyed('crops', data.crops, CropDefSchema);
+  check('farming', FarmingDefSchema, data.farming);
+  for (const [key, crop] of Object.entries(data.crops)) {
+    if (data.resources[crop.resource]?.category !== 'food') {
+      issues.push(`crops.${key}: must yield a food resource`);
+    }
+  }
+  for (const [key, def] of Object.entries(data.buildings)) {
+    for (const [i, level] of def.levels.entries()) {
+      const p = level.production;
+      if (p?.type === 'husbandry') {
+        if (p.startingAnimals > p.capacity) {
+          issues.push(`buildings.${key}.levels[${i}]: startingAnimals exceeds capacity`);
+        }
+        for (const feed of p.feeds) {
+          if (data.resources[feed]?.nutrition === undefined) {
+            issues.push(`buildings.${key}.levels[${i}]: feed "${feed}" is not food`);
+          }
+        }
+      }
+      if (
+        p &&
+        (p.type === 'farm' || p.type === 'husbandry') &&
+        def.levels.some((l) => l.production?.type !== p.type)
+      ) {
+        issues.push(`buildings.${key}: every level must farm the same way`);
+      }
+    }
+  }
+
   const camp = data.buildings.camp;
   if (camp && (camp.footprint.width > 5 || camp.footprint.depth > 5)) {
     issues.push('buildings.camp: footprint must fit the 5×5 flat area world generation clears');

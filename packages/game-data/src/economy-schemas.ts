@@ -19,6 +19,12 @@ export const EconomyDefSchema = z.strictObject({
   heating: z.strictObject({
     /** Resources burned to keep the camp warm, in order of preference. */
     fuels: z.array(z.enum(RESOURCE_IDS)).min(1),
+    /** Homes are heated at night whenever it is colder than this, in °C. */
+    comfortC: z.number().min(-20).max(30),
+    /** Fuel units burned per hour for each degree below comfort. */
+    fuelPerDegreeHour: z.number().positive().max(10),
+    /** Below this temperature, survivors outdoors suffer from the cold even by day. */
+    exposureC: z.number().min(-60).max(20),
   }),
 });
 export type EconomyDef = z.infer<typeof EconomyDefSchema>;

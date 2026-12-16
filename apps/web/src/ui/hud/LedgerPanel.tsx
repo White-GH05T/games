@@ -38,10 +38,11 @@ export function LedgerPanel() {
   const economy = useHud((s) => s.economy);
   const difficulty = useHud((s) => s.difficulty);
   const calendar = useHud((s) => s.calendar);
+  const weather = useHud((s) => s.weather);
   const toggleLedger = useHud((s) => s.toggleLedger);
   if (!open || !economy || !difficulty || !calendar) return null;
   const season = gameData.seasons[calendar.seasonIndex] as SeasonDef;
-  const modifiers = activeModifiers(difficulty, season.id, gameData);
+  const modifiers = activeModifiers(difficulty, season.id, gameData, weather?.kind);
   const rows = ledgerRows(economy);
   const sources = usedSources(economy.today);
 
@@ -156,8 +157,8 @@ export function LedgerPanel() {
       )}
 
       <p className="mt-4 text-ink-faint">
-        Nothing produces resources yet. Gathering and buildings arrive in Phases 4–5, so stocks only
-        fall for now.
+        Production comes from staffed gathering huts and workshops during working hours (07:00 to
+        18:00), less whatever does not fit in storage.
       </p>
     </aside>
   );

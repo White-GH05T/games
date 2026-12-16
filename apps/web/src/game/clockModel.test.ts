@@ -4,15 +4,17 @@ import { createEconomy, economyView, type SimSnapshot } from '@frontier/simulati
 import { ClockModel } from './clockModel';
 
 const snapshot: SimSnapshot = {
-  protocolVersion: 4,
-  gameDataVersion: 4,
+  protocolVersion: 5,
+  gameDataVersion: 5,
   seed: 's',
   difficulty: 'normal',
   age: 'primitive',
   world: { size: 'small', version: 1, hash: '00000000000000' },
-  clock: { tick: 100, speed: 1, paused: false },
+  clock: { tick: 100, speed: 1, paused: false, skipping: false },
   economy: economyView(createEconomy('normal', gameData, 1)),
   buildings: [],
+  survivors: [],
+  weather: { kind: 'clear', since: 0 },
   nodes: {},
 };
 
@@ -26,8 +28,20 @@ describe('ClockModel', () => {
   it('snaps to authoritative ticks and keeps speed/pause from the last clock', () => {
     const model = new ClockModel(snapshot, 10, 0);
     model.apply({ tick: 104, events: [] }, 400);
-    expect(model.current).toEqual({ tick: 104, speed: 1, paused: false });
-    model.apply({ tick: 104, clock: { tick: 104, speed: 4, paused: true }, events: [] }, 500);
+    expect(model.current).toEqual({ tick: 104, speed: 1, paused: false, skipping: false });
+    model.apply(
+      { tick: 104, clock: { tick: 104, speed: 4, paused: true, skipping: false }, events: [] },
+      500,
+    );
     expect(model.estimateTick(900)).toBe(104);
+  });
+
+  it('runs at the fast-forward rate while skipping the night', () => {
+    const model = new ClockModel(snapshot, 10, 0, 600);
+    model.apply(
+      { tick: 200, clock: { tick: 200, speed: 1, paused: false, skipping: true }, events: [] },
+      0,
+    );
+    expect(model.estimateTick(100)).toBeCloseTo(260); // 600 ticks/s for 0.1 s
   });
 });

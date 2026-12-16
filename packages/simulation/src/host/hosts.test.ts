@@ -73,6 +73,33 @@ describe('worker runtime', () => {
     expect(clock.running).toBe(false);
   });
 
+  it('saves the running game and loads it into a fresh worker', () => {
+    const clock = fakeScheduler();
+    const posted: WorkerToHostMessage[] = [];
+    const handle = createWorkerRuntime((m) => posted.push(m), clock.scheduler);
+    handle({ type: 'start', config: { seed: 'worker', difficulty: 'normal', worldSize: 'small' } });
+    clock.advance(1000);
+    handle({ type: 'save', requestId: 7 });
+    const saved = posted.at(-1);
+    if (saved?.type !== 'saved' || !saved.save) throw new Error('no save posted');
+    expect(saved.requestId).toBe(7);
+    expect(saved.save.state.tick).toBe(10);
+
+    const loaded: WorkerToHostMessage[] = [];
+    const other = createWorkerRuntime((m) => loaded.push(m), fakeScheduler().scheduler);
+    other({ type: 'load', save: JSON.parse(JSON.stringify(saved.save)) });
+    expect(loaded[0]).toMatchObject({
+      type: 'started',
+      snapshot: { seed: 'worker', clock: { tick: 10 } },
+    });
+
+    other({ type: 'load', save: { saveVersion: 99 } });
+    expect(loaded.at(-1)).toMatchObject({
+      type: 'error',
+      message: expect.stringContaining('newer'),
+    });
+  });
+
   it('drops malformed commands without stopping the game', () => {
     const clock = fakeScheduler();
     const post = vi.fn();

@@ -1,0 +1,76 @@
+import { gameData } from '@frontier/game-data';
+import { Simulation, type SurvivorView } from '@frontier/simulation';
+import { describe, expect, it } from 'vitest';
+import { describeTask, needLines, populationSummary, skillLines, workSpeed } from './survivorModel';
+
+const sim = new Simulation({ seed: 'hud', difficulty: 'normal', worldSize: 'small' });
+const none = {
+  construction: 0,
+  woodcutting: 0,
+  mining: 0,
+  foraging: 0,
+  fishing: 0,
+  crafting: 0,
+  farming: 0,
+  herding: 0,
+  labour: 0,
+};
+const base: SurvivorView = { ...sim.survivors()[0]!, experience: none, home: 1 };
+const with_ = (o: Partial<SurvivorView>): SurvivorView => ({ ...base, ...o });
+
+describe('survivor model', () => {
+  it('tones needs by how worrying they are', () => {
+    const lines = needLines(
+      with_({ health: 25_000, hunger: 85_000, thirst: 10_000, energy: 70_000 }),
+    );
+    const tone = (key: string) => lines.find((l) => l.key === key)!.tone;
+    expect(tone('health')).toBe('danger');
+    expect(tone('hunger')).toBe('danger');
+    expect(tone('thirst')).toBe('good');
+    expect(tone('energy')).toBe('good');
+    expect(lines.find((l) => l.key === 'hunger')!.fill).toBeCloseTo(0.15);
+  });
+
+  it('lists skills best first with progress to the next level', () => {
+    const s = with_({
+      experience: { ...base.experience, woodcutting: 30_000, fishing: 0, mining: 8_000 },
+    });
+    const lines = skillLines(gameData, s);
+    expect(lines[0]).toMatchObject({ skill: 'woodcutting', level: 3, hours: 30 });
+    expect(lines[0]!.progress).toBeCloseTo((30 - 24) / (48 - 24));
+    expect(lines.find((l) => l.skill === 'fishing')).toMatchObject({ level: 1, progress: 0 });
+    expect(lines.find((l) => l.skill === 'mining')).toMatchObject({ level: 2, progress: 0 });
+  });
+
+  it('describes what a survivor is doing', () => {
+    const camp = sim.buildings();
+    expect(describeTask(gameData, camp, with_({ task: 'walking', destination: 1 }))).toBe(
+      'Walking to Survivor camp',
+    );
+    expect(describeTask(gameData, camp, with_({ task: 'sleeping', home: null }))).toBe(
+      'Sleeping rough',
+    );
+    expect(describeTask(gameData, camp, with_({ task: 'idle' }))).toBe(
+      'Waiting for work at the camp',
+    );
+  });
+
+  it('summarises the population', () => {
+    const people = [
+      with_({ id: 1, job: 2, morale: 80_000 }),
+      with_({ id: 2, site: 3, home: null, morale: 40_000 }),
+      with_({ id: 3, health: 10_000, morale: 60_000 }),
+    ];
+    expect(populationSummary(people)).toMatchObject({
+      total: 3,
+      employed: 1,
+      builders: 1,
+      idle: 1,
+      homeless: 1,
+      morale: 60,
+      inDanger: 1,
+    });
+    expect(populationSummary([])).toMatchObject({ total: 0, health: 0, morale: 0 });
+    expect(workSpeed(with_({ efficiency: 1050 }))).toBe(105);
+  });
+});

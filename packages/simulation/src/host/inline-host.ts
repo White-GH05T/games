@@ -1,6 +1,7 @@
 import { LOCAL_PLAYER_ID, type Command } from '@frontier/shared';
 import { SimRunner } from '../runner.js';
 import { Simulation, type NewGameConfig } from '../simulation.js';
+import type { SaveGame } from '../save.js';
 import type { SimDelta, SimSnapshot } from '../state.js';
 import { Emitter } from './emitter.js';
 import type { SimulationHost } from './types.js';
@@ -20,6 +21,16 @@ export class InlineHost implements SimulationHost {
     const simulation = new Simulation(config);
     this.runner = new SimRunner(simulation);
     return Promise.resolve(simulation.snapshot());
+  }
+
+  load(save: unknown): Promise<SimSnapshot> {
+    const simulation = Simulation.load(save);
+    this.runner = new SimRunner(simulation);
+    return Promise.resolve(simulation.snapshot());
+  }
+
+  save(): Promise<SaveGame> {
+    return Promise.resolve(this.requireRunner().simulation.save());
   }
 
   send(command: Command): number {

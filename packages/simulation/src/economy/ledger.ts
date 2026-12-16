@@ -10,6 +10,7 @@ export const FLOW_SOURCES = [
   'crafting',
   'meals',
   'heating',
+  'livestock',
   'spoilage',
   'construction',
   'maintenance',

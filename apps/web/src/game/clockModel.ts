@@ -16,6 +16,8 @@ export class ClockModel {
     snapshot: SimSnapshot,
     private readonly ticksPerSecond: number,
     now: number,
+    /** Rate while skipping the night. */
+    private readonly skipTicksPerSecond = ticksPerSecond,
   ) {
     this.clock = snapshot.clock;
     this.receivedAt = now;
@@ -33,7 +35,9 @@ export class ClockModel {
   /** Estimated fractional tick at time `now`, for interpolation. */
   estimateTick(now: number): number {
     if (this.clock.paused) return this.clock.tick;
-    const ticksPerRealSecond = this.ticksPerSecond * this.clock.speed;
+    const ticksPerRealSecond = this.clock.skipping
+      ? this.skipTicksPerSecond
+      : this.ticksPerSecond * this.clock.speed;
     const elapsedTicks = ((now - this.receivedAt) / 1000) * ticksPerRealSecond;
     const maxLead = Math.max(1, ticksPerRealSecond * MAX_LEAD_SECONDS);
     return this.clock.tick + Math.min(Math.max(elapsedTicks, 0), maxLead);
