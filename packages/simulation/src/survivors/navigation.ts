@@ -15,11 +15,17 @@ export class NavGrid {
   readonly size: number;
   readonly cost: Uint8Array;
   readonly layout: string;
+  /**
+   * Tiles that are walkable at a price but still block diagonal steps past their corners
+   * (walls raiders may break through); absent for ordinary grids.
+   */
+  readonly solid: Uint8Array | null;
 
-  constructor(base: Uint8Array, size: number, layout: string) {
+  constructor(base: Uint8Array, size: number, layout: string, solid: Uint8Array | null = null) {
     this.size = size;
     this.cost = base;
     this.layout = layout;
+    this.solid = solid;
   }
 
   passable(index: number): boolean {
@@ -186,7 +192,8 @@ export class Pathfinder {
     this.ensure(grid.size);
     this.stamp++;
     const n = grid.size;
-    const { cost } = grid;
+    const { cost, solid } = grid;
+    const blocks = (i: number): boolean => cost[i] === 0 || (solid !== null && solid[i] === 1);
     const { seen, closed, g, parent, open } = this;
     const stamp = this.stamp;
     const heuristic = (index: number): number => {
@@ -227,7 +234,7 @@ export class Pathfinder {
         const c = cost[next] as number;
         if (c === 0 || closed[next] === stamp) continue;
         const diagonal = dx !== 0 && dz !== 0;
-        if (diagonal && (cost[cz * n + nx] === 0 || cost[nz * n + cx] === 0)) continue;
+        if (diagonal && (blocks(cz * n + nx) || blocks(nz * n + cx))) continue;
         const tentative = (g[current] as number) + (diagonal ? c * 1.4 : c);
         if (seen[next] === stamp && tentative >= (g[next] as number)) continue;
         seen[next] = stamp;

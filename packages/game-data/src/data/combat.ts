@@ -21,7 +21,13 @@ export const combat: CombatDef = {
     carry: 20,
     loot: ['meat', 'grain', 'vegetables', 'food', 'tools', 'medicine', 'clothing', 'iron', 'steel'],
     giveUpHours: 10,
-    raider: { health: 40, hitChance: 0.3, harm: { min: 8, max: 18 } },
+    raider: {
+      health: 40,
+      hitChance: 0.3,
+      harm: { min: 8, max: 18 },
+      wallDamage: { min: 3, max: 8 },
+    },
+    wallDetour: 20,
     breakShare: 0.5,
   },
   fight: {

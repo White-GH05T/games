@@ -75,6 +75,17 @@ describe('building HUD model', () => {
     expect(describeLevel(gameData, second!)).toContain('Claims the land 16 tiles around');
   });
 
+  it('says what walls and watchtowers do against raiders', () => {
+    const [palisade, stone] = gameData.buildings.palisade.levels;
+    expect(describeLevel(gameData, palisade!)).toContain('Raiders must break through it');
+    expect(describeLevel(gameData, stone!)).toContain(
+      'Raiders must break through it · shrugs off 60% of their blows',
+    );
+    expect(describeLevel(gameData, gameData.buildings.watchtower.levels[0]!)).toContain(
+      'A crew of 2 shoots at raiders up to 9 tiles away',
+    );
+  });
+
   it('counts workers, idle survivors and beds', () => {
     const buildings = [
       view({ id: 1, type: 'camp', level: 1, workers: 0, status: 'passive' }),

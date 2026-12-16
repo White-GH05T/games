@@ -159,6 +159,12 @@ export function validateGameData(data: GameData): string[] {
         if (Object.keys(production.outputs).length === 0)
           issues.push(`${where}: craft needs outputs`);
       }
+      if (level.armour !== undefined && !def.barrier) {
+        issues.push(`${where}: only walls and gates have armour`);
+      }
+      if (level.tower && def.walkable) {
+        issues.push(`${where}: a watchtower cannot be walked through`);
+      }
       if (level.workers > 0 && !def.profession) {
         issues.push(`${where}: buildings with jobs must name the profession of their workers`);
       }

@@ -154,6 +154,16 @@ export type SimEvent =
       readonly goods: Readonly<Partial<Record<ResourceId, number>>>;
     }
   | {
+      /** Raiders broke down a wall or gate (it is gone). */
+      readonly type: 'wallBreached';
+      readonly tick: number;
+      readonly raid: number;
+      readonly building: number;
+      readonly buildingType: BuildingId;
+      readonly x: number;
+      readonly z: number;
+    }
+  | {
       /** Buildings claiming land were finished, upgraded or taken down. */
       readonly type: 'territoryChanged';
       readonly tick: number;

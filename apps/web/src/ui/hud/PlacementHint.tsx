@@ -19,6 +19,9 @@ export function suitabilityLegend(type: BuildingId): string {
   if (production?.type === 'farm') {
     return 'Green tiles fit it: the brighter, the richer the soil (water nearby helps).';
   }
+  if (gameData.buildings[type].barrier) {
+    return 'Green tiles show where it fits. Close the ring: raiders break through a wall rather than walk far round it.';
+  }
   return 'Green tiles show where it fits.';
 }
 
@@ -64,7 +67,11 @@ export function PlacementHint({ onCancel }: { onCancel: () => void }) {
           {suitabilityLegend(placement.type)}
         </div>
         <div className="mt-1 flex items-center justify-between gap-3 text-ink-faint">
-          <span>R rotate · Shift+click build several · Esc or right-click cancel</span>
+          <span>
+            {def.barrier
+              ? 'Click tile after tile to build a wall · R rotate · Esc or right-click when done'
+              : 'R rotate · Shift+click build several · Esc or right-click cancel'}
+          </span>
           <button
             type="button"
             onClick={onCancel}

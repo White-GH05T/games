@@ -192,6 +192,18 @@ export function describeLevel(data: GameData, level: BuildingLevel): string[] {
   if (level.production) lines.push(describeProduction(data, level.production));
   if (level.claim) lines.push(`Claims the land ${level.claim} tiles around`);
   if (level.ward) lines.push(`Keeps wolves ${level.ward} tiles away`);
+  if (level.armour !== undefined) {
+    lines.push(
+      level.armour > 0
+        ? `Raiders must break through it · shrugs off ${Math.round(level.armour * 100)}% of their blows`
+        : 'Raiders must break through it',
+    );
+  }
+  if (level.tower) {
+    lines.push(
+      `A crew of ${level.tower.crew} shoots at raiders up to ${level.tower.range} tiles away`,
+    );
+  }
   if (level.workers > 0) lines.push(`${level.workers} job${level.workers === 1 ? '' : 's'}`);
   const upkeep = amounts(data, level.maintenancePerDay);
   if (upkeep) lines.push(`Upkeep ${upkeep} a day`);

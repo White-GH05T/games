@@ -135,6 +135,22 @@ export const BuildingLevelSchema = z.strictObject({
    * claimed land.
    */
   claim: z.number().int().min(1).max(256).optional(),
+  /** Barriers: share of each raider's blow the finished building shrugs off. */
+  armour: z.number().min(0).max(0.95).optional(),
+  /** A watchtower: its crew shoot at raiders within range once a fighting round. */
+  tower: z
+    .strictObject({
+      /** Survivors who climb it when raiders come. */
+      crew: z.number().int().min(1).max(10),
+      /** Tiles from the footprint's centre. */
+      range: z.number().int().min(1).max(30),
+      /** Chance per round that a shot finds a raider. */
+      hitChance: z.number().min(0).max(1),
+      damage: z
+        .strictObject({ min: z.number().min(0).max(200), max: z.number().min(0).max(200) })
+        .refine((r) => r.min <= r.max, { message: 'min must not exceed max' }),
+    })
+    .optional(),
 });
 export type BuildingLevel = z.infer<typeof BuildingLevelSchema>;
 
@@ -156,6 +172,11 @@ export const BuildingDefSchema = z.strictObject({
   profession: z.enum(PROFESSION_IDS).optional(),
   /** Survivors may walk across the footprint (open camps and yards). */
   walkable: z.boolean().optional(),
+  /**
+   * Raiders cannot cross it (even a gate survivors walk through): they must break it down
+   * or go round.
+   */
+  barrier: z.boolean().optional(),
   placement: z.strictObject({
     /** Requires a water tile within this many tiles of the footprint. */
     nearWater: z.number().int().min(1).max(20).optional(),

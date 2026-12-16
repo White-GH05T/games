@@ -408,6 +408,19 @@ health; the band flees at its break share. Unopposed within the loot range it ta
 (`takeResource`, source `raids`). Snapshots carry `raids`; deltas carry them when the
 combat revision changes.
 
+**Walls and watchtowers**: buildings with `barrier` (palisade, gate) block raiders even
+when survivors may walk through them (gates). Bands plan on a siege grid derived from the
+walking grid (cached per grid in a `WeakMap`): barrier tiles cost `wallDetour` steps and
+are marked `solid`, which the pathfinder treats as blocking diagonal corner-cutting. The
+route is cut at the first barrier tile, stored as `raid.breach`; at it the band is
+`breaching` and each round deals `wallDamage` per raider less the level's `armour`, and
+removes the building when its health runs out. `raid.plan` records the layout key the
+route was planned on, so bands re-plan when the layout changes. Levels with `tower`
+shoot once a round per crew member at the nearest band in range; `state.combat.posts`
+(survivor → tower) is filled while a rally exists, and the survivor system gives posted
+survivors a `defend` goal at their tower (a building goal, so they are not counted among
+the defenders fighting below).
+
 ### 4.9 Saves and migrations
 
 `SaveGame = { saveVersion, gameDataVersion, world: { size, version, hash }, state, rng }`

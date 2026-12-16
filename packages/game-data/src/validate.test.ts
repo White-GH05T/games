@@ -188,6 +188,19 @@ describe('world definitions', () => {
     expect(issues).toContain('survivors: needs.exhausted must be below needs.rested');
     expect(issues).toContain('survivors.names: duplicate names');
   });
+
+  it('keeps armour to walls and towers off open ground', () => {
+    const data = clone();
+    (data.buildings.granary.levels[0] as { armour?: number }).armour = 0.5;
+    (data.buildings.stockpileYard.levels[0] as { tower?: unknown }).tower = {
+      ...data.buildings.watchtower.levels[0]!.tower,
+    };
+    const issues = validateGameData(data);
+    expect(issues).toContain('buildings.granary.levels[0]: only walls and gates have armour');
+    expect(issues).toContain(
+      'buildings.stockpileYard.levels[0]: a watchtower cannot be walked through',
+    );
+  });
   it('rejects a season without weather and inverted spell lengths', () => {
     const data = clone();
     (data.weather.seasons as Record<string, object>).winter = {};

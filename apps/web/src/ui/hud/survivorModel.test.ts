@@ -82,6 +82,10 @@ describe('survivor model', () => {
     expect(describeTask(gameData, camp, with_({ task: 'defending' }))).toBe(
       'Standing against the raiders',
     );
+    const tower = { ...camp[0]!, id: 9, type: 'watchtower' as const };
+    expect(
+      describeTask(gameData, [...camp, tower], with_({ task: 'defending', destination: 9 })),
+    ).toBe('Manning the watchtower');
   });
 
   it('summarises the population', () => {

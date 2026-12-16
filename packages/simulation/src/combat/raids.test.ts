@@ -4,6 +4,7 @@ import type { SimEvent } from '../events.js';
 import { migrateSave, type SaveGame } from '../save.js';
 import { Simulation } from '../simulation.js';
 import { buildNavGrid, Pathfinder, terrainCosts } from '../survivors/navigation.js';
+import type { Building } from '../buildings/buildings.js';
 import type { Raid } from './raids.js';
 
 const HOUR = 3600 / gameData.timing.gameSecondsPerTick;
@@ -91,6 +92,8 @@ function withRaid(sim: Simulation, size: number, distance = 30): Simulation {
       since: save.state.tick,
       rally: null,
       loot: {},
+      breach: null,
+      plan: '',
     };
     save.state.combat.raids.push(raid as Mutable<Raid>);
     save.state.combat.revision++;
@@ -98,6 +101,66 @@ function withRaid(sim: Simulation, size: number, distance = 30): Simulation {
 }
 
 const ended = (e: SimEvent[]) => of(e, 'raidEnded').length > 0;
+
+/** A finished building, as a save holds it. */
+function finished(
+  save: Mutable<SaveGame>,
+  data: GameData,
+  type: Building['type'],
+  x: number,
+  z: number,
+): void {
+  const def = data.buildings[type];
+  save.state.buildings.list.push({
+    id: save.state.buildings.nextId++,
+    type,
+    x,
+    z,
+    rotation: 0,
+    level: 1,
+    construction: null,
+    workers: 0,
+    workerTarget: 0,
+    builders: 0,
+    labour: 0,
+    buildLabour: 0,
+    unreachable: false,
+    health: def.maxHealth,
+    invested: {},
+    craftProgress: 0,
+    farm: null,
+    herd: null,
+    autoRelocate: false,
+    relocateBlocked: null,
+    status: 'passive',
+  });
+  save.state.buildings.revision++;
+}
+
+/**
+ * Rings the camp with palisade `radius` tiles out from its middle tile, with a gate on
+ * the south side, and optionally puts a watchtower beside the camp.
+ */
+function walledIn(sim: Simulation, radius: number, tower = false): Simulation {
+  const camp = sim.snapshot().buildings.find((b) => b.type === 'camp')!;
+  const cx = camp.x + 2;
+  const cz = camp.z + 2;
+  return rewrite(sim, (save) => {
+    for (let z = cz - radius; z <= cz + radius; z++) {
+      for (let x = cx - radius; x <= cx + radius; x++) {
+        if (Math.max(Math.abs(x - cx), Math.abs(z - cz)) !== radius) continue;
+        finished(save, sim.data, x === cx && z === cz + radius ? 'gate' : 'palisade', x, z);
+      }
+    }
+    if (tower) finished(save, sim.data, 'watchtower', camp.x + 5, camp.z + 1);
+  });
+}
+
+/** Leaves only the first `fit` survivors well enough to fight. */
+const weaken = (sim: Simulation, fit: number) =>
+  rewrite(sim, (save) => {
+    for (const s of save.state.survivors.list.slice(fit)) s.health = 30_000;
+  });
 
 describe('raids', () => {
   it('set out from bandit camps once the settlement is worth robbing', () => {
@@ -169,7 +232,12 @@ describe('raids', () => {
     let sim = withRaid(
       newSim(
         rules((d) => {
-          d.combat.raids.raider = { health: 500, hitChance: 1, harm: { min: 35, max: 35 } };
+          d.combat.raids.raider = {
+            ...d.combat.raids.raider,
+            health: 500,
+            hitChance: 1,
+            harm: { min: 35, max: 35 },
+          };
         }),
       ),
       6,
@@ -190,6 +258,46 @@ describe('raids', () => {
     expect(deaths.length + wounded.length).toBe(2);
     // With no one left to stop them, they loot.
     expect(of(events, 'raidEnded')[0]?.outcome).toBe('looted');
+  });
+
+  it('break through walls and gates that shut them out', () => {
+    const sim = weaken(walledIn(withRaid(newSim(rules()), 3), 7), 0);
+    const events = run(sim, 8 * HOUR, ended);
+    const breaches = of(events, 'wallBreached');
+    expect(breaches.length).toBeGreaterThanOrEqual(1);
+    expect(['palisade', 'gate']).toContain(breaches[0]!.buildingType);
+    // The wall is gone, and the band got in.
+    expect(sim.snapshot().buildings.some((b) => b.id === breaches[0]!.building)).toBe(false);
+    expect(of(events, 'raidEnded')[0]?.outcome).toBe('looted');
+    // Breaking through took time: more than walking straight in.
+    const open = withRaid(newSim(rules()), 3);
+    const quick = run(weaken(open, 0), 8 * HOUR, ended);
+    expect(of(events, 'raidEnded')[0]!.tick).toBeGreaterThan(of(quick, 'raidEnded')[0]!.tick);
+  });
+
+  it('are shot from watchtowers while they hack at the walls', () => {
+    const data = rules((d) => {
+      for (const level of d.buildings.watchtower.levels) {
+        if (level.tower) {
+          level.tower.range = 20;
+          level.tower.hitChance = 1;
+        }
+      }
+    });
+    // Only two are fit to fight: they climb the tower rather than meet the band.
+    const sim = weaken(walledIn(withRaid(newSim(data), 3), 7, true), 2);
+    let manned = 0;
+    const events = run(sim, 8 * HOUR, (e) => {
+      manned = Math.max(manned, sim.survivors().filter((s) => s.task === 'defending').length);
+      return ended(e);
+    });
+    expect(manned).toBe(2);
+    expect(of(events, 'raidEnded')[0]).toMatchObject({ outcome: 'repelled', goods: {} });
+    expect(of(events, 'wallBreached')).toEqual([]);
+    expect(of(events, 'survivorDied')).toEqual([]);
+    // The crew come down once the band runs.
+    run(sim, HOUR);
+    expect(sim.survivors().filter((s) => s.task === 'defending')).toEqual([]);
   });
 
   it('give up a march that takes too long', () => {
@@ -216,7 +324,30 @@ describe('raids', () => {
     old.saveVersion = 8;
     delete old.state.combat;
     const upgraded = migrateSave(save, sim.data);
-    expect(upgraded.state.combat).toEqual({ raids: [], nextId: 1, revision: 0, rested: {} });
+    expect(upgraded.state.combat).toEqual({
+      raids: [],
+      nextId: 1,
+      revision: 0,
+      rested: {},
+      posts: {},
+    });
+    expect(Simulation.load(upgraded, { data: sim.data }).hash()).toBe(sim.hash());
+  });
+
+  it('migrates version 9 saves: bands out plan their way again', () => {
+    const sim = withRaid(newSim(rules()), 3);
+    const save = sim.save() as Mutable<SaveGame>;
+    const old = save as unknown as { saveVersion: number; state: Record<string, unknown> };
+    old.saveVersion = 9;
+    const combat = old.state.combat as Record<string, unknown>;
+    delete combat.posts;
+    for (const raid of combat.raids as Record<string, unknown>[]) {
+      delete raid.breach;
+      delete raid.plan;
+    }
+    const upgraded = migrateSave(save, sim.data);
+    expect(upgraded.state.combat.posts).toEqual({});
+    expect(upgraded.state.combat.raids[0]).toMatchObject({ breach: null, plan: '' });
     expect(Simulation.load(upgraded, { data: sim.data }).hash()).toBe(sim.hash());
   });
 });

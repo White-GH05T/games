@@ -149,7 +149,7 @@ export function describeTask(
     case 'searching':
       return `Searching ${siteName(s.search)}`;
     case 'defending':
-      return 'Standing against the raiders';
+      return place ? `Manning the ${place.toLowerCase()}` : 'Standing against the raiders';
     case 'idle':
       return 'Waiting for work at the camp';
   }

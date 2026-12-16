@@ -99,6 +99,9 @@ export const BUILDING_IDS = [
   'healer',
   'watchfire',
   'outpost',
+  'palisade',
+  'gate',
+  'watchtower',
 ] as const;
 export type BuildingId = (typeof BUILDING_IDS)[number];
 

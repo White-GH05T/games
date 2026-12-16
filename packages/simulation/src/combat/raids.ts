@@ -1,20 +1,22 @@
 import type { GameData, ResourceId } from '@frontier/game-data';
-import type { Building } from '../buildings/buildings.js';
+import { footprintSize, levelDef, type Building } from '../buildings/buildings.js';
+import { removeBuilding } from '../buildings/operations.js';
 import { calendarAt } from '../calendar.js';
 import { takeResource, toMilli } from '../economy/economy.js';
 import type { SimState } from '../state.js';
 import { bedridden } from '../survivors/health.js';
-import { timedRoute, type GoalRect, type NavGrid } from '../survivors/navigation.js';
+import { BASE_STEP, NavGrid, timedRoute, type GoalRect } from '../survivors/navigation.js';
 import { killSurvivor } from '../survivors/needs.js';
 import { positionAt, type Route } from '../survivors/routes.js';
 import { clampPoints, toPoints, type Survivor } from '../survivors/survivors.js';
 import type { SystemContext } from '../systems/system.js';
 
 /**
- * Where a band is in its raid: on the way to the settlement, locked in a fight with its
- * defenders, or running home (beaten, or with what it took).
+ * Where a band is in its raid: on the way to the settlement, breaking through a wall or
+ * gate in its way, locked in a fight with its defenders, or running home (beaten, or with
+ * what it took).
  */
-export type RaidStage = 'approaching' | 'fighting' | 'fleeing';
+export type RaidStage = 'approaching' | 'breaching' | 'fighting' | 'fleeing';
 
 /** A band of raiders out of their bandit camp. */
 export interface Raid {
@@ -36,6 +38,10 @@ export interface Raid {
   rally: number | null;
   /** Milli-units carried off. */
   loot: Partial<Record<ResourceId, number>>;
+  /** The wall or gate the band is making for (to break through), or null. */
+  breach: number | null;
+  /** The building layout its route was planned on: it plans again when that changes. */
+  plan: string;
 }
 
 export interface CombatState {
@@ -45,6 +51,8 @@ export interface CombatState {
   revision: number;
   /** Bandit camp id → tick before which it will not raid again. */
   rested: Record<number, number>;
+  /** While raiders are about: survivor id → the watchtower they man. */
+  posts: Record<number, number>;
 }
 
 /** What clients receive about a band of raiders. */
@@ -63,6 +71,7 @@ export const createCombatState = (): CombatState => ({
   nextId: 1,
   revision: 0,
   rested: {},
+  posts: {},
 });
 
 /** Raiders still standing in a band. */
@@ -86,6 +95,59 @@ const at = (thing: { x: number; z: number; route: Route | null }, tick: number) 
 
 const distance = (a: { x: number; z: number }, b: { x: number; z: number }) =>
   Math.sqrt((a.x - b.x) ** 2 + (a.z - b.z) ** 2);
+
+/** Middle of a building's footprint, in tiles. */
+const middleOf = (b: Building, data: GameData) => {
+  const { w, d } = footprintSize(data.buildings[b.type], b.rotation);
+  return { x: b.x + w / 2, z: b.z + d / 2 };
+};
+
+/** Finished watchtowers, with their level's tower. */
+function towers(state: SimState, data: GameData) {
+  const out = [];
+  for (const b of state.buildings.list) {
+    const level = levelDef(data.buildings[b.type], b.level);
+    if (level?.tower) out.push({ building: b, tower: level.tower, sight: level.sight ?? 0 });
+  }
+  return out;
+}
+
+/**
+ * The ground as raiders see it: walls and gates (even sites) cost as much to cross as
+ * walking `wallDetour` tiles round them, and block diagonal steps; `walls` maps each of
+ * their tiles to the building. Cached per walking grid.
+ */
+interface SiegeGrid {
+  grid: NavGrid;
+  walls: Map<number, number>;
+}
+const siegeCache = new WeakMap<NavGrid, SiegeGrid>();
+
+function siegeGrid(state: SimState, data: GameData, grid: NavGrid): SiegeGrid {
+  const cached = siegeCache.get(grid);
+  if (cached) return cached;
+  const n = grid.size;
+  const cost = grid.cost.slice();
+  const solid = new Uint8Array(n * n);
+  const walls = new Map<number, number>();
+  const price = Math.min(255, data.combat.raids.wallDetour * BASE_STEP);
+  for (const b of state.buildings.list) {
+    const def = data.buildings[b.type];
+    if (!def.barrier) continue;
+    const { w, d } = footprintSize(def, b.rotation);
+    for (let z = Math.max(0, b.z); z < Math.min(n, b.z + d); z++) {
+      for (let x = Math.max(0, b.x); x < Math.min(n, b.x + w); x++) {
+        const i = z * n + x;
+        cost[i] = price;
+        solid[i] = 1;
+        walls.set(i, b.id);
+      }
+    }
+  }
+  const siege = { grid: new NavGrid(cost, n, grid.layout, solid), walls };
+  siegeCache.set(grid, siege);
+  return siege;
+}
 
 const campOf = (state: SimState): Building | undefined =>
   state.buildings.list.find((b) => b.type === 'camp');
@@ -124,6 +186,7 @@ function defendersNear(
   return state.survivors.list.filter(
     (s) =>
       s.goal?.purpose === 'defend' &&
+      s.goal.building === -1 &&
       canFight(s, data) &&
       distance(at(s, state.tick), here) <= range,
   );
@@ -133,30 +196,47 @@ function defendersNear(
 const tileOf = (p: { x: number; z: number }, n: number): number =>
   Math.min(n - 1, Math.max(0, Math.floor(p.z))) * n + Math.min(n - 1, Math.max(0, Math.floor(p.x)));
 
-/** Plans a route for the band towards a rectangle of tiles. Returns whether it found one. */
+/**
+ * Plans a route for the band towards a rectangle of tiles. Marching on the settlement, it
+ * may go through walls and gates: the route then stops at the first one, which the band
+ * must break. Running home, it keeps to open ground. Returns whether it found a way.
+ */
 function walk(
   state: SimState,
   ctx: SystemContext,
   grid: NavGrid,
   raid: Raid,
   goal: GoalRect,
+  throughWalls: boolean,
 ): boolean {
   const { data } = ctx;
   const here = at(raid, state.tick);
   raid.x = Math.round(here.x * 1000);
   raid.z = Math.round(here.z * 1000);
   raid.route = null;
+  raid.breach = null;
+  raid.plan = grid.layout;
+  const siege = throughWalls ? siegeGrid(state, data, grid) : null;
+  const ground = siege ? siege.grid : grid;
   const n = grid.size;
   const tx = Math.min(n - 1, Math.max(0, Math.floor(here.x)));
   const tz = Math.min(n - 1, Math.max(0, Math.floor(here.z)));
-  const found = ctx.pathfinder.find(grid, tz * n + tx, goal, data.survivors.maxSearchNodes);
+  const found = ctx.pathfinder.find(ground, tz * n + tx, goal, data.survivors.maxSearchNodes);
   state.combat.revision++;
   if (!found.path) return false;
+  let path = found.path;
+  if (siege) {
+    const wall = path.findIndex((tile) => siege.walls.has(tile));
+    if (wall >= 0) {
+      raid.breach = siege.walls.get(path[wall] as number) as number;
+      path = path.slice(0, Math.max(1, wall));
+    }
+  }
   const { route, end } = timedRoute(
     { x: raid.x, z: raid.z },
-    found.path,
+    path,
     null,
-    grid,
+    ground,
     state.tick,
     data.combat.raids.walkTilesPerHour,
     { dx: 0, dz: 0 },
@@ -214,7 +294,7 @@ function flee(
     remove(state, raid);
     return;
   }
-  if (!home || !walk(state, ctx, grid, raid, around(home.x, home.z, 1, grid.size))) {
+  if (!home || !walk(state, ctx, grid, raid, around(home.x, home.z, 1, grid.size), false)) {
     remove(state, raid);
   }
 }
@@ -279,6 +359,106 @@ function round(state: SimState, ctx: SystemContext, raid: Raid, defenders: Survi
   state.combat.revision++;
 }
 
+/** Whether a band has lost enough raiders to break and run. */
+const broken = (raid: Raid, data: GameData): boolean =>
+  raid.size - standing(raid, data) >= Math.ceil(raid.size * data.combat.raids.breakShare);
+
+/** A round of the band hacking at the wall or gate in its way; true once it is down. */
+function bash(state: SimState, ctx: SystemContext, raid: Raid, wall: Building): boolean {
+  const { data } = ctx;
+  const rng = ctx.rng.get('combat');
+  const { wallDamage } = data.combat.raids.raider;
+  const armour = levelDef(data.buildings[wall.type], wall.level)?.armour ?? 0;
+  let damage = 0;
+  for (let i = 0; i < standing(raid, data); i++) {
+    damage += rng.int(wallDamage.min, wallDamage.max + 1);
+  }
+  wall.health = Math.max(0, wall.health - Math.round(damage * (1 - armour)));
+  state.buildings.revision++;
+  if (wall.health > 0) return false;
+  removeBuilding(state, data, wall);
+  ctx.emit({
+    type: 'wallBreached',
+    tick: state.tick,
+    raid: raid.id,
+    building: wall.id,
+    buildingType: wall.type,
+    x: wall.x,
+    z: wall.z,
+  });
+  return true;
+}
+
+/** Whether a survivor is up their watchtower, fit to shoot. */
+const manning = (s: Survivor, tower: Building, data: GameData): boolean =>
+  s.goal?.purpose === 'defend' &&
+  s.goal.building === tower.id &&
+  !s.route &&
+  !s.needsPath &&
+  canFight(s, data);
+
+/** A round of shots from every manned watchtower at the nearest band in range. */
+function shoot(state: SimState, ctx: SystemContext): void {
+  const { data } = ctx;
+  const rng = ctx.rng.get('combat');
+  for (const { building, tower } of towers(state, data)) {
+    const from = middleOf(building, data);
+    for (const s of state.survivors.list) {
+      if (state.combat.posts[s.id] !== building.id || !manning(s, building, data)) continue;
+      let target: Raid | null = null;
+      let best = Infinity;
+      for (const raid of state.combat.raids) {
+        if (raid.stage === 'fleeing' || standing(raid, data) === 0) continue;
+        const d = distance(at(raid, state.tick), from);
+        if (d <= tower.range && d < best) {
+          best = d;
+          target = raid;
+        }
+      }
+      if (!target) break;
+      if (rng.next() >= tower.hitChance) continue;
+      const hit = rng.int(tower.damage.min, tower.damage.max + 1);
+      target.health = Math.max(0, target.health - hit);
+      state.combat.revision++;
+    }
+  }
+}
+
+/**
+ * While raiders are about, each finished watchtower keeps a crew: those already posted
+ * there while still fit, topped up with the nearest survivors fit to fight (not away
+ * scouting or searching). Posts are dropped once the raiders are gone.
+ */
+function manTowers(state: SimState, data: GameData): void {
+  if (rallyTile(state) === null) {
+    if (Object.keys(state.combat.posts).length > 0) state.combat.posts = {};
+    return;
+  }
+  const byId = new Map(state.survivors.list.map((s) => [s.id, s]));
+  const able = (s: Survivor) => canFight(s, data) && !s.scout && s.search === null;
+  const posts: Record<number, number> = {};
+  for (const { building, tower } of towers(state, data)) {
+    let crew = 0;
+    for (const [id, post] of Object.entries(state.combat.posts)) {
+      const s = byId.get(Number(id));
+      if (post !== building.id || !s || !able(s) || crew >= tower.crew) continue;
+      posts[s.id] = post;
+      crew++;
+    }
+    if (crew >= tower.crew) continue;
+    const from = middleOf(building, data);
+    const free = state.survivors.list
+      .filter((s) => posts[s.id] === undefined && able(s))
+      .map((s) => ({ s, d: distance(at(s, state.tick), from) }))
+      .sort((a, b) => a.d - b.d || a.s.id - b.s.id);
+    for (const { s } of free.slice(0, tower.crew - crew)) posts[s.id] = building.id;
+  }
+  const changed =
+    Object.keys(posts).length !== Object.keys(state.combat.posts).length ||
+    Object.entries(posts).some(([id, post]) => state.combat.posts[Number(id)] !== post);
+  if (changed) state.combat.posts = posts;
+}
+
 /**
  * On the hour: a rested bandit camp within range of a settlement worth robbing (old
  * enough, with enough people) may send a band, more likely at night. Bands grow with the
@@ -318,6 +498,8 @@ export function raidsSetOut(state: SimState, ctx: SystemContext): void {
       since: state.tick,
       rally: null,
       loot: {},
+      breach: null,
+      plan: '',
     };
     state.combat.raids.push(raid);
     state.combat.rested[poi.id] =
@@ -327,11 +509,12 @@ export function raidsSetOut(state: SimState, ctx: SystemContext): void {
 }
 
 /**
- * Every tick: bands march on the camp, are seen when they come close (and the defenders
- * gather between them and the camp), stop to fight defenders in their way (blows are
- * exchanged once a round), break and flee when enough of them fall, loot the stores if
- * they reach the camp unopposed, and give up if the march takes too long. Bands home
- * again vanish.
+ * Every tick: bands march on the camp, breaking through walls and gates in their way when
+ * the way round is too long; are seen when they come close to the camp or a watchtower
+ * (the defenders gather between them and the camp, and crews climb the towers); stop to
+ * fight defenders in their way (blows are exchanged, and towers shoot, once a round);
+ * break and flee when enough of them fall; loot the stores if they reach the camp
+ * unopposed; and give up if the march takes too long. Bands home again vanish.
  */
 export function raidsAdvance(state: SimState, ctx: SystemContext, grid: NavGrid): void {
   const { data } = ctx;
@@ -342,7 +525,13 @@ export function raidsAdvance(state: SimState, ctx: SystemContext, grid: NavGrid)
     1,
     Math.round((data.combat.fight.roundMinutes * 60) / data.timing.gameSecondsPerTick),
   );
+  const roundNow = state.tick % roundTicks === 0;
   const n = grid.size;
+  const lookouts = towers(state, data).map((t) => ({
+    at: middleOf(t.building, data),
+    sight: t.sight,
+  }));
+  if (roundNow) shoot(state, ctx);
   for (const raid of [...state.combat.raids]) {
     if (raid.route && state.tick >= raid.route.arrive) {
       const { points } = raid.route;
@@ -358,10 +547,15 @@ export function raidsAdvance(state: SimState, ctx: SystemContext, grid: NavGrid)
       flee(state, ctx, grid, raid, 'gaveUp');
       continue;
     }
+    if (broken(raid, data)) {
+      flee(state, ctx, grid, raid, 'repelled');
+      continue;
+    }
     const centre = centreOf(camp);
     const here = at(raid, state.tick);
     const away = distance(here, centre);
-    if (raid.rally === null && away <= rules.alarmRange) {
+    const seen = away <= rules.alarmRange || lookouts.some((l) => distance(here, l.at) <= l.sight);
+    if (raid.rally === null && seen) {
       // Seen: the defenders gather between the band and the camp.
       const reach = Math.min(data.combat.fight.rallyDistance, away);
       const rx = Math.floor(centre.x + ((here.x - centre.x) / Math.max(away, 1e-6)) * reach);
@@ -380,17 +574,18 @@ export function raidsAdvance(state: SimState, ctx: SystemContext, grid: NavGrid)
     const defenders = defendersNear(state, data, here);
     if (defenders.length > 0) {
       if (raid.stage !== 'fighting') {
+        const atWall = raid.breach !== null && !raid.route;
         raid.stage = 'fighting';
         halt(state, raid);
-        // Everyone closes in on the band where it stands.
-        raid.rally = tileOf(at(raid, state.tick), n);
-      }
-      if (state.tick % roundTicks === 0) {
-        round(state, ctx, raid, defenders);
-        const fallen = raid.size - standing(raid, data);
-        if (fallen >= Math.ceil(raid.size * rules.breakShare)) {
-          flee(state, ctx, grid, raid, 'repelled');
+        // Everyone closes in on the band where it stands (unless a wall is between them).
+        if (!atWall) {
+          raid.breach = null;
+          raid.rally = tileOf(at(raid, state.tick), n);
         }
+      }
+      if (roundNow) {
+        round(state, ctx, raid, defenders);
+        if (broken(raid, data)) flee(state, ctx, grid, raid, 'repelled');
       }
       continue;
     }
@@ -407,9 +602,30 @@ export function raidsAdvance(state: SimState, ctx: SystemContext, grid: NavGrid)
       flee(state, ctx, grid, raid, 'gaveUp');
       continue;
     }
+    // Plan again when walls go up or come down, or the wall it was making for is gone.
+    const wall =
+      raid.breach !== null ? state.buildings.list.find((b) => b.id === raid.breach) : undefined;
+    if ((raid.breach !== null && !wall) || raid.plan !== grid.layout) {
+      if (raid.stage === 'breaching') raid.stage = 'approaching';
+      raid.breach = null;
+      if (raid.route) halt(state, raid);
+    }
+    if (wall && !raid.route) {
+      if (raid.stage !== 'breaching') {
+        raid.stage = 'breaching';
+        state.combat.revision++;
+      }
+      if (roundNow && bash(state, ctx, raid, wall)) {
+        raid.stage = 'approaching';
+        raid.breach = null;
+        state.combat.revision++;
+      }
+      continue;
+    }
     if (!raid.route) {
       const target = around(centre.x, centre.z, 1, n);
-      if (!walk(state, ctx, grid, raid, target)) flee(state, ctx, grid, raid, 'gaveUp');
+      if (!walk(state, ctx, grid, raid, target, true)) flee(state, ctx, grid, raid, 'gaveUp');
     }
   }
+  manTowers(state, data);
 }

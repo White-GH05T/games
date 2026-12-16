@@ -683,6 +683,13 @@ export class GameClient {
         }
         break;
       }
+      case 'wallBreached':
+        notify({
+          tone: 'warning',
+          title: `Raiders broke through the ${gameData.buildings[event.buildingType].name.toLowerCase()}`,
+          body: 'The way in is open. Rebuild it once they are gone; stone walls and braced gates hold out longer, and watchtowers shoot at bands hacking at the walls.',
+        });
+        break;
       case 'territoryChanged':
         notify(
           event.change > 0
@@ -920,7 +927,8 @@ export class GameClient {
       z: placement.at.z,
       rotation: placement.rotation,
     });
-    if (!keepPlacing) this.cancelPlacement();
+    // Walls and gates go up a tile at a time, so placing them carries on until cancelled.
+    if (!keepPlacing && !gameData.buildings[placement.type].barrier) this.cancelPlacement();
   }
 
   /** Updates the placement preview, or the hover/selection outline, after any change. */

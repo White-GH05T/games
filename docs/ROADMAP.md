@@ -669,7 +669,7 @@ in the browser end to end.
 ## Phase 8 — Combat 🚧 (in progress)
 
 Built in four parts: 8a bandit raids and fighting; 8b walls and watchtowers; 8c guards
-and arms; 8d clearing threats. 8a is done.
+and arms; 8d clearing threats. 8a and 8b are done.
 
 ### Delivered so far (8a — bandit raids)
 
@@ -706,6 +706,42 @@ and arms; 8d clearing threats. 8a is done.
   task text. Checked in the browser on a save with a fight under way.
 - **Deviations**: raiders do not yet attack buildings or people out working on their own;
   they come for the stores. Defenders fight bare-handed until arms (8c).
+
+### Delivered so far (8b — walls and watchtowers)
+
+- **Data** (data version 17): three defence buildings. The **palisade** (one tile of
+  sharpened stakes, 3 wood; upgrades to a **stone wall** that shrugs off 60% of blows)
+  and the **gate** (8 wood; a **braced gate** shrugs off 50%) are barriers: survivors walk
+  round palisades and through gates, but raiders can cross neither. The **watchtower** (2×2,
+  35 wood and 10 stone; upgrades to a **stone tower**) sees 14 tiles and has a crew of 2
+  who shoot at raiders 9 tiles away (3 at 12 tiles for the stone tower). Raiders' blows on
+  walls, and how long a way round they will take before breaking through (20 tiles),
+  are in the combat block.
+- **Simulation**: bands plan their march over a "siege" view of the ground where walls
+  and gates cost as much to cross as a 20-tile detour and cannot be cut past diagonally;
+  their route stops at the first wall in the way and they hack at it each round (blows
+  less its armour) until it falls (`wallBreached`; the building is gone), then march on.
+  They plan again whenever walls go up or come down. A band is now also seen when it
+  comes within a watchtower's sight. While raiders are about, every finished tower keeps a
+  crew (the nearest fit survivors, kept until they are hurt or the band is gone) who climb
+  it instead of joining the fight below; each round each crew member shoots at the
+  nearest band in range. A band beaten by tower fire breaks and runs like any other.
+- **Save version 10** (migration: bands out make for no wall and plan again; no tower is
+  manned); **protocol 18**. Raiders have a new stage, `breaching`.
+- **Client**: models for the palisade (packed stakes that join into a wall), stone wall,
+  gate, braced gate, watchtower and stone tower. Walls and gates stay in placement mode
+  after each tile, so a wall goes up click by click; the hint says to close the ring.
+  Building cards say "Raiders must break through it" (with armour) and what a tower's crew
+  can reach. Tower crews read "Manning the watchtower". A notification when raiders break
+  through a wall or gate.
+- **Tests**: a band hacking through a walled ring (a wall comes down, it then loots, and
+  later than without walls); tower crews shooting a band at the walls until it runs, with
+  no wall lost and no one hurt, then coming down; the version 9 save migration; the wall
+  and tower descriptions; data checks (armour only on barriers, towers not walkable).
+  Checked in the browser on a save with a band at a ring of palisade and stone wall.
+- **Deviations**: raiders only break walls and gates, not other buildings in their way
+  (they walk round those). Tower crews are whoever is nearest and fit; trained guards
+  come in 8c.
 
 ## Delivered early: local saving and skipping the night
 

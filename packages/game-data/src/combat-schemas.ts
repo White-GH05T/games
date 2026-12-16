@@ -46,7 +46,14 @@ export const RaidsDefSchema = z.strictObject({
     hitChance: share,
     /** Health a defender loses from a blow. */
     harm: RangeSchema(100),
+    /** Damage a raider does to a wall or gate in a round, before its armour. */
+    wallDamage: RangeSchema(200),
   }),
+  /**
+   * Raiders break through a wall rather than walk round it when the way round is longer
+   * than this many tiles.
+   */
+  wallDetour: z.number().int().min(1).max(25),
   /** The band flees once this share of its raiders have fallen. */
   breakShare: share,
 });

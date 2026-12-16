@@ -88,7 +88,8 @@ export const survivorSystem: System = {
       ) {
         turnBack(s, s.condition ? 'unwell' : 'exhausted', state.tick, ctx);
       }
-      const wanted = desiredGoal(s, calendar, data, camp, freezing, ctx.world, rally);
+      const post = rally !== null ? state.combat.posts[s.id] : undefined;
+      const wanted = desiredGoal(s, calendar, data, camp, freezing, ctx.world, rally, post);
       if (!sameGoal(wanted, s.goal)) retarget(s, wanted, state.tick, ctx);
       if (s.route && state.tick >= s.route.arrive) {
         const { points } = s.route;
@@ -129,6 +130,8 @@ function desiredGoal(
   freezing: boolean,
   world: World,
   rally: number | null = null,
+  /** The watchtower the survivor mans while raiders are about. */
+  post?: number,
 ): Goal | null {
   const size = world.size;
   const home: Goal | null =
@@ -139,7 +142,11 @@ function desiredGoal(
         : null;
   // Patients stay in the healer's hut, day and night, until they are well.
   if (s.patientAt !== null) return { purpose: 'treatment', building: s.patientAt, node: null };
-  // When raiders come, everyone fit to fight at home goes to meet them, day or night.
+  // When raiders come, tower crews climb their towers and everyone else fit to fight at
+  // home goes to meet them, day or night.
+  if (post !== undefined && canFight(s, data)) {
+    return { purpose: 'defend', building: post, node: null };
+  }
   if (rally !== null && !s.scout && s.search === null && canFight(s, data)) {
     return { purpose: 'defend', building: -1, node: null, tile: rally };
   }
