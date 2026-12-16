@@ -1,6 +1,7 @@
 import { gameData } from '@frontier/game-data';
 import { useWorld } from '../../state/worldStore';
-import { describeTile } from './tileInfo';
+import { describeTile, poiAt } from './tileInfo';
+import { siteStatus } from './siteModel';
 
 function Row({ label, value }: { label: string; value: React.ReactNode }) {
   return (
@@ -15,12 +16,15 @@ function Row({ label, value }: { label: string; value: React.ReactNode }) {
 export function TileInspector({ onClose }: { onClose: () => void }) {
   const world = useWorld((s) => s.world);
   const selected = useWorld((s) => s.selected);
+  const sites = useWorld((s) => s.sites);
   // Re-read when the fog lifts: the tile may have just been explored.
   const unexplored = useWorld((s) =>
     s.selected !== null && s.explored ? s.explored[s.selected] !== 1 : false,
   );
   if (!world || selected === null) return null;
   const info = describeTile(world, gameData, selected);
+  const sitePoi = poiAt(world, selected % world.size, Math.floor(selected / world.size));
+  const site = sitePoi ? siteStatus(gameData, sitePoi, sites) : null;
   if (unexplored) {
     return (
       <aside
@@ -108,6 +112,20 @@ export function TileInspector({ onClose }: { onClose: () => void }) {
         >
           <div className="font-medium">{info.poi.name}</div>
           <p className="mt-0.5 leading-relaxed text-ink-muted">{info.poi.description}</p>
+          {site ? (
+            <div className="mt-1.5" data-testid="site-status">
+              <div className={site.finding ? 'text-ink' : 'text-ember'}>{site.text}</div>
+              {site.finding ? (
+                <p className="mt-0.5 text-ink-muted">
+                  {site.finding.name}: {site.finding.description}
+                </p>
+              ) : (
+                <p className="mt-0.5 text-ink-faint">
+                  Select a survivor, choose Send scouting… and click here to have them search it.
+                </p>
+              )}
+            </div>
+          ) : null}
         </div>
       ) : null}
     </aside>

@@ -150,8 +150,8 @@ describe('Simulation', () => {
   it('exposes a snapshot without hidden state', () => {
     const sim = newSim();
     expect(sim.snapshot()).toEqual({
-      protocolVersion: 14,
-      gameDataVersion: 13,
+      protocolVersion: 15,
+      gameDataVersion: 14,
       seed: 'test-seed',
       difficulty: 'normal',
       age: 'primitive',
@@ -164,6 +164,7 @@ describe('Simulation', () => {
       packs: [],
       explored: expect.any(Array),
       expeditions: [],
+      sites: [],
       nodes: {},
     });
     expect(sim.snapshot().explored).toHaveLength((128 * 128) / 32);

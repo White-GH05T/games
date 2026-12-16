@@ -45,6 +45,7 @@ import {
   expeditionView,
   type ExpeditionView,
 } from './expeditions/expeditions.js';
+import { createSitesState, siteViews } from './exploration/sites.js';
 import { createExplorationState, revealDisc, sightings } from './exploration/fog.js';
 import { createWildlifeState, packView, type PackView } from './wildlife/wolves.js';
 import { buildNavGrid, Pathfinder, terrainCosts, type NavGrid } from './survivors/navigation.js';
@@ -124,6 +125,7 @@ export class Simulation {
   private lastWeatherRevision: number;
   private lastWildlifeRevision: number;
   private lastExpeditionsRevision: number;
+  private lastSitesRevision: number;
   private changedNodes = new Set<number>();
   private changedSurvivors = new Set<number>();
   private departedSurvivors: number[] = [];
@@ -175,6 +177,7 @@ export class Simulation {
           wildlife: createWildlifeState(),
           exploration: createExplorationState(),
           expeditions: createExpeditionsState(),
+          discoveries: createSitesState(),
         };
     this.rng = new RngStreams(seed, restore?.rng);
     if (!restore) {
@@ -226,6 +229,7 @@ export class Simulation {
     this.lastWeatherRevision = this.state.weatherRevision;
     this.lastWildlifeRevision = this.state.wildlife.revision;
     this.lastExpeditionsRevision = this.state.expeditions.revision;
+    this.lastSitesRevision = this.state.discoveries.revision;
   }
 
   get tick(): number {
@@ -345,6 +349,7 @@ export class Simulation {
     const packsChanged = this.state.wildlife.revision !== this.lastWildlifeRevision;
     const revealed = this.revealedTiles.length > 0;
     const expeditionsChanged = this.state.expeditions.revision !== this.lastExpeditionsRevision;
+    const sitesChanged = this.state.discoveries.revision !== this.lastSitesRevision;
     if (
       !clockChanged &&
       !tickChanged &&
@@ -357,6 +362,7 @@ export class Simulation {
       !packsChanged &&
       !revealed &&
       !expeditionsChanged &&
+      !sitesChanged &&
       this.pendingEvents.length === 0
     ) {
       return null;
@@ -373,6 +379,7 @@ export class Simulation {
       ...(packsChanged ? { packs: this.packs() } : {}),
       ...(revealed ? { revealed: this.revealedTiles } : {}),
       ...(expeditionsChanged ? { expeditions: this.expeditions() } : {}),
+      ...(sitesChanged ? { sites: siteViews(this.state, this.world, this.data) } : {}),
       events: this.pendingEvents,
     };
     this.pendingEvents = [];
@@ -383,6 +390,7 @@ export class Simulation {
     this.lastWeatherRevision = this.state.weatherRevision;
     this.lastWildlifeRevision = this.state.wildlife.revision;
     this.lastExpeditionsRevision = this.state.expeditions.revision;
+    this.lastSitesRevision = this.state.discoveries.revision;
     this.changedNodes = new Set();
     this.changedSurvivors = new Set();
     this.departedSurvivors = [];
@@ -406,6 +414,7 @@ export class Simulation {
       packs: this.packs(),
       explored: [...this.state.exploration.words],
       expeditions: this.expeditions(),
+      sites: siteViews(this.state, this.world, this.data),
       nodes: this.nodeView(Object.keys(this.state.nodes).map(Number)),
     };
   }

@@ -15,7 +15,8 @@ export function ScoutHint({ onCancel }: { onCancel: () => void }) {
         <div className="font-display text-base">Send {name ?? 'a scout'} scouting</div>
         <div className="mt-0.5 text-ink-muted">
           Click a spot on the map, even in the dark. They see far around them on the way, camp out
-          at night, and go back to work once they get there.
+          at night, and go back to work once they get there. Click a ruin you have found to have
+          them search it.
         </div>
         <div className="mt-1 flex justify-end">
           <button

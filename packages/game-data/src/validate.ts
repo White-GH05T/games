@@ -10,6 +10,7 @@ import { DiseaseDefSchema, HealthDefSchema } from './health-schemas.js';
 import { WildlifeDefSchema } from './wildlife-schemas.js';
 import { ExplorationDefSchema } from './exploration-schemas.js';
 import { ExpeditionsDefSchema } from './expedition-schemas.js';
+import { SiteDefSchema } from './discovery-schemas.js';
 import {
   BiomeDefSchema,
   NodeKindDefSchema,
@@ -219,6 +220,19 @@ export function validateGameData(data: GameData): string[] {
   for (const [key, def] of Object.entries(data.expeditions.mishaps)) {
     if (def.id !== key)
       issues.push(`expeditions.mishaps.${key}: id "${def.id}" does not match its key`);
+  }
+  for (const [key, site] of Object.entries(data.sites)) {
+    if (!site) continue;
+    check(`sites.${key}`, SiteDefSchema, site);
+    if (site.kind !== key) issues.push(`sites.${key}: kind "${site.kind}" does not match its key`);
+    if (data.poiKinds[site.kind]?.dangerous) {
+      issues.push(`sites.${key}: dangerous places cannot be searched (yet)`);
+    }
+    if (site.findings.every((f) => f.weight === 0)) {
+      issues.push(`sites.${key}: at least one finding must have weight`);
+    }
+    const ids = new Set(site.findings.map((f) => f.id));
+    if (ids.size !== site.findings.length) issues.push(`sites.${key}: duplicate finding ids`);
   }
   if (Object.values(data.expeditions.mishaps).every((m) => m.weight === 0)) {
     issues.push('expeditions.mishaps: at least one mishap must have weight');

@@ -12,3 +12,4 @@ export * from './health-schemas.js';
 export * from './wildlife-schemas.js';
 export * from './exploration-schemas.js';
 export * from './expedition-schemas.js';
+export * from './discovery-schemas.js';

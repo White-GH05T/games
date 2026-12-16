@@ -17,6 +17,7 @@ import { terrainCosts } from './survivors/navigation.js';
 import { inBounds } from './world/world.js';
 import type { SimEvent } from './events.js';
 import { launchExpedition, turnBack } from './expeditions/expeditions.js';
+import { cannotSearch } from './exploration/sites.js';
 import type { World } from './world/world.js';
 
 export interface Rejection {
@@ -132,9 +133,27 @@ const handlers: HandlerMap = {
   recallScout(state, command) {
     const s = state.survivors.list.find((v) => v.id === command.survivor);
     if (!s) return notApplicable('That survivor is no longer in the settlement.');
-    if (!s.scout) return notApplicable(`${s.name} is not out scouting.`);
+    if (!s.scout && s.search === null) {
+      return notApplicable(`${s.name} is not out scouting or searching.`);
+    }
     s.scout = null;
-    if (s.goal?.purpose === 'scout') s.goal = null;
+    s.search = null;
+    if (s.goal?.purpose === 'scout' || s.goal?.purpose === 'search') s.goal = null;
+    return ok(undefined);
+  },
+  searchSite(state, command, { data, world }) {
+    const s = state.survivors.list.find((v) => v.id === command.survivor);
+    if (!s) return notApplicable('That survivor is no longer in the settlement.');
+    if (s.patientAt !== null || s.recovering || s.condition) {
+      return notApplicable(`${s.name} is in no state to go searching.`);
+    }
+    const problem = cannotSearch(state, world, data, command.poi);
+    if (problem) return notApplicable(problem);
+    if (s.search === command.poi) return notApplicable(`${s.name} is already searching there.`);
+    const poi = world.pois[command.poi] as (typeof world.pois)[number];
+    s.search = null;
+    s.scout = { x: poi.x, z: poi.z, poi: poi.id };
+    if (s.goal?.purpose === 'search') s.goal = null;
     return ok(undefined);
   },
   launchExpedition(state, command, ctx) {

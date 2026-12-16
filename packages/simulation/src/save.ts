@@ -7,7 +7,7 @@ import type { SimState } from './state.js';
  * migration from the previous version to `MIGRATIONS`, so older saves keep loading.
  * Balance changes to game data alone do not need a bump.
  */
-export const SAVE_VERSION = 7;
+export const SAVE_VERSION = 8;
 
 /** A complete, restorable game: the authoritative state plus every RNG stream. */
 export interface SaveGame {
@@ -101,6 +101,33 @@ const MIGRATIONS: Readonly<Record<number, Migration>> = {
         expeditions: isRecord(save.state.expeditions)
           ? save.state.expeditions
           : { list: [], nextId: 1, revision: 0 },
+      },
+    };
+  },
+  // 7 → 8: sites can be searched; none has been, and nobody is searching.
+  7: (save) => {
+    if (!isRecord(save.state)) return save;
+    const withSearch = (s: unknown) => (isRecord(s) ? { ...s, search: s.search ?? null } : s);
+    const survivors = isRecord(save.state.survivors) ? save.state.survivors : {};
+    const list = Array.isArray(survivors.list) ? survivors.list : [];
+    const expeditions = isRecord(save.state.expeditions) ? save.state.expeditions : {};
+    const parties = Array.isArray(expeditions.list) ? expeditions.list : [];
+    return {
+      ...save,
+      state: {
+        ...save.state,
+        survivors: { ...survivors, list: list.map(withSearch) },
+        expeditions: {
+          ...expeditions,
+          list: parties.map((e) =>
+            isRecord(e) && Array.isArray(e.members)
+              ? { ...e, members: e.members.map(withSearch) }
+              : e,
+          ),
+        },
+        discoveries: isRecord(save.state.discoveries)
+          ? save.state.discoveries
+          : { progress: {}, searched: {}, revision: 0 },
       },
     };
   },

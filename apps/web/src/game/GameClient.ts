@@ -30,6 +30,7 @@ import { LocalWorkerHost } from './hosts/LocalWorkerHost';
 import { listSaves, readSave, writeSave } from './saves';
 import { RemoteHost } from './hosts/RemoteHost';
 import { mishapNotice, returnNotice } from '../ui/hud/expeditionModel';
+import { searchableSiteAt, searchNotice } from '../ui/hud/siteModel';
 
 /** HUD refresh interval. The HUD shows minutes; it never needs per-frame updates. */
 const HUD_INTERVAL_MS = 250;
@@ -196,6 +197,7 @@ export class GameClient {
     this.applySurvivors(snapshot.survivors, []);
     this.renderer.wolvesView.sync(snapshot.packs);
     useWorld.getState().setExpeditions(snapshot.expeditions);
+    useWorld.getState().setSites(snapshot.sites);
 
     const clock = new ClockModel(
       snapshot,
@@ -220,6 +222,7 @@ export class GameClient {
         if (delta.packs) this.renderer?.wolvesView.sync(delta.packs);
         if (delta.revealed) this.applyRevealed(delta.revealed);
         if (delta.expeditions) useWorld.getState().setExpeditions(delta.expeditions);
+        if (delta.sites) useWorld.getState().setSites(delta.sites);
         if (delta.survivors || delta.departed) {
           this.applySurvivors(delta.survivors ?? [], delta.departed ?? []);
         }
@@ -576,6 +579,9 @@ export class GameClient {
                 : 'They are unwell and are coming home.',
         });
         break;
+      case 'siteSearched':
+        notify(searchNotice(gameData, event));
+        break;
       case 'expeditionDeparted': {
         const place = gameData.expeditions.destinations[event.destination].name;
         notify({
@@ -815,12 +821,24 @@ export class GameClient {
     if (world.scouting !== null) {
       if (!click.secondary && click.tile !== null && settlement) {
         const size = settlement.world.size;
-        this.send({
-          type: 'scout',
-          survivor: world.scouting,
-          x: click.tile % size,
-          z: Math.floor(click.tile / size),
-        });
+        // A click on a ruin that has been found sends them to search it.
+        const site = searchableSiteAt(
+          settlement.world,
+          gameData,
+          click.tile,
+          world.explored,
+          world.sites,
+        );
+        if (site) {
+          this.send({ type: 'searchSite', survivor: world.scouting, poi: site.id });
+        } else {
+          this.send({
+            type: 'scout',
+            survivor: world.scouting,
+            x: click.tile % size,
+            z: Math.floor(click.tile / size),
+          });
+        }
       }
       this.cancelScouting();
       return;

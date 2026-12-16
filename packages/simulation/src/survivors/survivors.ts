@@ -22,20 +22,21 @@ export const MAX_POINTS = 100 * POINTS;
  *   in a healer's care.
  * - `sleeping`: at night; in a bed if they have a home (a scout camps where they are).
  * - `scouting`: out exploring, on the way to the spot they were sent to.
+ * - `searching`: searching a ruin they were sent to.
  */
 export type SurvivorTask =
-  'idle' | 'walking' | 'working' | 'building' | 'resting' | 'sleeping' | 'scouting';
+  'idle' | 'walking' | 'working' | 'building' | 'resting' | 'sleeping' | 'scouting' | 'searching';
 
 /** Why a survivor heads somewhere; decides what they do on arrival. */
-export type GoalPurpose = 'work' | 'build' | 'home' | 'camp' | 'treatment' | 'scout';
+export type GoalPurpose = 'work' | 'build' | 'home' | 'camp' | 'treatment' | 'scout' | 'search';
 
 export interface Goal {
   readonly purpose: GoalPurpose;
-  /** The building the goal belongs to (workplace, site, home or camp); -1 for scouting. */
+  /** The building the goal belongs to (workplace, site, home or camp); -1 for scouting and searching. */
   readonly building: number;
   /** For gatherers: the resource node they work at, if any. */
   readonly node: number | null;
-  /** For scouts: the tile index they were sent to. */
+  /** For scouts and searchers: the tile index they head for. */
   readonly tile?: number;
 }
 
@@ -89,8 +90,13 @@ export interface Survivor {
   condition: Condition | null;
   /** Healer's hut the survivor is a patient at. */
   patientAt: number | null;
-  /** The tile the survivor was sent to scout, until they reach it or turn back. */
-  scout: { x: number; z: number } | null;
+  /**
+   * The tile the survivor was sent to, until they reach it or turn back; with `poi`, a
+   * site they are to search once there.
+   */
+  scout: { x: number; z: number; poi?: number } | null;
+  /** The point of interest the survivor is searching, once there. */
+  search: number | null;
 }
 
 export interface SurvivorsState {
@@ -139,7 +145,9 @@ export interface SurvivorView {
   readonly condition: { readonly kind: DiseaseId | 'injury'; readonly left: number } | null;
   readonly patientAt: number | null;
   /** The tile the survivor is out scouting toward. */
-  readonly scout: { readonly x: number; readonly z: number } | null;
+  readonly scout: { readonly x: number; readonly z: number; readonly poi?: number } | null;
+  /** The point of interest the survivor is searching. */
+  readonly search: number | null;
 }
 
 export const toPoints = (value: number): number => Math.round(value * POINTS);
@@ -225,6 +233,7 @@ export function spawnSurvivor(
     condition: null,
     patientAt: null,
     scout: null,
+    search: null,
   };
   state.list.push(survivor);
   state.jobsDirty = true;
@@ -259,5 +268,6 @@ export function survivorView(survivor: Survivor, data: GameData): SurvivorView {
     condition: survivor.condition ? { ...survivor.condition } : null,
     patientAt: survivor.patientAt,
     scout: survivor.scout ? { ...survivor.scout } : null,
+    search: survivor.search,
   };
 }

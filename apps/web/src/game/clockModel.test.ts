@@ -18,6 +18,7 @@ const snapshot: SimSnapshot = {
   packs: [],
   explored: [],
   expeditions: [],
+  sites: [],
   nodes: {},
 };
 

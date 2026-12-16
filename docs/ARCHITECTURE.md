@@ -371,6 +371,19 @@ On return the members rejoin the list (kept in id order) at the camp with the ha
 any uneaten rations. Snapshots carry `expeditions`; deltas carry the full list when the
 expeditions revision changes.
 
+**Sites** (`exploration/sites.ts`): points of interest whose kind has a site definition in
+data (`data.sites`, so far ruins) can be searched once. The `searchSite` command reuses
+scouting: it sets `survivor.scout` with a `poi`, and on arrival the scout becomes a
+searcher (`survivor.search`, goal purpose `search`, task `searching`). Searchers work
+through the daylight and camp on the site at night; each tick of searching adds their
+efficiency to `discoveries.progress[poi]`, and on the hour they risk an injury. When the
+labour reaches the site's need, a finding is drawn by weight on the `discoveries` RNG
+stream: goods (ledger source `discoveries`, scaled by the best searcher's skill), people
+who join, an old map (`ctx.reveal` around the nearest unexplored points of interest, which
+reports them as sighted) or nothing; the site is recorded in `discoveries.searched` and
+everyone searching it goes back to their usual day. Snapshots carry `sites`; deltas carry
+them when progress moves a whole percent or a finding is made.
+
 ### 4.9 Saves and migrations
 
 `SaveGame = { saveVersion, gameDataVersion, world: { size, version, hash }, state, rng }`

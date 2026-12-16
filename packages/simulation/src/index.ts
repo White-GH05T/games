@@ -28,4 +28,5 @@ export * from './weather/weather.js';
 export * from './save.js';
 export * from './wildlife/wolves.js';
 export * from './exploration/fog.js';
+export * from './exploration/sites.js';
 export * from './expeditions/expeditions.js';

@@ -4,6 +4,7 @@ import {
   type BuildingView,
   type SurvivorTask,
   type SurvivorView,
+  type World,
 } from '@frontier/simulation';
 
 /** Survivor attributes arrive in milli-points; the HUD shows 0–100. */
@@ -17,6 +18,7 @@ export const TASK_LABELS: Record<SurvivorTask, string> = {
   resting: 'Resting',
   sleeping: 'Sleeping',
   scouting: 'Scouting',
+  searching: 'Searching',
 };
 
 const COMPASS = [
@@ -114,7 +116,12 @@ export function describeTask(
   data: GameData,
   buildings: readonly BuildingView[],
   s: SurvivorView,
+  world?: Pick<World, 'pois'> | null,
 ): string {
+  const siteName = (id: number | undefined | null) => {
+    const poi = id === undefined || id === null ? undefined : world?.pois[id];
+    return poi ? `the ${data.poiKinds[poi.kind].name.toLowerCase()}` : 'a ruin';
+  };
   const place = buildingName(data, buildings, s.destination);
   switch (s.task) {
     case 'walking':
@@ -130,13 +137,16 @@ export function describeTask(
       if (s.condition) return s.home === null ? 'Ill at the camp' : 'Ill in bed';
       return s.home === null ? 'Resting at the camp' : 'Resting at home';
     case 'sleeping':
-      if (s.scout) return 'Camping out for the night';
+      if (s.scout || s.search !== null) return 'Camping out for the night';
       return s.home === null ? 'Sleeping rough' : 'Asleep';
     case 'scouting': {
+      if (s.scout?.poi !== undefined) return `On the way to search ${siteName(s.scout.poi)}`;
       const camp = buildings.find((b) => b.type === 'camp');
       const way = s.scout && camp ? compassDirection(camp, s.scout) : null;
       return way ? `Scouting the land to the ${way}` : 'Scouting';
     }
+    case 'searching':
+      return `Searching ${siteName(s.search)}`;
     case 'idle':
       return 'Waiting for work at the camp';
   }

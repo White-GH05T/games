@@ -79,6 +79,7 @@ pnpm --filter @frontier/web dev
 | Skip every night   | Tick "Every night" beside the clock        |
 | Inspect            | Click a survivor, tile or building         |
 | Send a scout       | Select a survivor, "Send scouting…", click |
+| Search a ruin      | The same, then click a ruin you have found |
 | Ledger             | L                                          |
 | Population list    | P                                          |
 | Expeditions        | X, or "Expeditions" in the resource bar    |

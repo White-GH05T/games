@@ -505,8 +505,8 @@ whole loop runs in the browser.
 ## Phase 7 — Exploration 🚧 (in progress)
 
 Built in four parts: 7a fog of war and scouting; 7b expeditions with supplies and risky
-outcomes; 7c discoveries at points of interest; 7d territory and outposts. 7a and 7b are
-done.
+outcomes; 7c discoveries at points of interest; 7d territory and outposts. 7a, 7b and 7c
+are done.
 
 ### Delivered so far (7a — fog of war and scouting)
 
@@ -592,6 +592,39 @@ done.
   it home.
 - **Deviations**: expeditions travel beyond the map, so they are not drawn on it. Danger
   does not follow the valley's weather, only the season.
+
+### Delivered so far (7c — discoveries at sites)
+
+- **Data** (data version 14): site definitions per kind of point of interest (validation
+  refuses dangerous kinds, which Phase 8 deals with). Ruins take about 20 hours of one
+  person's work, train crafting, can hurt searchers (1% an hour) and hold one of seven
+  weighted findings: salvage (wood, stone), a toolmaker's chest (tools, iron), a sealed
+  seed store (grain, vegetables), an apothecary's cupboard (medicine, clothing), people
+  hiding there who join, an old map that shows the two nearest unexplored places, or
+  nothing.
+- **Simulation**: the `searchSite` command sends a survivor to a ruin that has been found
+  and not yet searched; they walk there like a scout, search through the daylight, camp
+  on the site at night and give up if hurt, ill or exhausted (`recallScout` calls them
+  off). Several people sent to one ruin share the work. When it is done the finding is
+  rolled: goods go into the stores (more with a skilled searcher), newcomers join at the
+  site and walk home, a map lifts the fog around other places. Each site is searched once.
+- **Save version 8** (migration: nothing searched, nobody searching); **protocol 15**:
+  snapshots and deltas carry the sites (progress and finding). Event: site searched, with
+  the finding, goods, who joined and the places a map showed.
+- **Client**: while sending a scout, clicking a ruin you have found sends them to search it
+  (the hint says so). The tile inspector shows a ruin's state — not yet searched and the
+  work it takes, the share done, or what it held. Searchers' tasks read "On the way to
+  search the abandoned settlement", "Searching …" and "Camping out for the night"; Call
+  back works for them. Searched ruins are faded on the minimap. A notification tells what
+  was found. The ledger shows the `discoveries` flow.
+- **Tests**: refusing unfound, dangerous and unknown places; a search from order to
+  finding and refusing a second search; progress and camping overnight; calling off; each
+  kind of finding (goods, people, a map); an injury ending a search; saving mid-search;
+  the save migration; the client site model and task descriptions. Checked in the browser
+  on a save with one ruin searched and one under way.
+- **Deviations**: no end-to-end test drives a search, because ruins lie in the fog far
+  from the camp and clicking one on the 3D map is not reliable in CI. The 3D ruin models do
+  not change once searched (the minimap marks them).
 
 ## Delivered early: local saving and skipping the night
 

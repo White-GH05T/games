@@ -116,6 +116,22 @@ export type SimEvent =
       readonly reason: 'unreachable' | 'exhausted' | 'unwell';
     }
   | {
+      /** A site was searched through; `goods` is milli-units of what was found. */
+      readonly type: 'siteSearched';
+      readonly tick: number;
+      readonly poi: number;
+      readonly kind: PoiKindId;
+      /** The finding's id in the site's definition. */
+      readonly finding: string;
+      /** Who searched it. */
+      readonly names: readonly string[];
+      readonly goods: Readonly<Partial<Record<ResourceId, number>>>;
+      /** Names of people found there who joined. */
+      readonly joined: readonly string[];
+      /** Points of interest an old map showed. */
+      readonly revealed: readonly number[];
+    }
+  | {
       /** A party set out from the camp. */
       readonly type: 'expeditionDeparted';
       readonly tick: number;

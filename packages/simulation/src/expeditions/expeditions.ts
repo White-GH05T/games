@@ -285,6 +285,7 @@ export function launchExpedition(
     s.home = null;
     s.patientAt = null;
     s.scout = null;
+    s.search = null;
     s.goal = null;
     s.route = null;
     s.needsPath = false;

@@ -2,6 +2,7 @@ import type { AgeId, BuildingId } from '@frontier/game-data';
 import type {
   BuildingView,
   ExpeditionView,
+  SiteView,
   PlacementResult,
   Rotation,
   SurvivorView,
@@ -54,6 +55,8 @@ interface WorldStore {
   /** Parties away on expeditions, as last sent by the simulation. */
   expeditions: readonly ExpeditionView[];
   expeditionsOpen: boolean;
+  /** Sites searched or being searched, as last sent by the simulation. */
+  sites: readonly SiteView[];
   /** Ground polygon visible on screen, in tile coordinates (for the minimap). */
   view: readonly ViewPoint[] | null;
   setWorld(world: World | null, age?: AgeId): void;
@@ -70,6 +73,7 @@ interface WorldStore {
   togglePopulation(open?: boolean): void;
   setExpeditions(expeditions: readonly ExpeditionView[]): void;
   toggleExpeditions(open?: boolean): void;
+  setSites(sites: readonly SiteView[]): void;
   setView(view: readonly ViewPoint[]): void;
 }
 
@@ -88,6 +92,7 @@ const empty = {
   populationOpen: false,
   expeditions: [] as readonly ExpeditionView[],
   expeditionsOpen: false,
+  sites: [] as readonly SiteView[],
   view: null,
   buildings: [] as readonly BuildingView[],
   nodes: {} as Readonly<Record<number, number>>,
@@ -134,6 +139,7 @@ export const useWorld = create<WorldStore>()((set) => ({
   toggleBuildMenu: (open) => set((s) => ({ buildMenuOpen: open ?? !s.buildMenuOpen })),
   togglePopulation: (open) => set((s) => ({ populationOpen: open ?? !s.populationOpen })),
   setExpeditions: (expeditions) => set({ expeditions }),
+  setSites: (sites) => set({ sites }),
   toggleExpeditions: (open) => set((s) => ({ expeditionsOpen: open ?? !s.expeditionsOpen })),
   setView: (view) => set({ view }),
 }));

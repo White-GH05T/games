@@ -36,6 +36,7 @@ const textTone: Record<Tone, string> = {
 export function SurvivorPanel({ actions }: { actions: SurvivorActions }) {
   const survivor = useWorld((s) => s.survivors.find((v) => v.id === s.selectedSurvivor));
   const buildings = useWorld((s) => s.buildings);
+  const world = useWorld((s) => s.world);
   if (!survivor) return null;
 
   const profession = gameData.professions[survivor.profession];
@@ -81,11 +82,11 @@ export function SurvivorPanel({ actions }: { actions: SurvivorActions }) {
       </div>
 
       <div className="font-medium" data-testid="survivor-task" title={TASK_LABELS[survivor.task]}>
-        {describeTask(gameData, buildings, survivor)}
+        {describeTask(gameData, buildings, survivor, world)}
       </div>
       <div className="text-ink-faint">Works at {workSpeed(survivor)}% speed</div>
       <div className="mt-2">
-        {survivor.scout ? (
+        {survivor.scout || survivor.search !== null ? (
           <button
             type="button"
             onClick={() => actions.recall(survivor.id)}

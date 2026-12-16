@@ -8,6 +8,7 @@ import type { WeatherState, WeatherView } from './weather/weather.js';
 import type { PackView, WildlifeState } from './wildlife/wolves.js';
 import type { ExplorationState } from './exploration/fog.js';
 import type { ExpeditionsState, ExpeditionView } from './expeditions/expeditions.js';
+import type { SitesState, SiteView } from './exploration/sites.js';
 
 /** The complete authoritative simulation state (grows with each phase). */
 export interface SimState {
@@ -40,6 +41,8 @@ export interface SimState {
   exploration: ExplorationState;
   /** Parties away beyond the valley (their members are not in `survivors`). */
   expeditions: ExpeditionsState;
+  /** Ruins and other places searched, or being searched. */
+  discoveries: SitesState;
 }
 
 /** Time-control portion of the state, sent to clients whenever it changes. */
@@ -80,6 +83,8 @@ export interface SimSnapshot {
   readonly explored: readonly number[];
   /** Parties away on expeditions. */
   readonly expeditions: readonly ExpeditionView[];
+  /** Sites searched or being searched. */
+  readonly sites: readonly SiteView[];
   /** Milli-units left in every harvested node (untouched nodes are full). */
   readonly nodes: Readonly<Record<number, number>>;
 }
@@ -107,5 +112,7 @@ export interface SimDelta {
   readonly revealed?: readonly number[];
   /** Every expedition, present only when any expedition changed, left or came home. */
   readonly expeditions?: readonly ExpeditionView[];
+  /** Every site searched or being searched, present only when any of them changed. */
+  readonly sites?: readonly SiteView[];
   readonly events: readonly SimEvent[];
 }

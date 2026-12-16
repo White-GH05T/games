@@ -13,7 +13,12 @@ const FOG: readonly [number, number, number] = [22, 25, 31];
  * Renders the world's biomes, shaded by elevation, with resources and sites marked.
  * Unexplored land is dark, and sites on it are not shown.
  */
-function paintTerrain(canvas: HTMLCanvasElement, world: World, explored: Uint8Array | null): void {
+function paintTerrain(
+  canvas: HTMLCanvasElement,
+  world: World,
+  explored: Uint8Array | null,
+  searched: ReadonlySet<number>,
+): void {
   const n = world.size;
   canvas.width = n;
   canvas.height = n;
@@ -45,7 +50,12 @@ function paintTerrain(canvas: HTMLCanvasElement, world: World, explored: Uint8Ar
   ctx.putImageData(image, 0, 0);
   for (const poi of world.pois) {
     if (explored && explored[poi.z * n + poi.x] !== 1) continue;
-    ctx.fillStyle = gameData.poiKinds[poi.kind].dangerous ? '#e0574a' : '#f2e6c8';
+    // Searched sites are drawn faded: nothing more to find there.
+    ctx.fillStyle = gameData.poiKinds[poi.kind].dangerous
+      ? '#e0574a'
+      : searched.has(poi.id)
+        ? '#8a8576'
+        : '#f2e6c8';
     ctx.fillRect(poi.x - 1, n - 1 - poi.z - 1, 3, 3);
   }
   ctx.fillStyle = '#f0a83a';
@@ -58,11 +68,18 @@ export function Minimap({ onNavigate }: { onNavigate: (x: number, z: number) => 
   const view = useWorld((s) => s.view);
   const explored = useWorld((s) => s.explored);
   const fogRevision = useWorld((s) => s.fogRevision);
+  const sites = useWorld((s) => s.sites);
+  const searchedKey = sites
+    .filter((s) => s.finding !== null)
+    .map((s) => s.poi)
+    .join(',');
   const terrainRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
-    if (world && terrainRef.current) paintTerrain(terrainRef.current, world, explored);
-  }, [world, explored, fogRevision]);
+    if (!world || !terrainRef.current) return;
+    const searched = new Set(searchedKey ? searchedKey.split(',').map(Number) : []);
+    paintTerrain(terrainRef.current, world, explored, searched);
+  }, [world, explored, fogRevision, searchedKey]);
 
   if (!world) return null;
   const n = world.size;
