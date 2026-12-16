@@ -9,6 +9,7 @@ import { CropDefSchema, FarmingDefSchema } from './farm-schemas.js';
 import { DiseaseDefSchema, HealthDefSchema } from './health-schemas.js';
 import { WildlifeDefSchema } from './wildlife-schemas.js';
 import { ExplorationDefSchema } from './exploration-schemas.js';
+import { ExpeditionsDefSchema } from './expedition-schemas.js';
 import {
   BiomeDefSchema,
   NodeKindDefSchema,
@@ -205,6 +206,23 @@ export function validateGameData(data: GameData): string[] {
   check('health', HealthDefSchema, data.health);
   check('wildlife', WildlifeDefSchema, data.wildlife);
   check('exploration', ExplorationDefSchema, data.exploration);
+  check('expeditions', ExpeditionsDefSchema, data.expeditions);
+  for (const [key, def] of Object.entries(data.expeditions.destinations)) {
+    if (def.id !== key)
+      issues.push(`expeditions.destinations.${key}: id "${def.id}" does not match its key`);
+    if (def.travelDays * 2 > data.expeditions.maxSupplyDays) {
+      issues.push(
+        `expeditions.destinations.${key}: too far to reach on the most rations a party carries`,
+      );
+    }
+  }
+  for (const [key, def] of Object.entries(data.expeditions.mishaps)) {
+    if (def.id !== key)
+      issues.push(`expeditions.mishaps.${key}: id "${def.id}" does not match its key`);
+  }
+  if (Object.values(data.expeditions.mishaps).every((m) => m.weight === 0)) {
+    issues.push('expeditions.mishaps: at least one mishap must have weight');
+  }
   for (const [key, crop] of Object.entries(data.crops)) {
     if (data.resources[crop.resource]?.category !== 'food') {
       issues.push(`crops.${key}: must yield a food resource`);

@@ -39,6 +39,12 @@ import type { System, SystemContext } from './systems/system.js';
 import { survivorSystem } from './systems/survivor-system.js';
 import { wildlifeSystem } from './systems/wildlife-system.js';
 import { explorationSystem, revealAll } from './systems/exploration-system.js';
+import { expeditionSystem } from './systems/expedition-system.js';
+import {
+  createExpeditionsState,
+  expeditionView,
+  type ExpeditionView,
+} from './expeditions/expeditions.js';
 import { createExplorationState, revealDisc, sightings } from './exploration/fog.js';
 import { createWildlifeState, packView, type PackView } from './wildlife/wolves.js';
 import { buildNavGrid, Pathfinder, terrainCosts, type NavGrid } from './survivors/navigation.js';
@@ -78,6 +84,7 @@ const SYSTEMS: readonly System[] = [
   economySystem,
   survivorSystem,
   explorationSystem,
+  expeditionSystem,
   wildlifeSystem,
   buildingSystem,
 ];
@@ -116,6 +123,7 @@ export class Simulation {
   private lastBuildingsRevision: number;
   private lastWeatherRevision: number;
   private lastWildlifeRevision: number;
+  private lastExpeditionsRevision: number;
   private changedNodes = new Set<number>();
   private changedSurvivors = new Set<number>();
   private departedSurvivors: number[] = [];
@@ -166,6 +174,7 @@ export class Simulation {
           weatherRevision: 0,
           wildlife: createWildlifeState(),
           exploration: createExplorationState(),
+          expeditions: createExpeditionsState(),
         };
     this.rng = new RngStreams(seed, restore?.rng);
     if (!restore) {
@@ -216,6 +225,7 @@ export class Simulation {
     this.lastBuildingsRevision = this.state.buildings.revision;
     this.lastWeatherRevision = this.state.weatherRevision;
     this.lastWildlifeRevision = this.state.wildlife.revision;
+    this.lastExpeditionsRevision = this.state.expeditions.revision;
   }
 
   get tick(): number {
@@ -288,7 +298,12 @@ export class Simulation {
         reject('notPermitted', 'You do not have permission to do that.');
         continue;
       }
-      const result = applyCommand(this.state, envelope, { data: this.data, world: this.world });
+      const result = applyCommand(this.state, envelope, {
+        data: this.data,
+        world: this.world,
+        emit: this.ctx.emit,
+        survivorRemoved: this.ctx.survivorRemoved,
+      });
       if (!result.ok) reject(result.error.code, result.error.reason);
     }
   }
@@ -329,6 +344,7 @@ export class Simulation {
     const weatherChanged = this.state.weatherRevision !== this.lastWeatherRevision;
     const packsChanged = this.state.wildlife.revision !== this.lastWildlifeRevision;
     const revealed = this.revealedTiles.length > 0;
+    const expeditionsChanged = this.state.expeditions.revision !== this.lastExpeditionsRevision;
     if (
       !clockChanged &&
       !tickChanged &&
@@ -340,6 +356,7 @@ export class Simulation {
       !weatherChanged &&
       !packsChanged &&
       !revealed &&
+      !expeditionsChanged &&
       this.pendingEvents.length === 0
     ) {
       return null;
@@ -355,6 +372,7 @@ export class Simulation {
       ...(weatherChanged ? { weather: weatherView(this.state.weather) } : {}),
       ...(packsChanged ? { packs: this.packs() } : {}),
       ...(revealed ? { revealed: this.revealedTiles } : {}),
+      ...(expeditionsChanged ? { expeditions: this.expeditions() } : {}),
       events: this.pendingEvents,
     };
     this.pendingEvents = [];
@@ -364,6 +382,7 @@ export class Simulation {
     this.lastBuildingsRevision = this.state.buildings.revision;
     this.lastWeatherRevision = this.state.weatherRevision;
     this.lastWildlifeRevision = this.state.wildlife.revision;
+    this.lastExpeditionsRevision = this.state.expeditions.revision;
     this.changedNodes = new Set();
     this.changedSurvivors = new Set();
     this.departedSurvivors = [];
@@ -386,6 +405,7 @@ export class Simulation {
       weather: weatherView(this.state.weather),
       packs: this.packs(),
       explored: [...this.state.exploration.words],
+      expeditions: this.expeditions(),
       nodes: this.nodeView(Object.keys(this.state.nodes).map(Number)),
     };
   }
@@ -395,6 +415,11 @@ export class Simulation {
     return this.state.survivors.list
       .filter((s) => !only || only.has(s.id))
       .map((s) => survivorView(s, this.data));
+  }
+
+  /** Parties away on expeditions, as clients see them. */
+  expeditions(): ExpeditionView[] {
+    return this.state.expeditions.list.map((e) => expeditionView(e, this.data));
   }
 
   /** Wolf packs out of their dens, as clients see them. */

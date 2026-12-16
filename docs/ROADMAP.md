@@ -505,7 +505,8 @@ whole loop runs in the browser.
 ## Phase 7 — Exploration 🚧 (in progress)
 
 Built in four parts: 7a fog of war and scouting; 7b expeditions with supplies and risky
-outcomes; 7c discoveries at points of interest; 7d territory and outposts.
+outcomes; 7c discoveries at points of interest; 7d territory and outposts. 7a and 7b are
+done.
 
 ### Delivered so far (7a — fog of war and scouting)
 
@@ -548,6 +549,49 @@ outcomes; 7c discoveries at points of interest; 7d territory and outposts.
 - **Deviations**: sight ignores hills and forests (no line of sight yet). Scouts carry no
   supplies of their own: they eat from the stores at mealtimes wherever they are.
   Supplies, risk and rewards come with expeditions (7b) and discoveries (7c).
+
+### Delivered so far (7b — expeditions)
+
+- **Data** (data version 13): four lands beyond the valley — the river meadows (a day away,
+  safe: forage, vegetables, herbs), the old quarry (1½ days, risky: stone, iron, tools),
+  the far woods (2 days, risky: meat, fuel, clothing, herbs) and the empty town (2 days,
+  dangerous: tools, clothing, medicine, iron, steel). Each sets travel and search days, a
+  daily danger, the skill that helps there and what may be found. Shared rules: up to 5 in
+  a party and 2 parties away, 1–20 days of rations, how much each member carries home,
+  seasonal danger (winter doubles it), how much skill and numbers make the road safer,
+  weighted mishaps (injury, illness, lost rations, an attack, a delay), harm from going
+  hungry or thirsty, the health at which a party turns back, and the morale and practice a
+  journey gives.
+- **Simulation**: `launchExpedition` checks the party (fit, not everyone, not too many),
+  the rations (at least enough to get there and back) and the stores, packs a meal's mix
+  of foods and water, and takes the members out of the settlement. Once a day away the
+  party eats from its rations (short rations harm health), illnesses and injuries run
+  their course, something may go wrong, a searching party finds goods (more with a
+  skilled member, up to what they can carry), and anyone whose health runs out dies on the
+  road. The party turns back when someone is badly hurt or its rations would not last
+  another day's search and the way home; `recallExpedition` turns it back by hand. Coming
+  home, members rejoin the settlement with practice in the destination's skill (and
+  morale after a good journey); the haul and uneaten rations go into the stores. A party
+  whose members all die is lost.
+- **Save version 7** (migration: nobody away); **protocol 14**: snapshots and deltas carry
+  the expeditions. Events: departed, arrived, mishap, turned back, returned (with the
+  outcome — success, cut short or with losses — who was lost and the haul) and lost.
+  Survivors who die away report as `survivorDied` with the cause.
+- **Client**: an Expeditions panel (X, or from the resource bar, which shows how many are
+  away): parties away with where they are, when they are expected back, days of rations,
+  each member's health and condition, what they carry and a log of the journey, with
+  **Call back**; and a planner — destination cards with distance and danger, a party list
+  ordered by the destination's skill (the ill and injured cannot go), a rations stepper
+  with the food and water it costs and how much searching it allows, and **Set out**.
+  Notifications for setting out, arriving, mishaps, turning back, coming home and losses.
+  The ledger shows the `expeditions` flow.
+- **Tests**: a full journey (rations packed, members away, arrival, homecoming with finds
+  and practice), the launch rules, stores too low, calling back, turning back on short
+  rations and when hurt, a lost expedition, saving on the road, the save migration; the
+  client expedition model; an end-to-end test that plans a party, sees it leave and calls
+  it home.
+- **Deviations**: expeditions travel beyond the map, so they are not drawn on it. Danger
+  does not follow the valley's weather, only the season.
 
 ## Delivered early: local saving and skipping the night
 

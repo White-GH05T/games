@@ -159,3 +159,11 @@ export type CropId = (typeof CROP_IDS)[number];
 /** Illnesses survivors can catch. */
 export const DISEASE_IDS = ['chill', 'fever', 'flux'] as const;
 export type DiseaseId = (typeof DISEASE_IDS)[number];
+
+/** Lands beyond the valley that expeditions can travel to. */
+export const DESTINATION_IDS = ['riverMeadows', 'oldQuarry', 'farWoods', 'emptyTown'] as const;
+export type DestinationId = (typeof DESTINATION_IDS)[number];
+
+/** What can go wrong on an expedition. */
+export const MISHAP_IDS = ['injury', 'illness', 'lostSupplies', 'attack', 'delay'] as const;
+export type MishapId = (typeof MISHAP_IDS)[number];

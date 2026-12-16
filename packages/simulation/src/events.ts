@@ -1,6 +1,9 @@
 import type {
   BuildingId,
   CropId,
+  DestinationId,
+  MishapId,
+  ResourceId,
   DiseaseId,
   NodeKindId,
   PoiKindId,
@@ -10,6 +13,7 @@ import type {
 import type { CommandType, PlayerId, RejectionCode } from '@frontier/shared';
 import type { NeedId } from './economy/ledger.js';
 import type { DeathCause } from './survivors/survivors.js';
+import type { ExpeditionOutcome, TurnBackReason } from './expeditions/expeditions.js';
 
 /** Something that happened in the simulation. Drives notifications, audio and achievements. */
 export type SimEvent =
@@ -110,6 +114,59 @@ export type SimEvent =
       readonly survivor: number;
       readonly name: string;
       readonly reason: 'unreachable' | 'exhausted' | 'unwell';
+    }
+  | {
+      /** A party set out from the camp. */
+      readonly type: 'expeditionDeparted';
+      readonly tick: number;
+      readonly expedition: number;
+      readonly destination: DestinationId;
+      readonly names: readonly string[];
+    }
+  | {
+      /** A party reached its destination and started searching. */
+      readonly type: 'expeditionArrived';
+      readonly tick: number;
+      readonly expedition: number;
+      readonly destination: DestinationId;
+    }
+  | {
+      /** Something went wrong on the journey; `name` is who it happened to, if anyone. */
+      readonly type: 'expeditionMishap';
+      readonly tick: number;
+      readonly expedition: number;
+      readonly destination: DestinationId;
+      readonly mishap: MishapId;
+      readonly name: string | null;
+    }
+  | {
+      /** A party turned for home before its search was done. */
+      readonly type: 'expeditionTurnedBack';
+      readonly tick: number;
+      readonly expedition: number;
+      readonly destination: DestinationId;
+      readonly reason: TurnBackReason;
+    }
+  | {
+      /** A party came home; `haul` is milli-units of what they brought. */
+      readonly type: 'expeditionReturned';
+      readonly tick: number;
+      readonly expedition: number;
+      readonly destination: DestinationId;
+      readonly outcome: ExpeditionOutcome;
+      readonly reason: TurnBackReason | null;
+      readonly names: readonly string[];
+      /** Those who died on the way. */
+      readonly lost: readonly string[];
+      readonly haul: Readonly<Partial<Record<ResourceId, number>>>;
+    }
+  | {
+      /** Nobody from the party survived. */
+      readonly type: 'expeditionLost';
+      readonly tick: number;
+      readonly expedition: number;
+      readonly destination: DestinationId;
+      readonly names: readonly string[];
     }
   | {
       /** A wolf pack has left its den to hunt. */

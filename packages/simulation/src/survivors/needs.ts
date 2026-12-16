@@ -2,7 +2,7 @@ import { RESOURCE_IDS, type GameData, type ResourceId } from '@frontier/game-dat
 
 import { housingCapacity } from '../buildings/operations.js';
 import { takeResource, toMilli, type EconomyState } from '../economy/economy.js';
-import { recordUnmet } from '../economy/ledger.js';
+import { recordUnmet, type FlowSource } from '../economy/ledger.js';
 import { temperatureAt, weatherKind } from '../weather/weather.js';
 import type { SimState } from '../state.js';
 import type { SystemContext } from '../systems/system.js';
@@ -30,7 +30,7 @@ import {
 } from './survivors.js';
 
 /** Foods in the order survivors eat them: most perishable first, then by resource order. */
-const eatingOrder = (data: GameData): ResourceId[] =>
+export const eatingOrder = (data: GameData): ResourceId[] =>
   RESOURCE_IDS.filter((id) => data.resources[id].nutrition !== undefined).sort(
     (a, b) =>
       data.resources[b].spoilagePerDay - data.resources[a].spoilagePerDay ||
@@ -42,17 +42,18 @@ const eatingOrder = (data: GameData): ResourceId[] =>
  * an equal share of every food in stock, then whatever is still missing in eating order.
  * Returns the shortfall and the kinds of food eaten.
  */
-function eat(
+export function eat(
   economy: EconomyState,
   data: GameData,
   nutrition: number,
+  source: FlowSource = 'meals',
 ): { missing: number; foods: ResourceId[] } {
   const order = eatingOrder(data).filter((food) => economy.stock[food] > 0);
   const foods = new Set<ResourceId>();
   let remaining = nutrition;
   const take = (food: ResourceId, wanted: number) => {
     const perUnit = data.resources[food].nutrition as number;
-    const eaten = takeResource(economy, food, Math.ceil(wanted / perUnit), 'meals');
+    const eaten = takeResource(economy, food, Math.ceil(wanted / perUnit), source);
     if (eaten > 0) foods.add(food);
     remaining -= eaten * perUnit;
   };
@@ -288,7 +289,7 @@ export function dayOfMourning(state: SimState, ctx: SystemContext): void {
 }
 
 /** Total milli-nutrition of stored food. */
-function storedNutrition(economy: EconomyState, data: GameData): number {
+export function storedNutrition(economy: EconomyState, data: GameData): number {
   let total = 0;
   for (const id of RESOURCE_IDS) total += economy.stock[id] * (data.resources[id].nutrition ?? 0);
   return total;
@@ -307,7 +308,9 @@ export function welcomeNewcomers(state: SimState, ctx: SystemContext, day: numbe
   const population = survivors.list.length;
   // A settlement that has died out attracts no one.
   if (population === 0) return;
-  const beds = housingCapacity(state, data) - population;
+  // People away on expeditions keep a claim on a bed.
+  const away = state.expeditions.list.reduce((n, e) => n + e.members.length, 0);
+  const beds = housingCapacity(state, data) - population - away;
   if (beds <= 0) return;
   const { needs } = data.economy;
   const days = rules.daysOfSupplies;

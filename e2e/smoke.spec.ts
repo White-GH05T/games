@@ -325,3 +325,39 @@ test('exploration: the fog of war hides the land until a scout explores it', asy
   await expect(page.getByTestId('tile-inspector')).toBeVisible();
   await expect(page.getByTestId('tile-unexplored')).toHaveCount(0);
 });
+
+test('expeditions: plan a party, watch it leave, call it back home', async ({ page }) => {
+  await startGame(page, { seed: 'e2e-expedition' });
+  const survivors = Number(
+    await page.getByTestId('survivors').locator('span').last().textContent(),
+  );
+
+  await page.keyboard.press('KeyX');
+  const panel = page.getByTestId('expeditions-panel');
+  await expect(panel).toBeVisible();
+  await panel.getByTestId('destination-riverMeadows').click();
+  await expect(panel.getByTestId('expedition-days')).toHaveText('4 days');
+  await expect(panel.getByTestId('expedition-problem')).toHaveText('Choose who is to go.');
+  await expect(panel.getByTestId('expedition-launch')).toBeDisabled();
+
+  const boxes = panel.getByTestId('expedition-candidates').locator('input:not([disabled])');
+  await boxes.nth(0).check();
+  await boxes.nth(1).check();
+  await expect(panel.getByTestId('expedition-launch')).toBeEnabled();
+  await panel.getByTestId('expedition-launch').click();
+
+  // The party leaves the settlement and shows as away.
+  await expect(panel.getByTestId('expedition-phase')).toHaveText(
+    'On the road to the river meadows',
+  );
+  await expect(page.getByTestId('expeditions-away')).toHaveText('2 away');
+  await expect(page.getByTestId('survivors').locator('span').last()).toHaveText(
+    String(survivors - 2),
+  );
+
+  // Called back, they come home within the hour and the settlement is whole again.
+  await panel.getByTestId('expedition-recall').click();
+  await expect(page.getByText('The party came home early')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('expeditions-away')).toHaveCount(0);
+  await expect(page.getByTestId('survivors').locator('span').last()).toHaveText(String(survivors));
+});

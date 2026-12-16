@@ -156,7 +156,8 @@ arrivals; job assignment when something changed; every tick each survivor's goal
 task and labour, then budgeted path planning) and `buildingSystem` (hourly construction and
 production from the labour survivors delivered; upkeep at midnight). Weather, threats,
 research slots in with its phase. `explorationSystem` (every few ticks: the fog lifts
-around survivors and, when the layout changes, buildings) runs after survivors and before
+around survivors and, when the layout changes, buildings) runs after survivors, then
+`expeditionSystem` (parties away: a reckoning once a day and stage changes), then
 `wildlifeSystem`.
 
 ### 4.3 Commands, events, deltas
@@ -354,6 +355,21 @@ layout key (ids and levels) changes. Placement takes an optional `explored` pred
 the client's preview applies the same rule. Scouting is a survivor goal (`purpose:
 'scout'`, a target tile instead of a building) chosen before work while `survivor.scout` is
 set; at night the goal is dropped so the scout camps where they stand.
+
+**Expeditions** (`expeditions/expeditions.ts`, `expeditionSystem`): journeys beyond the
+map to destinations defined in data. Launching (a command) packs rations from the stores
+(ledger source `expeditions`) and moves the members' full survivor records out of
+`survivors.list` into the expedition, reported to clients as `departed`; every system that
+iterates survivors (meals, needs, jobs, wolves) therefore ignores them without special
+cases, and immigration counts them as holding a bed. Command handlers get `emit` and
+`survivorRemoved` in their context for this. Each expedition has a stage (`outbound`,
+`searching`, `returning`) with an end tick, and is reckoned once per day away from its
+departure tick on the `expeditions` RNG stream: rations eaten from what it carries,
+conditions running their course, a possible mishap, finds while searching, deaths, and
+turning back when someone is badly hurt or the rations would not cover the way home.
+On return the members rejoin the list (kept in id order) at the camp with the haul and
+any uneaten rations. Snapshots carry `expeditions`; deltas carry the full list when the
+expeditions revision changes.
 
 ### 4.9 Saves and migrations
 

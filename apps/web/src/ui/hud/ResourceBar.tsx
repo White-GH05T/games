@@ -3,6 +3,7 @@ import { useHud } from '../../state/hudStore';
 import { useWorld } from '../../state/worldStore';
 import { labour } from './buildingModel';
 import { populationSummary } from './survivorModel';
+import { totalAway } from './expeditionModel';
 import {
   NEED_LABELS,
   SOURCE_LABELS,
@@ -34,6 +35,8 @@ export function ResourceBar() {
   const buildings = useWorld((s) => s.buildings);
   const survivors = useWorld((s) => s.survivors);
   const togglePopulation = useWorld((s) => s.togglePopulation);
+  const expeditions = useWorld((s) => s.expeditions);
+  const toggleExpeditions = useWorld((s) => s.toggleExpeditions);
   if (!economy || !difficulty || !calendar) return null;
   const season = gameData.seasons[calendar.seasonIndex] as SeasonDef;
   const outlook = supplyOutlook(economy, gameData, season, difficulty, weather?.kind);
@@ -97,6 +100,20 @@ export function ResourceBar() {
             </span>
           </span>
         ))}
+        <button
+          type="button"
+          onClick={() => toggleExpeditions()}
+          className="rounded px-1.5 py-0.5 text-ink-muted hover:bg-white/5 hover:text-ink"
+          title="Send parties beyond the valley (X)"
+          data-testid="expeditions-button"
+        >
+          Expeditions
+          {expeditions.length > 0 ? (
+            <span className="ml-1 font-mono text-ember tabular-nums" data-testid="expeditions-away">
+              {totalAway(expeditions)} away
+            </span>
+          ) : null}
+        </button>
         <button
           type="button"
           onClick={() => toggleLedger()}

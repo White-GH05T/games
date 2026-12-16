@@ -10,6 +10,7 @@ import { BuildingPanel, type BuildingActions } from '../hud/BuildingPanel';
 import { BuildMenu } from '../hud/BuildMenu';
 import { InGameMenu } from '../hud/InGameMenu';
 import { LedgerPanel } from '../hud/LedgerPanel';
+import { ExpeditionsPanel } from '../hud/ExpeditionsPanel';
 import { Minimap } from '../hud/Minimap';
 import { Notifications } from '../hud/Notifications';
 import { PlacementHint } from '../hud/PlacementHint';
@@ -130,6 +131,7 @@ export default function GameScreen() {
         else if (world.scouting !== null) clientRef.current?.cancelScouting();
         else if (world.buildMenuOpen) world.toggleBuildMenu(false);
         else if (useHud.getState().ledgerOpen) useHud.getState().toggleLedger(false);
+        else if (world.expeditionsOpen) world.toggleExpeditions(false);
         else if (world.populationOpen) world.togglePopulation(false);
         else if (
           world.selected !== null ||
@@ -147,6 +149,8 @@ export default function GameScreen() {
         client.togglePause();
       } else if (e.code === 'KeyL') {
         useHud.getState().toggleLedger();
+      } else if (e.code === 'KeyX') {
+        useWorld.getState().toggleExpeditions();
       } else if (e.code === 'KeyP') {
         useWorld.getState().togglePopulation();
       } else if (e.code === 'KeyB') {
@@ -180,6 +184,7 @@ export default function GameScreen() {
           <Notifications />
           <Minimap onNavigate={(x, z) => clientRef.current?.focusCamera(x, z)} />
           <LedgerPanel />
+          <ExpeditionsPanel send={(command) => clientRef.current?.send(command)} />
           <PopulationPanel onSelect={(id) => clientRef.current?.focusSurvivor(id)} />
           <TileInspector onClose={() => clientRef.current?.selectTile(null)} />
           <BuildingPanel actions={buildingActions} />

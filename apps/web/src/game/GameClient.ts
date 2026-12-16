@@ -29,6 +29,7 @@ import { anchorAt, nextRotation, SettlementModel } from './placementModel';
 import { LocalWorkerHost } from './hosts/LocalWorkerHost';
 import { listSaves, readSave, writeSave } from './saves';
 import { RemoteHost } from './hosts/RemoteHost';
+import { mishapNotice, returnNotice } from '../ui/hud/expeditionModel';
 
 /** HUD refresh interval. The HUD shows minutes; it never needs per-frame updates. */
 const HUD_INTERVAL_MS = 250;
@@ -40,6 +41,12 @@ const SUITABILITY_STEP = 6;
 
 const seasonName = (id: string): string => gameData.seasons.find((s) => s.id === id)?.name ?? id;
 const buildingName = (type: BuildingId): string => gameData.buildings[type].name;
+const lowerFirst = (text: string): string => text.charAt(0).toLowerCase() + text.slice(1);
+/** "Ada", "Ada and Bram", "Ada, Bram and Cora". */
+const listNames = (names: readonly string[]): string =>
+  names.length <= 1
+    ? (names[0] ?? 'No one')
+    : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 
 const sameCheck = (a: PlacementResult | null, b: PlacementResult): boolean =>
   a !== null && a.ok === b.ok && (a.ok || (!b.ok && a.reason === b.reason));
@@ -188,6 +195,7 @@ export class GameClient {
     this.applyNodes(snapshot.nodes);
     this.applySurvivors(snapshot.survivors, []);
     this.renderer.wolvesView.sync(snapshot.packs);
+    useWorld.getState().setExpeditions(snapshot.expeditions);
 
     const clock = new ClockModel(
       snapshot,
@@ -211,6 +219,7 @@ export class GameClient {
         if (delta.weather) this.applyWeather(delta.weather);
         if (delta.packs) this.renderer?.wolvesView.sync(delta.packs);
         if (delta.revealed) this.applyRevealed(delta.revealed);
+        if (delta.expeditions) useWorld.getState().setExpeditions(delta.expeditions);
         if (delta.survivors || delta.departed) {
           this.applySurvivors(delta.survivors ?? [], delta.departed ?? []);
         }
@@ -565,6 +574,53 @@ export class GameClient {
               : event.reason === 'exhausted'
                 ? 'Too tired to go on, they are going home to rest.'
                 : 'They are unwell and are coming home.',
+        });
+        break;
+      case 'expeditionDeparted': {
+        const place = gameData.expeditions.destinations[event.destination].name;
+        notify({
+          tone: 'info',
+          title: `The party sets out for ${lowerFirst(place)}`,
+          body: `${listNames(event.names)} will be away for days. Track them in Expeditions (X).`,
+        });
+        break;
+      }
+      case 'expeditionArrived':
+        notify({
+          tone: 'info',
+          title: `The party reached ${lowerFirst(gameData.expeditions.destinations[event.destination].name)}`,
+          body: 'They have begun searching.',
+        });
+        break;
+      case 'expeditionMishap':
+        if (event.mishap !== 'delay') {
+          notify({
+            tone: 'warning',
+            title: 'Trouble on the expedition',
+            body: `${mishapNotice(event)}.`,
+          });
+        }
+        break;
+      case 'expeditionTurnedBack':
+        if (event.reason !== 'recalled') {
+          notify({
+            tone: 'warning',
+            title: 'The party has turned back',
+            body:
+              event.reason === 'supplies'
+                ? 'Their rations are running short.'
+                : 'Someone is badly hurt.',
+          });
+        }
+        break;
+      case 'expeditionReturned':
+        notify(returnNotice(gameData, event));
+        break;
+      case 'expeditionLost':
+        notify({
+          tone: 'warning',
+          title: 'An expedition was lost',
+          body: `${listNames(event.names)} never came back from ${lowerFirst(gameData.expeditions.destinations[event.destination].name)}.`,
         });
         break;
       case 'wolvesSighted':

@@ -15,6 +15,8 @@ import { calendarAt, nextSunrise } from './calendar.js';
 import type { SimState } from './state.js';
 import { terrainCosts } from './survivors/navigation.js';
 import { inBounds } from './world/world.js';
+import type { SimEvent } from './events.js';
+import { launchExpedition, turnBack } from './expeditions/expeditions.js';
 import type { World } from './world/world.js';
 
 export interface Rejection {
@@ -25,6 +27,10 @@ export interface Rejection {
 export interface CommandContext {
   readonly data: GameData;
   readonly world: World;
+  /** Reports an event (as systems do). */
+  emit(event: SimEvent): void;
+  /** Records that a survivor left the settlement, for the next delta. */
+  survivorRemoved(id: number): void;
 }
 
 type Handler<C extends Command> = (
@@ -129,6 +135,24 @@ const handlers: HandlerMap = {
     if (!s.scout) return notApplicable(`${s.name} is not out scouting.`);
     s.scout = null;
     if (s.goal?.purpose === 'scout') s.goal = null;
+    return ok(undefined);
+  },
+  launchExpedition(state, command, ctx) {
+    const result = launchExpedition(
+      state,
+      ctx.data,
+      ctx,
+      command.destination,
+      command.members,
+      command.supplyDays,
+    );
+    return result.ok ? ok(undefined) : notApplicable(result.reason);
+  },
+  recallExpedition(state, command, { data, emit }) {
+    const e = state.expeditions.list.find((v) => v.id === command.expedition);
+    if (!e) return notApplicable('That expedition is no longer away.');
+    if (e.phase === 'returning') return notApplicable('They are already on their way home.');
+    turnBack(state, e, data, 'recalled', emit);
     return ok(undefined);
   },
   setCrop(state, command, { data }) {

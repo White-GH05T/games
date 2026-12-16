@@ -17,6 +17,7 @@ const snapshot: SimSnapshot = {
   weather: { kind: 'clear', since: 0 },
   packs: [],
   explored: [],
+  expeditions: [],
   nodes: {},
 };
 

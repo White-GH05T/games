@@ -7,7 +7,7 @@ import type { SimState } from './state.js';
  * migration from the previous version to `MIGRATIONS`, so older saves keep loading.
  * Balance changes to game data alone do not need a bump.
  */
-export const SAVE_VERSION = 6;
+export const SAVE_VERSION = 7;
 
 /** A complete, restorable game: the authoritative state plus every RNG stream. */
 export interface SaveGame {
@@ -88,6 +88,19 @@ const MIGRATIONS: Readonly<Record<number, Migration>> = {
           ...save.state.survivors,
           list: list.map((s) => (isRecord(s) ? { ...s, scout: s.scout ?? null } : s)),
         },
+      },
+    };
+  },
+  // 6 → 7: expeditions; nobody is away.
+  6: (save) => {
+    if (!isRecord(save.state)) return save;
+    return {
+      ...save,
+      state: {
+        ...save.state,
+        expeditions: isRecord(save.state.expeditions)
+          ? save.state.expeditions
+          : { list: [], nextId: 1, revision: 0 },
       },
     };
   },

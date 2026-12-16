@@ -81,6 +81,7 @@ pnpm --filter @frontier/web dev
 | Send a scout       | Select a survivor, "Send scouting…", click |
 | Ledger             | L                                          |
 | Population list    | P                                          |
+| Expeditions        | X, or "Expeditions" in the resource bar    |
 | Build menu         | B                                          |
 | Rotate building    | R (while placing)                          |
 | Place building     | Click; Shift+click to place several        |
