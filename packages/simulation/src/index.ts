@@ -26,3 +26,4 @@ export * from './survivors/routes.js';
 export * from './survivors/navigation.js';
 export * from './weather/weather.js';
 export * from './save.js';
+export * from './wildlife/wolves.js';

@@ -37,6 +37,8 @@ import { weatherSystem } from './systems/weather-system.js';
 import { startSpell, weatherView } from './weather/weather.js';
 import type { System, SystemContext } from './systems/system.js';
 import { survivorSystem } from './systems/survivor-system.js';
+import { wildlifeSystem } from './systems/wildlife-system.js';
+import { createWildlifeState, packView, type PackView } from './wildlife/wolves.js';
 import { buildNavGrid, Pathfinder, terrainCosts, type NavGrid } from './survivors/navigation.js';
 import { updateEfficiency } from './survivors/needs.js';
 import {
@@ -73,6 +75,7 @@ const SYSTEMS: readonly System[] = [
   weatherSystem,
   economySystem,
   survivorSystem,
+  wildlifeSystem,
   buildingSystem,
 ];
 
@@ -109,6 +112,7 @@ export class Simulation {
   private lastEconomyRevision: number;
   private lastBuildingsRevision: number;
   private lastWeatherRevision: number;
+  private lastWildlifeRevision: number;
   private changedNodes = new Set<number>();
   private changedSurvivors = new Set<number>();
   private departedSurvivors: number[] = [];
@@ -156,6 +160,7 @@ export class Simulation {
           nodes: {},
           weather: { kind: this.data.weather.start, since: 0, until: 0 },
           weatherRevision: 0,
+          wildlife: createWildlifeState(),
         };
     this.rng = new RngStreams(seed, restore?.rng);
     if (!restore) {
@@ -188,6 +193,7 @@ export class Simulation {
     this.lastEconomyRevision = this.state.economy.revision;
     this.lastBuildingsRevision = this.state.buildings.revision;
     this.lastWeatherRevision = this.state.weatherRevision;
+    this.lastWildlifeRevision = this.state.wildlife.revision;
   }
 
   get tick(): number {
@@ -299,6 +305,7 @@ export class Simulation {
     const survivorsChanged = this.changedSurvivors.size > 0;
     const departed = this.departedSurvivors.length > 0;
     const weatherChanged = this.state.weatherRevision !== this.lastWeatherRevision;
+    const packsChanged = this.state.wildlife.revision !== this.lastWildlifeRevision;
     if (
       !clockChanged &&
       !tickChanged &&
@@ -308,6 +315,7 @@ export class Simulation {
       !survivorsChanged &&
       !departed &&
       !weatherChanged &&
+      !packsChanged &&
       this.pendingEvents.length === 0
     ) {
       return null;
@@ -321,6 +329,7 @@ export class Simulation {
       ...(survivorsChanged ? { survivors: this.survivors(this.changedSurvivors) } : {}),
       ...(departed ? { departed: this.departedSurvivors } : {}),
       ...(weatherChanged ? { weather: weatherView(this.state.weather) } : {}),
+      ...(packsChanged ? { packs: this.packs() } : {}),
       events: this.pendingEvents,
     };
     this.pendingEvents = [];
@@ -329,6 +338,7 @@ export class Simulation {
     this.lastEconomyRevision = this.state.economy.revision;
     this.lastBuildingsRevision = this.state.buildings.revision;
     this.lastWeatherRevision = this.state.weatherRevision;
+    this.lastWildlifeRevision = this.state.wildlife.revision;
     this.changedNodes = new Set();
     this.changedSurvivors = new Set();
     this.departedSurvivors = [];
@@ -348,6 +358,7 @@ export class Simulation {
       buildings: this.buildings(),
       survivors: this.survivors(),
       weather: weatherView(this.state.weather),
+      packs: this.packs(),
       nodes: this.nodeView(Object.keys(this.state.nodes).map(Number)),
     };
   }
@@ -357,6 +368,11 @@ export class Simulation {
     return this.state.survivors.list
       .filter((s) => !only || only.has(s.id))
       .map((s) => survivorView(s, this.data));
+  }
+
+  /** Wolf packs out of their dens, as clients see them. */
+  packs(): PackView[] {
+    return this.state.wildlife.packs.map(packView);
   }
 
   /** Whether a building may be placed there now (the same check placement commands run). */

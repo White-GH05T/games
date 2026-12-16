@@ -38,6 +38,7 @@ const IRON: Rgb = [0.3, 0.3, 0.32];
 const WARNING: Rgb = [1, 0.7, 0.2];
 const DANGER: Rgb = [0.95, 0.3, 0.25];
 const HERB: Rgb = [0.36, 0.55, 0.3];
+const EMBER: Rgb = [1, 0.55, 0.15];
 const LINEN: Rgb = [0.92, 0.9, 0.84];
 
 /** Visual stage of a construction site, from its progress. */
@@ -492,6 +493,26 @@ function structure(add: Add, type: BuildingId, level: number, w: number, d: numb
       post(add, hx - 0.1, -hz + shed * 0.8, 0.65, 0.05);
       post(add, hx - shed, -hz + shed * 0.8, 0.65, 0.05);
       add(box(0.5, 0.12, 0.2), PLANK, [-hx + 0.4, 0.06, hz - 0.3]); // feeding trough
+      break;
+    }
+    case 'watchfire': {
+      // A ring of stones around a fire on a raised hearth; the beacon adds a tall tripod.
+      add(cylinder(0.2, 0.42, 0.45, 8), STONE, [0, 0.1, 0]);
+      for (let i = 0; i < 4; i++) {
+        const a = (i / 4) * Math.PI * 2;
+        add(box(0.06, 0.06, 0.4), WOOD, [Math.cos(a) * 0.08, 0.26, Math.sin(a) * 0.08], {
+          rotation: [0, a, 0.4],
+        });
+      }
+      add(ico(0.13, 0), EMBER, [0, 0.33, 0], { scale: [1, 1.6, 1] });
+      if (level >= 2) {
+        for (let i = 0; i < 3; i++) {
+          const a = (i / 3) * Math.PI * 2;
+          post(add, Math.cos(a) * 0.32, Math.sin(a) * 0.32, 1.2, 0.04);
+        }
+        add(cylinder(0.15, 0.2, 0.15, 6), DARK_STONE, [0, 1.2, 0]);
+        add(ico(0.1, 0), EMBER, [0, 1.35, 0], { scale: [1, 1.5, 1] });
+      }
       break;
     }
     case 'herbalist':

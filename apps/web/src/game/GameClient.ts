@@ -173,6 +173,7 @@ export class GameClient {
     this.applyBuildings(snapshot.buildings);
     this.applyNodes(snapshot.nodes);
     this.applySurvivors(snapshot.survivors, []);
+    this.renderer.wolvesView.sync(snapshot.packs);
 
     const clock = new ClockModel(
       snapshot,
@@ -194,6 +195,7 @@ export class GameClient {
         if (delta.buildings) this.applyBuildings(delta.buildings);
         if (delta.nodes) this.applyNodes(delta.nodes);
         if (delta.weather) this.applyWeather(delta.weather);
+        if (delta.packs) this.renderer?.wolvesView.sync(delta.packs);
         if (delta.survivors || delta.departed) {
           this.applySurvivors(delta.survivors ?? [], delta.departed ?? []);
         }
@@ -219,6 +221,7 @@ export class GameClient {
       renderer.applyDaylight(computeDaylight(hour, season));
       renderer.setSeason(season.id);
       renderer.survivorsView.update(tick, dt);
+      renderer.wolvesView.update(tick, dt);
 
       if (now - lastHud >= HUD_INTERVAL_MS) {
         lastHud = now;
@@ -453,6 +456,7 @@ export class GameClient {
           dehydration: 'died of thirst',
           cold: 'died of cold',
           injury: 'died of their injuries',
+          wolves: 'was killed by wolves',
         };
         const cause =
           causes[event.cause] ??
@@ -494,6 +498,34 @@ export class GameClient {
           title: `${event.name} was hurt at work`,
           body: "They must rest for a few days. A healer's hut with medicine speeds recovery.",
         });
+        break;
+      case 'wolvesSighted':
+        notify({
+          tone: 'warning',
+          title: 'Wolves are hunting',
+          body:
+            event.prey === 'herd'
+              ? `A pack of ${event.size} is after the animals in an unguarded pen. A watchfire nearby keeps wolves away.`
+              : `A pack of ${event.size} is after someone out in the open. Wolves will not come near the camp fire or a watchfire.`,
+        });
+        break;
+      case 'wolfAttack':
+        if (event.prey === 'herd') {
+          notify({
+            tone: 'warning',
+            title: `Wolves took ${event.animals === 1 ? 'an animal' : `${event.animals} animals`}`,
+            body: 'Build a watchfire beside the pen to guard it.',
+          });
+        } else if (!event.killed) {
+          notify({
+            tone: 'warning',
+            title: `${event.name} was attacked by wolves`,
+            body: 'Badly hurt, they must rest for days. Watchfires make work far from the camp safer.',
+          });
+        }
+        break;
+      case 'wolvesDrivenOff':
+        notify({ tone: 'info', title: 'Wolves driven off', body: 'The fires kept them at bay.' });
         break;
       case 'recovered':
         // Visible on the survivor; recoveries are good news but not worth a notice each.

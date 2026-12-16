@@ -24,6 +24,7 @@ export const CATEGORY_LABELS: Record<BuildingCategoryId, string> = {
   gathering: 'Gathering',
   farming: 'Farming',
   health: 'Health',
+  defence: 'Defence',
   workshop: 'Workshops',
   storage: 'Storage',
 };
@@ -168,6 +169,7 @@ export function describeLevel(data: GameData, level: BuildingLevel): string[] {
   );
   if (storage.length) lines.push(`Stores ${storage.join(', ')}`);
   if (level.production) lines.push(describeProduction(data, level.production));
+  if (level.ward) lines.push(`Keeps wolves ${level.ward} tiles away`);
   if (level.workers > 0) lines.push(`${level.workers} job${level.workers === 1 ? '' : 's'}`);
   const upkeep = amounts(data, level.maintenancePerDay);
   if (upkeep) lines.push(`Upkeep ${upkeep} a day`);

@@ -193,7 +193,8 @@ export const poiKinds: Record<PoiKindId, PoiKindDef> = {
   wolfDen: {
     id: 'wolfDen',
     name: 'Wolf den',
-    description: 'A pack hunts from here. Keep survivors away after dark.',
+    description:
+      'A wolf pack hunts from here, most of all at night and in winter: people out in the open and penned animals. Fires keep wolves away.',
     dangerous: true,
     radius: 6,
     count: { small: 2, medium: 3, large: 5 },

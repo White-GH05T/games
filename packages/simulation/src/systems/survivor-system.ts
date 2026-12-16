@@ -6,7 +6,7 @@ import { activeModifiers, factorFor } from '../economy/modifiers.js';
 import type { SimState } from '../state.js';
 import { assignPatients, dayOfMeals } from '../survivors/health.js';
 import { assignHomes, assignJobs, harvestableNodes } from '../survivors/jobs.js';
-import { BASE_STEP, type GoalRect, type NavGrid } from '../survivors/navigation.js';
+import { timedRoute, type GoalRect, type NavGrid } from '../survivors/navigation.js';
 import { dayOfMourning, hourOfNeeds, serveMeal, welcomeNewcomers } from '../survivors/needs.js';
 import { positionAt, type Route } from '../survivors/routes.js';
 import type { Goal, Survivor, SurvivorTask } from '../survivors/survivors.js';
@@ -304,11 +304,7 @@ function planPaths(
   }
 }
 
-/**
- * Turns a tile path into a timed route: through tile centres (straight runs over equal
- * ground merged), ending at the survivor's own spot. Each step takes longer on rough
- * ground, in proportion to the tile's walking cost, and longer in snow or fog.
- */
+/** A survivor's timed route along a tile path, at their walking pace. */
 function makeRoute(
   s: Survivor,
   path: readonly number[],
@@ -319,52 +315,21 @@ function makeRoute(
   pace: number,
   data: GameData,
 ): Route | null {
-  const n = grid.size;
-  const ticksPerHour = 3600 / data.timing.gameSecondsPerTick;
-  const speed = (data.survivors.walkTilesPerHour * pace * 1000) / ticksPerHour;
-  const points = [s.x, s.z];
-  const times = [0];
-  let lastDir = '';
-  let lastCost = -1;
-  const add = (x: number, z: number, cost: number, dir: string): void => {
-    const px = points[points.length - 2] as number;
-    const pz = points[points.length - 1] as number;
-    const dist = Math.sqrt((x - px) ** 2 + (z - pz) ** 2);
-    const dt = Math.round((dist * Math.max(cost, BASE_STEP) * 1000) / (BASE_STEP * speed));
-    const elapsed = (times[times.length - 1] as number) + dt;
-    if (dir !== '' && dir === lastDir && cost === lastCost && points.length > 2) {
-      points[points.length - 2] = x;
-      points[points.length - 1] = z;
-      times[times.length - 1] = elapsed;
-    } else {
-      points.push(x, z);
-      times.push(elapsed);
-    }
-    lastDir = dir;
-    lastCost = cost;
-  };
-  for (let i = 1; i < path.length; i++) {
-    const tile = path[i] as number;
-    const prev = path[i - 1] as number;
-    const x = tile % n;
-    const z = (tile - x) / n;
-    const dir = `${x - (prev % n)},${z - Math.floor(prev / n)}`;
-    add(x * 1000 + 500, z * 1000 + 500, grid.cost[tile] as number, dir);
+  const route = timedRoute(
+    { x: s.x, z: s.z },
+    path,
+    spot,
+    grid,
+    tick,
+    data.survivors.walkTilesPerHour * pace,
+    spread(s.id),
+    data,
+  );
+  if (!route.route) {
+    s.x = route.end.x;
+    s.z = route.end.z;
   }
-  const last = path[path.length - 1] as number;
-  const lastCostHere = grid.cost[last] as number;
-  const end = spot ?? {
-    x: (last % n) * 1000 + 500 + spread(s.id).dx,
-    z: Math.floor(last / n) * 1000 + 500 + spread(s.id).dz,
-  };
-  add(end.x, end.z, lastCostHere, '');
-  const total = times[times.length - 1] as number;
-  if (total === 0) {
-    s.x = end.x;
-    s.z = end.z;
-    return null;
-  }
-  return { start: tick, points, times, arrive: tick + Math.ceil(total / 1000) };
+  return route.route;
 }
 
 /** Clears every unreachable mark so paths are tried again (after the layout changed). */

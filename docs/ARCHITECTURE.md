@@ -336,6 +336,13 @@ health (`health.ts`: illness, injuries, patients and diet).
 Flow fields and hierarchical paths are deferred: the measured cost of A* with a shared
 budget is far inside the tick budget at 100+ survivors.
 
+**Wildlife** (`wildlife/wolves.ts`, `wildlifeSystem`, after survivors): wolf packs set out
+on the hour from dens near the camp when they have prey (a survivor outside any bed and
+ward, else a pen beyond every ward), walk routes planned on the survivors' navigation grid
+(`timedRoute` is shared), re-plan as people move, strike when within range and go home.
+Wards come from building data (`ward` tiles around the footprint). Packs are sent whole in
+deltas when the wildlife revision changes; clients interpolate their routes like survivors.
+
 ### 4.9 Saves and migrations
 
 `SaveGame = { saveVersion, gameDataVersion, world: { size, version, hash }, state, rng }`

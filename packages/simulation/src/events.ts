@@ -85,6 +85,37 @@ export type SimEvent =
       readonly name: string;
     }
   | {
+      /** A wolf pack has left its den to hunt. */
+      readonly type: 'wolvesSighted';
+      readonly tick: number;
+      readonly pack: number;
+      readonly size: number;
+      readonly prey: 'survivor' | 'herd';
+    }
+  | {
+      readonly type: 'wolfAttack';
+      readonly tick: number;
+      readonly pack: number;
+      readonly prey: 'survivor';
+      readonly survivor: number;
+      readonly name: string;
+      readonly killed: boolean;
+    }
+  | {
+      readonly type: 'wolfAttack';
+      readonly tick: number;
+      readonly pack: number;
+      readonly prey: 'herd';
+      readonly building: number;
+      readonly animals: number;
+    }
+  | {
+      /** A hunting pack came within a ward (the camp fire, a watchfire) and fled. */
+      readonly type: 'wolvesDrivenOff';
+      readonly tick: number;
+      readonly pack: number;
+    }
+  | {
       readonly type: 'recovered';
       readonly tick: number;
       readonly survivor: number;

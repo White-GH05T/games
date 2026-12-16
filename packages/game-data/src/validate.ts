@@ -7,6 +7,7 @@ import { SEASON_IDS, STORAGE_KIND_IDS } from './ids.js';
 import { WeatherDefSchema } from './weather-schemas.js';
 import { CropDefSchema, FarmingDefSchema } from './farm-schemas.js';
 import { DiseaseDefSchema, HealthDefSchema } from './health-schemas.js';
+import { WildlifeDefSchema } from './wildlife-schemas.js';
 import {
   BiomeDefSchema,
   NodeKindDefSchema,
@@ -201,6 +202,7 @@ export function validateGameData(data: GameData): string[] {
   check('farming', FarmingDefSchema, data.farming);
   keyed('diseases', data.diseases, DiseaseDefSchema);
   check('health', HealthDefSchema, data.health);
+  check('wildlife', WildlifeDefSchema, data.wildlife);
   for (const [key, crop] of Object.entries(data.crops)) {
     if (data.resources[crop.resource]?.category !== 'food') {
       issues.push(`crops.${key}: must yield a food resource`);

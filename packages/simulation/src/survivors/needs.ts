@@ -105,7 +105,7 @@ const atHome = (s: Survivor): boolean =>
   s.home !== null && s.route === null && s.goal?.purpose === 'home' && s.goal.building === s.home;
 
 /** In a bed: their own, or one in a healer's hut. */
-const inBed = (s: Survivor): boolean => atHome(s) || inCare(s);
+export const inBed = (s: Survivor): boolean => atHome(s) || inCare(s);
 
 /** Work-speed multiplier from morale, linear between the 0 and 100 morale speeds. */
 function moraleFactor(morale: number, data: GameData): number {

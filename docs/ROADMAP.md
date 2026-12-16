@@ -21,7 +21,7 @@ Prisma 7.10, PostgreSQL 16, Vitest 5, Playwright 1.66.
 | 3   | Core simulation ✅ | Calendar, resource definitions (all 14), stockpiles, capacity, production/consumption ledger, modifiers, HUD resource bar                                       | Ledger tests; HUD shows live sim values                          |
 | 4   | Construction ✅    | Placement with grid/collision/terrain validation, rotation, construction sites, costs, progress, upgrades, health, maintenance, demolition                      | Build → construct → operate loop playable                        |
 | 5   | Survivors ✅       | Survivor entities with full attribute set, needs, professions/skills/XP, job assignment, A*/flow-field navigation, animated characters, selection/inspect panel | 100 survivors self-organize; tick budget met                     |
-| 6   | Survival (6a–c ✅) | Agriculture (crops, irrigation, growth, harvest, husbandry, storage), seasons, weather affecting sim, health/disease/medicine, wildlife threats                 | Settlement can starve or thrive depending on choices             |
+| 6   | Survival ✅        | Agriculture (crops, irrigation, growth, harvest, husbandry, storage), seasons, weather affecting sim, health/disease/medicine, wildlife threats                 | Settlement can starve or thrive depending on choices             |
 | 7   | Exploration        | Fog of war, scouting, expeditions consuming supplies with risk outcomes, discoveries, territory expansion                                                       | Expedition loop playable and tested                              |
 | 8   | Combat             | Wildlife, bandits, factions, raids, walls/towers/guards/patrols, weapons, stat-based tactical resolution                                                        | Raids resolved purely by mechanics; balance tests                |
 | 9   | Progression        | Auth (JWT, guest), research tree (4 ages), difficulty, save/load (local ✅ + cloud), autosave ✅, migrations, achievements, campaign goals                      | Save round-trip and migration tests; full Age 1→4 path reachable |
@@ -357,10 +357,10 @@ phases add gameplay instead of rewiring the foundation.
 - Hauling and carriers between storage buildings (later, if storage becomes local).
 - Tool wear for gathering buildings beyond their daily upkeep (Phase 6).
 
-## Phase 6 — Survival (in progress)
+## Phase 6 — Survival ✅ (complete)
 
 Built in four parts, each shipped when complete: **6a weather and seasons ✅**, **6b farming
-and husbandry ✅**, **6c health and medicine ✅**, 6d wildlife threats.
+and husbandry ✅**, **6c health and medicine ✅**, **6d wildlife threats ✅**.
 
 ### Delivered so far (6a — weather and seasons)
 
@@ -462,6 +462,45 @@ and husbandry ✅**, **6c health and medicine ✅**, 6d wildlife threats.
 - **Deviations**: medicine is available from the primitive age (research arrives in Phase 9);
   care needs a healer employed at the hut but not physically present, so patients are looked
   after through the night.
+
+### Delivered so far (6d — wildlife threats)
+
+- **Data** (data version 11): wolf rules — pack size, how near a den must be to the camp
+  to threaten it, how far from its den a pack hunts, the chance per hour that a den's pack
+  sets out (×4 at night; ×3 in winter, less in spring and summer), walking speed, rest after
+  a hunt, give-up time, strike range, and what a strike does (health lost and days in bed
+  for a survivor, animals taken from a pen). Buildings may have a **ward**: the tiles around
+  them wolves keep away from. The camp fire wards 6 tiles. New Defence category with the
+  **watchfire** (1×1, burns a unit of wood a day, wards 9 tiles; upgrades to a beacon, 14).
+- **Simulation** (`wildlife/wolves.ts`, `wildlifeSystem`, its own RNG stream): on the hour,
+  a den near the settlement whose pack is home and rested may send it out — only when there
+  is prey in its hunting grounds: someone out in the open (not in a bed or a healer's care,
+  and beyond every ward), else a pen with animals beyond every ward. The pack paths through
+  the same navigation grid as survivors, re-planning every ten game minutes to follow
+  people. Close enough, it strikes: a survivor is mauled (health lost, days in bed, sent
+  home at once; death is reported as killed by wolves) or animals are taken. It then goes
+  home and vanishes. Prey reaching safety, a pack straying into a ward or a hunt dragging
+  on sends it home empty-handed.
+- **Save version 5** (migration: no packs out); **protocol 12**: snapshots carry packs,
+  deltas carry them when any appears, changes course or leaves. Events: wolves sighted,
+  wolf attack (on a survivor or a herd), wolves driven off.
+- **Client**: wolves drawn as a trotting pack following its route (one thin-instanced mesh);
+  notifications when a pack sets out, strikes or is driven off, and for deaths; watchfire
+  and beacon models; ward reach in the building's description; the wolf den's description
+  explains the threat.
+- **Tests**: a pack hunting a stray survivor, mauling them and going home; a ward keeping
+  a pack from setting out; wolves raiding an unguarded pen; distant dens staying quiet; the
+  save migration.
+- **Deviations**: survivors do not see or flee from wolves, and nobody fights back — guards,
+  weapons and hunting wolves down belong to Phase 8 (combat). Watchfires ward as long as
+  they stand; unpaid wood wears them down like any other upkeep.
+
+### Phase 6 exit criteria
+
+A settlement can starve or thrive on its choices: food runs short without farms and stored
+food for winter; cold, hunger and a poor diet bring illness, and the sick need healers and
+medicine; work far from the fires invites wolves. Each part has simulation tests, and the
+whole loop runs in the browser.
 
 ## Delivered early: local saving and skipping the night
 

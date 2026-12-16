@@ -35,7 +35,7 @@ export interface Goal {
   readonly node: number | null;
 }
 
-export type DeathCause = 'starvation' | 'dehydration' | 'cold' | 'injury' | DiseaseId;
+export type DeathCause = 'starvation' | 'dehydration' | 'cold' | 'injury' | 'wolves' | DiseaseId;
 
 /** An illness or injury a survivor is recovering from. */
 export interface Condition {

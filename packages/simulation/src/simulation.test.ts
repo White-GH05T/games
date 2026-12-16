@@ -150,8 +150,8 @@ describe('Simulation', () => {
   it('exposes a snapshot without hidden state', () => {
     const sim = newSim();
     expect(sim.snapshot()).toEqual({
-      protocolVersion: 11,
-      gameDataVersion: 10,
+      protocolVersion: 12,
+      gameDataVersion: 11,
       seed: 'test-seed',
       difficulty: 'normal',
       age: 'primitive',
@@ -161,6 +161,7 @@ describe('Simulation', () => {
       buildings: sim.buildings(),
       survivors: sim.survivors(),
       weather: { kind: 'clear', since: 0 },
+      packs: [],
       nodes: {},
     });
     expect(sim.survivors()).toHaveLength(8);

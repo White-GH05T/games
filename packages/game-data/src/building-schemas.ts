@@ -125,6 +125,8 @@ export const BuildingLevelSchema = z.strictObject({
   /** Consumed every midnight; unpaid maintenance wears the building down. */
   maintenancePerDay: ResourceAmountsSchema,
   production: ProductionDefSchema.optional(),
+  /** Tiles around the building that wild animals keep away from (a fire, light, noise). */
+  ward: z.number().int().min(1).max(30).optional(),
 });
 export type BuildingLevel = z.infer<typeof BuildingLevelSchema>;
 

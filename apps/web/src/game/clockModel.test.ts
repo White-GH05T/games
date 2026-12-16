@@ -15,6 +15,7 @@ const snapshot: SimSnapshot = {
   buildings: [],
   survivors: [],
   weather: { kind: 'clear', since: 0 },
+  packs: [],
   nodes: {},
 };
 

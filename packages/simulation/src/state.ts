@@ -5,6 +5,7 @@ import type { EconomyState, EconomyView } from './economy/economy.js';
 import type { SimEvent } from './events.js';
 import type { SurvivorsState, SurvivorView } from './survivors/survivors.js';
 import type { WeatherState, WeatherView } from './weather/weather.js';
+import type { PackView, WildlifeState } from './wildlife/wolves.js';
 
 /** The complete authoritative simulation state (grows with each phase). */
 export interface SimState {
@@ -31,6 +32,8 @@ export interface SimState {
   weather: WeatherState;
   /** Bumped when the kind of weather changes, so deltas carry it. */
   weatherRevision: number;
+  /** Wolf packs out hunting. */
+  wildlife: WildlifeState;
 }
 
 /** Time-control portion of the state, sent to clients whenever it changes. */
@@ -65,6 +68,8 @@ export interface SimSnapshot {
   readonly buildings: readonly BuildingView[];
   readonly survivors: readonly SurvivorView[];
   readonly weather: WeatherView;
+  /** Wolf packs out of their dens. */
+  readonly packs: readonly PackView[];
   /** Milli-units left in every harvested node (untouched nodes are full). */
   readonly nodes: Readonly<Record<number, number>>;
 }
@@ -86,5 +91,7 @@ export interface SimDelta {
   readonly departed?: readonly number[];
   /** Present only when the kind of weather changed. */
   readonly weather?: WeatherView;
+  /** Every pack, present only when any pack appeared, changed course or left. */
+  readonly packs?: readonly PackView[];
   readonly events: readonly SimEvent[];
 }
