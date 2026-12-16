@@ -669,7 +669,7 @@ in the browser end to end.
 ## Phase 8 — Combat 🚧 (in progress)
 
 Built in four parts: 8a bandit raids and fighting; 8b walls and watchtowers; 8c guards
-and arms; 8d clearing threats. 8a and 8b are done.
+and arms; 8d clearing threats. 8a, 8b and 8c are done.
 
 ### Delivered so far (8a — bandit raids)
 
@@ -742,6 +742,36 @@ and arms; 8d clearing threats. 8a and 8b are done.
 - **Deviations**: raiders only break walls and gates, not other buildings in their way
   (they walk round those). Tower crews are whoever is nearest and fit; trained guards
   come in 8c.
+
+### Delivered so far (8c — guards and arms)
+
+- **Data** (data version 18): a **combat** skill and the **guard** trade; the
+  **guardhouse** (2×2, 30 wood and 15 stone, 2 guards; upgrades to **barracks** with 4),
+  whose work is a new production type, `drill`, that makes nothing but trains combat. The
+  combat block gains what each combat level adds (+2% to aim and +4% to blows per level
+  above the first), how much more a round of real fighting teaches than drill (3×), and a
+  list of **arms** taken from the stores, best first: steel blades, iron spears, then axes
+  and picks (one tool each). Each adds to aim and blows and has a small chance a round to
+  break. Validation: guards work exactly where they drill; no resource arms twice.
+- **Simulation**: each fighting round the defenders are handed the best arms the stores
+  can provide one each (no new resource; a weapon that breaks is used up, ledger source
+  `arms`); their aim and blows grow with their combat level, and every round fought
+  trains them. Tower crews' shots grow with skill too, and guards are posted to the
+  watchtowers before anyone else. Guards drill through their working hours, training
+  combat as other trades train theirs.
+- **Save version 11** (migration: no one has any combat practice); **protocol 19**.
+- **Client**: a guardhouse model (spear rack and straw target; the barracks is a longer
+  hall with a banner); building cards explain drill; the "raiders sighted" notification
+  says which arms the stores hold (or that there are none); the ledger shows arms broken
+  in fighting; the new skill and trade show wherever skills and trades are listed.
+- **Tests**: defenders arming themselves from the stores and losing blades that break,
+  and practising combat; armed, skilled defenders beating a band off sooner; guards
+  posted to the watchtowers first; guards training at their drill; the version 10 save
+  migration; the arms notification; the guardhouse descriptions and data checks. One
+  injury test now looks across three settlements, since the new skill changes how
+  survivors are rolled and a single seed's luck is not a test.
+- **Deviations**: arms are not made: they are what tools, iron and steel the stores
+  already hold. Guards do not patrol; they drill until raiders come.
 
 ## Delivered early: local saving and skipping the night
 

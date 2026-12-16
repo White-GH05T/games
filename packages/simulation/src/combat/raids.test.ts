@@ -350,4 +350,111 @@ describe('raids', () => {
     expect(upgraded.state.combat.raids[0]).toMatchObject({ breach: null, plan: '' });
     expect(Simulation.load(upgraded, { data: sim.data }).hash()).toBe(sim.hash());
   });
+
+  it('arm defenders from the stores, and lose arms that break', () => {
+    const data = rules((d) => {
+      for (const arms of d.combat.arms) arms.breakChance = 1;
+    });
+    let sim = withRaid(newSim(data), 4);
+    sim = rewrite(sim, (save) => {
+      save.state.economy.stock.steel = 50_000;
+      save.state.economy.stock.tools = 0;
+    });
+    const before = sim.snapshot().economy.stock.steel;
+    const fighters = sim.survivors().map((s) => s.id);
+    const events = run(sim, 6 * HOUR, ended);
+    expect(of(events, 'raidEnded')[0]?.outcome).toBe('repelled');
+    // Every armed defender's blade broke each round, and was used up.
+    const after = sim.snapshot().economy.stock.steel;
+    expect(after).toBeLessThan(before);
+    expect((before - after) % 1000).toBe(0);
+    // Fighting taught them something.
+    const practised = sim
+      .survivors()
+      .filter((s) => fighters.includes(s.id) && s.experience.combat > 0);
+    expect(practised.length).toBeGreaterThan(3);
+  });
+
+  it('fight harder with arms and skill', () => {
+    const outcome = (change: (save: Mutable<SaveGame>) => void) => {
+      const sim = rewrite(withRaid(newSim(rules()), 6), (save) => {
+        save.state.economy.stock.tools = 0;
+        change(save);
+      });
+      const events = run(sim, 8 * HOUR, ended);
+      const end = of(events, 'raidEnded')[0]!;
+      const hurt = of(events, 'survivorDied').length;
+      return { end, hurt, rounds: end.tick };
+    };
+    const bare = outcome(() => {});
+    const armed = outcome((save) => {
+      save.state.economy.stock.steel = 50_000;
+      for (const s of save.state.survivors.list) s.experience.combat = 400 * HOUR;
+    });
+    expect(armed.end.outcome).toBe('repelled');
+    // Skilled fighters with steel beat the band off sooner.
+    expect(armed.rounds).toBeLessThan(bare.rounds);
+    expect(armed.hurt).toBeLessThanOrEqual(bare.hurt);
+  });
+
+  it('send guards up the watchtowers first', () => {
+    let sim = walledIn(withRaid(newSim(rules()), 3), 7, true);
+    const ids = sim.survivors().map((s) => s.id);
+    const guards = ids.slice(-2);
+    sim = rewrite(sim, (save) => {
+      finished(
+        save,
+        sim.data,
+        'guardhouse',
+        save.state.buildings.list[0]!.x - 4,
+        save.state.buildings.list[0]!.z,
+      );
+      const house = save.state.buildings.list[save.state.buildings.list.length - 1]!;
+      house.workerTarget = 2;
+      house.workers = 2;
+      house.status = 'operating';
+      for (const s of save.state.survivors.list) if (guards.includes(s.id)) s.job = house.id;
+    });
+    const tower = sim.snapshot().buildings.find((b) => b.type === 'watchtower')!;
+    let crew: number[] = [];
+    run(sim, 6 * HOUR, () => {
+      crew = sim
+        .survivors()
+        .filter((s) => s.task === 'defending' && s.destination === tower.id)
+        .map((s) => s.id);
+      return crew.length === 2;
+    });
+    expect(crew.sort()).toEqual([...guards].sort());
+  });
+
+  it('train guards at their drill', () => {
+    let sim = newSim(rules());
+    const guard = sim.survivors()[0]!.id;
+    sim = rewrite(sim, (save) => {
+      const camp = save.state.buildings.list[0]!;
+      finished(save, sim.data, 'guardhouse', camp.x - 4, camp.z);
+      const house = save.state.buildings.list[save.state.buildings.list.length - 1]!;
+      house.workerTarget = 1;
+      house.workers = 1;
+      house.status = 'operating';
+      save.state.survivors.list[0]!.job = house.id;
+      save.state.survivors.list[0]!.experience.combat = 0;
+    });
+    run(sim, DAY);
+    const s = sim.survivors().find((o) => o.id === guard)!;
+    // Views give practice in milli-hours: several hours of drill in a working day.
+    expect(s.experience.combat).toBeGreaterThanOrEqual(4000);
+  });
+
+  it('migrates version 10 saves: no one has fought yet', () => {
+    const sim = newSim(rules());
+    run(sim, 10);
+    const save = sim.save() as Mutable<SaveGame>;
+    const old = save as unknown as { saveVersion: number; state: Record<string, unknown> };
+    old.saveVersion = 10;
+    const survivors = old.state.survivors as { list: { experience: Record<string, number> }[] };
+    for (const s of survivors.list) delete s.experience.combat;
+    const upgraded = migrateSave(save, sim.data);
+    for (const s of upgraded.state.survivors.list) expect(s.experience.combat).toBe(0);
+  });
 });

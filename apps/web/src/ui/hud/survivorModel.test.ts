@@ -23,6 +23,7 @@ const none = {
   herding: 0,
   medicine: 0,
   labour: 0,
+  combat: 0,
 };
 const base: SurvivorView = { ...sim.survivors()[0]!, experience: none, home: 1 };
 const with_ = (o: Partial<SurvivorView>): SurvivorView => ({ ...base, ...o });

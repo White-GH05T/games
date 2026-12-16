@@ -40,7 +40,7 @@ import type { SiteDef } from './discovery-schemas.js';
 import type { CombatDef } from './combat-schemas.js';
 
 /** Bumped whenever definitions change in a way that affects saved games. */
-export const GAME_DATA_VERSION = 17;
+export const GAME_DATA_VERSION = 18;
 
 export interface GameData {
   readonly version: number;

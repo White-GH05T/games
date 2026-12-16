@@ -1,4 +1,4 @@
-import type { GameData, ResourceId } from '@frontier/game-data';
+import type { ArmsDef, GameData, ResourceId } from '@frontier/game-data';
 import { footprintSize, levelDef, type Building } from '../buildings/buildings.js';
 import { removeBuilding } from '../buildings/operations.js';
 import { calendarAt } from '../calendar.js';
@@ -8,7 +8,13 @@ import { bedridden } from '../survivors/health.js';
 import { BASE_STEP, NavGrid, timedRoute, type GoalRect } from '../survivors/navigation.js';
 import { killSurvivor } from '../survivors/needs.js';
 import { positionAt, type Route } from '../survivors/routes.js';
-import { clampPoints, toPoints, type Survivor } from '../survivors/survivors.js';
+import {
+  clampPoints,
+  skillHours,
+  skillLevel,
+  toPoints,
+  type Survivor,
+} from '../survivors/survivors.js';
 import type { SystemContext } from '../systems/system.js';
 
 /**
@@ -154,6 +160,48 @@ const campOf = (state: SimState): Building | undefined =>
 
 /** The middle of the camp's footprint (5×5), in tiles. */
 const centreOf = (camp: Building) => ({ x: camp.x + 2.5, z: camp.z + 2.5 });
+
+/** A survivor's combat skill level (1 and up). */
+const combatLevel = (s: Survivor, data: GameData): number =>
+  skillLevel(skillHours(s.experience.combat, data), data);
+
+/** What a fighter's skill adds: to the chance of a hit, and as a multiplier on damage. */
+function prowess(s: Survivor, data: GameData): { hit: number; damage: number } {
+  const { skill } = data.combat.fight;
+  const above = combatLevel(s, data) - 1;
+  return { hit: skill.hitPerLevel * above, damage: 1 + skill.damagePerLevel * above };
+}
+
+/** Whether a survivor is a guard (works at a building where guards drill). */
+export function isGuard(state: SimState, data: GameData, s: Survivor): boolean {
+  if (s.job === null) return false;
+  const job = state.buildings.list.find((b) => b.id === s.job);
+  return job !== undefined && data.buildings[job.type].profession === 'guard';
+}
+
+/**
+ * Arms the stores can hand out to a number of fighters, best first: each arms def is
+ * paired with how many fighters it equips.
+ */
+export function armsFor(
+  state: SimState,
+  data: GameData,
+  fighters: number,
+): { arms: ArmsDef; count: number }[] {
+  const out: { arms: ArmsDef; count: number }[] = [];
+  let left = fighters;
+  for (const arms of data.combat.arms) {
+    if (left <= 0) break;
+    const count = Math.min(
+      left,
+      Math.floor(state.economy.stock[arms.resource] / toMilli(arms.perFighter)),
+    );
+    if (count <= 0) continue;
+    out.push({ arms, count });
+    left -= count;
+  }
+  return out;
+}
 
 /** Whether a survivor is fit to fight: well enough, not bedridden or in care, not worn out. */
 export function canFight(s: Survivor, data: GameData): boolean {
@@ -336,17 +384,36 @@ function wound(state: SimState, ctx: SystemContext, s: Survivor, harm: number): 
   }
 }
 
-/** One round of blows between a band and the defenders facing it. */
+/**
+ * One round of blows between a band and the defenders facing it. Defenders take up the
+ * best arms the stores hold (a weapon may break, and is then used up), fight better with
+ * skill, and learn from it.
+ */
 function round(state: SimState, ctx: SystemContext, raid: Raid, defenders: Survivor[]): void {
   const { data } = ctx;
   const { fight } = data.combat;
   const rules = data.combat.raids;
   const rng = ctx.rng.get('combat');
-  for (const s of defenders) {
-    if (rng.next() >= fight.defender.hitChance) continue;
-    const blow = rng.int(fight.defender.damage.min, fight.defender.damage.max + 1);
-    raid.health = Math.max(0, raid.health - Math.round(blow * (0.5 + s.health / 200_000)));
+  const roundTicks = Math.max(
+    1,
+    Math.round((fight.roundMinutes * 60) / data.timing.gameSecondsPerTick),
+  );
+  const handed: (ArmsDef | null)[] = [];
+  for (const { arms, count } of armsFor(state, data, defenders.length)) {
+    for (let i = 0; i < count; i++) handed.push(arms);
   }
+  defenders.forEach((s, i) => {
+    const arms = handed[i] ?? null;
+    const skill = prowess(s, data);
+    s.experience.combat += Math.round(roundTicks * fight.practiceFactor);
+    if (arms && rng.next() < arms.breakChance) {
+      takeResource(state.economy, arms.resource, toMilli(arms.perFighter), 'arms');
+    }
+    if (rng.next() >= fight.defender.hitChance + skill.hit + (arms?.hit ?? 0)) return;
+    const blow = rng.int(fight.defender.damage.min, fight.defender.damage.max + 1);
+    const damage = blow * (0.5 + s.health / 200_000) * skill.damage * (1 + (arms?.damage ?? 0));
+    raid.health = Math.max(0, raid.health - Math.round(damage));
+  });
   const striking = standing(raid, data);
   for (let i = 0; i < striking && defenders.length > 0; i++) {
     if (rng.next() >= rules.raider.hitChance) continue;
@@ -398,7 +465,7 @@ const manning = (s: Survivor, tower: Building, data: GameData): boolean =>
   canFight(s, data);
 
 /** A round of shots from every manned watchtower at the nearest band in range. */
-function shoot(state: SimState, ctx: SystemContext): void {
+function shoot(state: SimState, ctx: SystemContext, roundTicks: number): void {
   const { data } = ctx;
   const rng = ctx.rng.get('combat');
   for (const { building, tower } of towers(state, data)) {
@@ -416,9 +483,11 @@ function shoot(state: SimState, ctx: SystemContext): void {
         }
       }
       if (!target) break;
-      if (rng.next() >= tower.hitChance) continue;
-      const hit = rng.int(tower.damage.min, tower.damage.max + 1);
-      target.health = Math.max(0, target.health - hit);
+      const skill = prowess(s, data);
+      s.experience.combat += Math.round(roundTicks * data.combat.fight.practiceFactor);
+      if (rng.next() >= tower.hitChance + skill.hit) continue;
+      const hit = rng.int(tower.damage.min, tower.damage.max + 1) * skill.damage;
+      target.health = Math.max(0, target.health - Math.round(hit));
       state.combat.revision++;
     }
   }
@@ -426,8 +495,8 @@ function shoot(state: SimState, ctx: SystemContext): void {
 
 /**
  * While raiders are about, each finished watchtower keeps a crew: those already posted
- * there while still fit, topped up with the nearest survivors fit to fight (not away
- * scouting or searching). Posts are dropped once the raiders are gone.
+ * there while still fit, topped up with guards first and then the nearest survivors fit
+ * to fight (not away scouting or searching). Posts are dropped once the raiders are gone.
  */
 function manTowers(state: SimState, data: GameData): void {
   if (rallyTile(state) === null) {
@@ -449,8 +518,8 @@ function manTowers(state: SimState, data: GameData): void {
     const from = middleOf(building, data);
     const free = state.survivors.list
       .filter((s) => posts[s.id] === undefined && able(s))
-      .map((s) => ({ s, d: distance(at(s, state.tick), from) }))
-      .sort((a, b) => a.d - b.d || a.s.id - b.s.id);
+      .map((s) => ({ s, guard: isGuard(state, data, s), d: distance(at(s, state.tick), from) }))
+      .sort((a, b) => Number(b.guard) - Number(a.guard) || a.d - b.d || a.s.id - b.s.id);
     for (const { s } of free.slice(0, tower.crew - crew)) posts[s.id] = building.id;
   }
   const changed =
@@ -531,7 +600,7 @@ export function raidsAdvance(state: SimState, ctx: SystemContext, grid: NavGrid)
     at: middleOf(t.building, data),
     sight: t.sight,
   }));
-  if (roundNow) shoot(state, ctx);
+  if (roundNow) shoot(state, ctx, roundTicks);
   for (const raid of [...state.combat.raids]) {
     if (raid.route && state.tick >= raid.route.arrive) {
       const { points } = raid.route;

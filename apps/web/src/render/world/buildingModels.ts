@@ -630,6 +630,32 @@ function structure(add: Add, type: BuildingId, level: number, w: number, d: numb
       add(box(0.35, top, 0.05), WOOD, [0, top / 2, 0.8], { rotation: [-0.12, 0, 0] });
       break;
     }
+    case 'guardhouse': {
+      // A plank hut with a rack of spears and a straw target to drill against; the
+      // barracks is a longer hall with a banner.
+      if (level >= 2)
+        hut(add, 1.9, 1.2, 0.85, 0.7, PLANK, DARK_THATCH, { gable: true, at: [0, -0.35] });
+      else hut(add, 1.2, 1.0, 0.75, 0.6, PLANK, DARK_THATCH, { at: [-0.35, -0.4] });
+      // Spear rack.
+      add(box(0.6, 0.06, 0.06), WOOD, [0.55, 0.45, -0.55]);
+      for (const x of [0.35, 0.5, 0.65, 0.8]) {
+        add(cylinder(0.9, 0.03, 0.03, 4), WOOD, [x, 0.45, -0.5], { rotation: [0.15, 0, 0] });
+        add(cylinder(0.1, 0, 0.05, 4), IRON, [x, 0.95, -0.43]);
+      }
+      // Straw target on a post.
+      post(add, -0.45, 0.55, 0.55, 0.06);
+      add(cylinder(0.08, 0.36, 0.36, 10), THATCH, [-0.45, 0.6, 0.55], {
+        rotation: [Math.PI / 2, 0, 0],
+      });
+      add(cylinder(0.09, 0.12, 0.12, 8), DANGER, [-0.45, 0.6, 0.55], {
+        rotation: [Math.PI / 2, 0, 0],
+      });
+      if (level >= 2) {
+        post(add, 0.8, 0.8, 1.5, 0.04);
+        add(box(0.04, 0.3, 0.45), DANGER, [0.8, 1.3, 0.6]);
+      }
+      break;
+    }
     case 'herbalist':
       // A small hut with bundles of herbs drying under the eaves and a bed of plants.
       hut(add, 1.1, 1.0, 0.65, 0.6, PLANK, THATCH, { at: [-0.3, -0.3] });

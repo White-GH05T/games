@@ -1,3 +1,4 @@
+import { sightedText } from '../ui/hud/combatModel';
 import { gameData, type BuildingId, type DiseaseId, type SeasonDef } from '@frontier/game-data';
 import { PROTOCOL_VERSION, type Command, type SimSpeed } from '@frontier/shared';
 import {
@@ -662,7 +663,7 @@ export class GameClient {
         notify({
           tone: 'warning',
           title: `Raiders! A band of ${event.size} is coming`,
-          body: 'Everyone fit to fight is going out to meet them. The sick, the wounded and the worn out stay back.',
+          body: sightedText(gameData, useHud.getState().economy?.stock),
         });
         break;
       case 'raidEnded': {

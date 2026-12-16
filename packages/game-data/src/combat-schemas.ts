@@ -79,11 +79,36 @@ export const FightDefSchema = z.strictObject({
   woundedHealth: z.number().min(0).max(100),
   /** Days such wounds keep them in bed. */
   woundDays: RangeSchema(30),
+  /** What each level of combat skill above the first adds to a fighter's aim and blows. */
+  skill: z.strictObject({
+    hitPerLevel: z.number().min(0).max(0.1),
+    damagePerLevel: z.number().min(0).max(0.5),
+  }),
+  /** Fighting a round trains combat as much as this many rounds of drill. */
+  practiceFactor: z.number().min(0).max(20),
 });
 export type FightDef = z.infer<typeof FightDefSchema>;
+
+/**
+ * Arms the defenders take from the stores, best first: one `perFighter` of the resource
+ * arms a defender, and is lost when it breaks. Nothing is used up otherwise.
+ */
+export const ArmsDefSchema = z.strictObject({
+  resource: z.enum(RESOURCE_IDS),
+  name: z.string().min(1),
+  perFighter: z.number().positive().max(10),
+  /** Added to the chance of landing a blow. */
+  hit: share,
+  /** Added to a blow's damage, as a share of it. */
+  damage: z.number().min(0).max(5),
+  /** Chance per round of fighting that it breaks. */
+  breakChance: share,
+});
+export type ArmsDef = z.infer<typeof ArmsDefSchema>;
 
 export const CombatDefSchema = z.strictObject({
   raids: RaidsDefSchema,
   fight: FightDefSchema,
+  arms: z.array(ArmsDefSchema).max(10),
 });
 export type CombatDef = z.infer<typeof CombatDefSchema>;

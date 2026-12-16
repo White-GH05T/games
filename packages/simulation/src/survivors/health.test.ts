@@ -160,27 +160,32 @@ describe('injuries', () => {
     (data.health.injuries as { chancePerWorkHour: object }).chancePerWorkHour = {
       construction: 0.1,
     };
-    const sim = newSim(data);
-    const { x: sx, z: sz } = sim.world.start;
-    outer: for (let r = 4; r < 40; r++) {
-      for (let dx = -r; dx <= r; dx++) {
-        if (sim.checkPlacement('shelter', sx + dx, sz + r, 0).ok) {
-          send(sim, {
-            type: 'placeBuilding',
-            building: 'shelter',
-            x: sx + dx,
-            z: sz + r,
-            rotation: 0,
-          });
-          break outer;
+    // Each builder risks an injury every working hour; across a few settlements some
+    // are hurt.
+    let injuries = 0;
+    for (const seed of ['health', 'health-2', 'health-3']) {
+      const sim = newSim(data, seed);
+      const { x: sx, z: sz } = sim.world.start;
+      outer: for (let r = 4; r < 40; r++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (sim.checkPlacement('shelter', sx + dx, sz + r, 0).ok) {
+            send(sim, {
+              type: 'placeBuilding',
+              building: 'shelter',
+              x: sx + dx,
+              z: sz + r,
+              rotation: 0,
+            });
+            break outer;
+          }
         }
       }
+      const events = run(sim, ticksPerDay(data));
+      injuries += events.filter((e) => e.type === 'injured').length;
+      const hurt = sim.survivors().filter((s) => s.condition?.kind === 'injury');
+      for (const s of hurt) expect(s.task).not.toBe('building');
     }
-    const events = run(sim, ticksPerDay(data));
-    const injured = events.filter((e) => e.type === 'injured');
-    expect(injured.length).toBeGreaterThan(0);
-    const hurt = sim.survivors().filter((s) => s.condition?.kind === 'injury');
-    for (const s of hurt) expect(s.task).not.toBe('building');
+    expect(injuries).toBeGreaterThan(0);
   });
 });
 

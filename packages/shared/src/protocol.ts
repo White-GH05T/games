@@ -6,7 +6,7 @@ import { err, ok, type Result } from './result.js';
  * Bumped whenever the wire format of commands, snapshots or deltas changes incompatibly.
  * Clients and servers with different protocol versions refuse to talk to each other.
  */
-export const PROTOCOL_VERSION = 18;
+export const PROTOCOL_VERSION = 19;
 
 export const SIM_SPEEDS = [1, 2, 4] as const;
 export type SimSpeed = (typeof SIM_SPEEDS)[number];

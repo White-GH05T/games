@@ -421,6 +421,15 @@ shoot once a round per crew member at the nearest band in range; `state.combat.p
 survivors a `defend` goal at their tower (a building goal, so they are not counted among
 the defenders fighting below).
 
+**Guards and arms**: `armsFor` pairs the `combat.arms` defs (best first) with how many
+fighters the stock can equip one each; in each round the defenders, in order, take them,
+and a weapon that breaks costs `perFighter` of its resource (ledger source `arms`). A
+fighter's combat level (from `experience.combat`, like other skills) adds
+`skill.hitPerLevel` to aim and `skill.damagePerLevel` to blows; each round fought adds
+`practiceFactor` rounds of practice. Guards are survivors whose job is at a building with
+the `guard` profession (production `drill`, which produces nothing); `manTowers` posts
+them before anyone else.
+
 ### 4.9 Saves and migrations
 
 `SaveGame = { saveVersion, gameDataVersion, world: { size, version, hash }, state, rng }`

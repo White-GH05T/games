@@ -48,7 +48,7 @@ function vital(building: Building, data: GameData): boolean {
   if (!production) return false;
   if (production.type === 'collect') return production.resource === 'water';
   if (production.type === 'craft' || production.type === 'husbandry') return false;
-  if (production.type === 'care') return false;
+  if (production.type === 'care' || production.type === 'drill') return false;
   if (production.type === 'farm') return true;
   return production.nodeKinds.some((k) => {
     const resource = data.nodeKinds[k].resource;

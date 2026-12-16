@@ -178,6 +178,8 @@ export function describeProduction(data: GameData, production: ProductionDef): s
       return `Keeps up to ${production.capacity} ${production.animal.toLowerCase()} · ${amounts(data, production.productsPerAnimalPerDay)} each per day · surplus gives ${amounts(data, production.slaughter)}`;
     case 'care':
       return `Beds for ${production.patients} patients · a healer cuts illness's harm to ${Math.round(production.harmFactor * 100)}% · with ${production.medicinePerPatientPerDay} medicine per patient a day they recover ${production.recoveryFactor}× as fast`;
+    case 'drill':
+      return 'Guards drill here and grow skilled at fighting · they are first up the watchtowers when raiders come';
   }
 }
 

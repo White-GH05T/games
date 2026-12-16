@@ -84,6 +84,9 @@ describe('building HUD model', () => {
     expect(describeLevel(gameData, gameData.buildings.watchtower.levels[0]!)).toContain(
       'A crew of 2 shoots at raiders up to 9 tiles away',
     );
+    const [guardhouse, barracks] = gameData.buildings.guardhouse.levels;
+    expect(describeLevel(gameData, guardhouse!).join(' ')).toContain('Guards drill here');
+    expect(describeLevel(gameData, barracks!)).toContain('4 jobs');
   });
 
   it('counts workers, idle survivors and beds', () => {

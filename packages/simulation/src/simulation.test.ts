@@ -150,8 +150,8 @@ describe('Simulation', () => {
   it('exposes a snapshot without hidden state', () => {
     const sim = newSim();
     expect(sim.snapshot()).toEqual({
-      protocolVersion: 18,
-      gameDataVersion: 17,
+      protocolVersion: 19,
+      gameDataVersion: 18,
       seed: 'test-seed',
       difficulty: 'normal',
       age: 'primitive',

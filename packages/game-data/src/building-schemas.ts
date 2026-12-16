@@ -94,6 +94,14 @@ const CareProductionSchema = z.strictObject({
   medicinePerPatientPerDay: z.number().min(0).max(10),
 });
 
+/**
+ * Guards drill: their work trains them for fighting (nothing is produced), and when
+ * raiders come they are first up the watchtowers.
+ */
+const DrillProductionSchema = z.strictObject({
+  type: z.literal('drill'),
+});
+
 export const ProductionDefSchema = z.discriminatedUnion('type', [
   GatherProductionSchema,
   CollectProductionSchema,
@@ -101,6 +109,7 @@ export const ProductionDefSchema = z.discriminatedUnion('type', [
   FarmProductionSchema,
   HusbandryProductionSchema,
   CareProductionSchema,
+  DrillProductionSchema,
 ]);
 export type ProductionDef = z.infer<typeof ProductionDefSchema>;
 

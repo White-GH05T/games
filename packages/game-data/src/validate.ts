@@ -159,6 +159,9 @@ export function validateGameData(data: GameData): string[] {
         if (Object.keys(production.outputs).length === 0)
           issues.push(`${where}: craft needs outputs`);
       }
+      if ((production?.type === 'drill') !== (def.profession === 'guard')) {
+        issues.push(`${where}: guards work exactly where they drill`);
+      }
       if (level.armour !== undefined && !def.barrier) {
         issues.push(`${where}: only walls and gates have armour`);
       }
@@ -218,6 +221,11 @@ export function validateGameData(data: GameData): string[] {
   check('combat', CombatDefSchema, data.combat);
   if (data.combat.fight.woundedHealth > data.combat.fight.minHealth) {
     issues.push('combat.fight: woundedHealth must not exceed minHealth');
+  }
+  const armed = new Set<string>();
+  for (const arms of data.combat.arms) {
+    if (armed.has(arms.resource)) issues.push(`combat.arms: ${arms.resource} arms twice`);
+    armed.add(arms.resource);
   }
   for (const id of data.combat.raids.loot) {
     if (id === 'water') issues.push('combat.raids.loot: raiders cannot carry off water');
