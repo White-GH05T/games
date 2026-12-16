@@ -87,6 +87,13 @@ describe('survivor model', () => {
     expect(
       describeTask(gameData, [...camp, tower], with_({ task: 'defending', destination: 9 })),
     ).toBe('Manning the watchtower');
+    const world = { pois: [{ id: 0, kind: 'banditCamp', x: 1, z: 1 }] } as never;
+    expect(describeTask(gameData, camp, with_({ task: 'walking' }), world, 0)).toBe(
+      'Marching on the bandit camp',
+    );
+    expect(describeTask(gameData, camp, with_({ task: 'fighting' }), world, 0)).toBe(
+      'Fighting at the bandit camp',
+    );
   });
 
   it('summarises the population', () => {

@@ -186,7 +186,15 @@ export default function GameScreen() {
           <LedgerPanel />
           <ExpeditionsPanel send={(command) => clientRef.current?.send(command)} />
           <PopulationPanel onSelect={(id) => clientRef.current?.focusSurvivor(id)} />
-          <TileInspector onClose={() => clientRef.current?.selectTile(null)} />
+          <TileInspector
+            onClose={() => clientRef.current?.selectTile(null)}
+            onClearThreat={(poi, fighters) =>
+              clientRef.current?.send({ type: 'clearThreat', poi, fighters })
+            }
+            onRecallAssault={(assault) =>
+              clientRef.current?.send({ type: 'recallAssault', assault })
+            }
+          />
           <BuildingPanel actions={buildingActions} />
           <SurvivorPanel actions={survivorActions} />
           <PlacementHint onCancel={() => clientRef.current?.cancelPlacement()} />

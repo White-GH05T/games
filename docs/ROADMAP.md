@@ -23,7 +23,7 @@ Prisma 7.10, PostgreSQL 16, Vitest 5, Playwright 1.66.
 | 5   | Survivors ✅       | Survivor entities with full attribute set, needs, professions/skills/XP, job assignment, A*/flow-field navigation, animated characters, selection/inspect panel | 100 survivors self-organize; tick budget met                     |
 | 6   | Survival ✅        | Agriculture (crops, irrigation, growth, harvest, husbandry, storage), seasons, weather affecting sim, health/disease/medicine, wildlife threats                 | Settlement can starve or thrive depending on choices             |
 | 7   | Exploration ✅     | Fog of war, scouting, expeditions consuming supplies with risk outcomes, discoveries, territory expansion                                                       | Expedition loop playable and tested                              |
-| 8   | Combat 🚧          | Wildlife, bandits, factions, raids, walls/towers/guards/patrols, weapons, stat-based tactical resolution                                                        | Raids resolved purely by mechanics; balance tests                |
+| 8   | Combat ✅          | Wildlife, bandits, factions, raids, walls/towers/guards/patrols, weapons, stat-based tactical resolution                                                        | Raids resolved purely by mechanics; balance tests                |
 | 9   | Progression        | Auth (JWT, guest), research tree (4 ages), difficulty, save/load (local ✅ + cloud), autosave ✅, migrations, achievements, campaign goals                      | Save round-trip and migration tests; full Age 1→4 path reachable |
 | 10  | Multiplayer        | Colyseus co-op rooms, lobby, invitations, roles/permissions, authoritative sim, delta sync, reconnection                                                        | 4-player co-op session over network; reconnection test           |
 | 11  | Advanced MP        | Competitive worlds, territories, trading, alliances, diplomacy, configurable PvP                                                                                | Competitive session playable end to end                          |
@@ -666,10 +666,10 @@ come back with goods or losses, ruins give up what they hold, and outposts carry
 settlement's land outwards. Each part has simulation tests, and the expedition loop runs
 in the browser end to end.
 
-## Phase 8 — Combat 🚧 (in progress)
+## Phase 8 — Combat ✅ (complete)
 
 Built in four parts: 8a bandit raids and fighting; 8b walls and watchtowers; 8c guards
-and arms; 8d clearing threats. 8a, 8b and 8c are done.
+and arms; 8d clearing threats. All four are done.
 
 ### Delivered so far (8a — bandit raids)
 
@@ -772,6 +772,56 @@ and arms; 8d clearing threats. 8a, 8b and 8c are done.
   survivors are rolled and a single seed's luck is not a test.
 - **Deviations**: arms are not made: they are what tools, iron and steel the stores
   already hold. Guards do not patrol; they drill until raiders come.
+
+### Delivered so far (8d — clearing threats)
+
+- **Data** (data version 19): an assault block: the largest party (12), how close fighters
+  must get to a lair to fight (2.5 tiles), and for wolf dens and bandit camps who holds
+  them (4–6 wolves, 5–8 bandits, before the difficulty's threat strength), their health,
+  aim and blows, and the spoils found once cleared (meat and hides at a den; food, tools,
+  iron, medicine and clothing at a camp).
+- **Simulation** (`combat/assaults.ts`): a new command, `clearThreat`, sends up to the
+  chosen number of fighters to a wolf den or bandit camp that has been found and not
+  cleared: guards first, then the most practised in combat, all fit to fight and at home.
+  `recallAssault` calls a party back. The party marches on the lair day and night (task
+  `fighting` once there; a new `assault` goal); members too hurt to fight drop out and go
+  home. Holders are rolled when the party sets out and fight back in the same rounds as
+  raids (arms, skill and practice apply; wolves wound as wolves). Once half the holders
+  fall the rest scatter: the lair is **cleared for good** — no more raids or wolf packs
+  come from it (any pack out from a cleared den is gone) and the spoils go to the stores
+  (ledger source `spoils`). A party with no one left fit to fight is beaten; called back,
+  it simply goes home. Tower crews and the rally at home leave party members alone.
+- **Save version 12** (migration: no party out, nothing cleared); **protocol 20**
+  (commands `clearThreat`, `recallAssault`; snapshots and deltas carry parties and the
+  cleared lairs). Event `assaultEnded` (cleared, beaten or recalled, with how many set out,
+  how many were lost and what was carried home).
+- **Client**: the tile inspector on a wolf den or bandit camp shows who holds it and a
+  stepper to choose how many fighters to send ("Send to clear it"); while a party is out
+  it says whether they are marching or fighting and how many foes still stand, with "Call
+  them back". Cleared lairs vanish from the map, are drawn faded on the minimap and read
+  "Cleared: nothing comes from here any more". Party members read "Marching on the bandit
+  camp" / "Fighting at the wolf den". Notifications when a lair is cleared (with the
+  spoils), when an attack fails, and when a party comes home. The ledger shows spoils.
+- **Tests**: clearing a bandit camp (party marches, fights, clears it, brings home spoils,
+  goes back to its day, cannot clear it twice); no raids from cleared camps; clearing a
+  wolf den so no more packs come; a party beaten by a lair too strong for it; calling a
+  party back; refusing places that are not lairs or not yet found; saving mid-assault; the
+  version 11 migration; the lair status and notices; party task texts. Checked in the
+  browser: the attack controls on a found camp, and the camp gone and marked cleared
+  after a party cleared it.
+- **Deviations**: lairs do not regroup or come back once cleared, and a beaten attack
+  leaves the lair at full strength for the next. There are no rival factions, and guards
+  do not patrol; the roadmap's "factions" and "patrols" are left for a later phase.
+  Balance is covered by mechanic tests (stronger parties win sooner, too weak ones lose)
+  rather than a separate balance suite.
+
+### Phase 8 exit criteria
+
+Bandit bands raid a settlement worth robbing and are fought off, or loot it, purely by the
+mechanics: who is fit to fight, their arms and skill, walls that must be broken and towers
+that shoot. Guards train and lead the defence, and parties can carry the fight to the
+wolf dens and bandit camps and end those threats for good. Each part has simulation
+tests, and each was checked in the browser.
 
 ## Delivered early: local saving and skipping the night
 

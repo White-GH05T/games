@@ -80,6 +80,13 @@ export const survivorSystem: System = {
       temperatureAt(state.tick, state.weather.kind, data) < data.economy.heating.exposureC;
     // Raiders in sight: everyone fit to fight gathers to meet them.
     const rally = rallyTile(state);
+    // Parties out to clear lairs: member → the lair's tile.
+    const lairOf = new Map<number, number>();
+    for (const a of state.combat.assaults) {
+      const poi = ctx.world.pois[a.poi];
+      if (!poi) continue;
+      for (const id of a.members) lairOf.set(id, poi.z * ctx.world.size + poi.x);
+    }
     for (const s of survivors.list) {
       // Exhaustion, illness or injury ends a scouting trip or a search.
       if (
@@ -89,7 +96,8 @@ export const survivorSystem: System = {
         turnBack(s, s.condition ? 'unwell' : 'exhausted', state.tick, ctx);
       }
       const post = rally !== null ? state.combat.posts[s.id] : undefined;
-      const wanted = desiredGoal(s, calendar, data, camp, freezing, ctx.world, rally, post);
+      const lair = lairOf.get(s.id);
+      const wanted = desiredGoal(s, calendar, data, camp, freezing, ctx.world, rally, post, lair);
       if (!sameGoal(wanted, s.goal)) retarget(s, wanted, state.tick, ctx);
       if (s.route && state.tick >= s.route.arrive) {
         const { points } = s.route;
@@ -132,6 +140,8 @@ function desiredGoal(
   rally: number | null = null,
   /** The watchtower the survivor mans while raiders are about. */
   post?: number,
+  /** The tile of the lair the survivor's party is out to clear. */
+  lair?: number,
 ): Goal | null {
   const size = world.size;
   const home: Goal | null =
@@ -142,6 +152,10 @@ function desiredGoal(
         : null;
   // Patients stay in the healer's hut, day and night, until they are well.
   if (s.patientAt !== null) return { purpose: 'treatment', building: s.patientAt, node: null };
+  // A party out to clear a lair keeps going, day and night, until it is done.
+  if (lair !== undefined && canFight(s, data)) {
+    return { purpose: 'assault', building: -1, node: null, tile: lair };
+  }
   // When raiders come, tower crews climb their towers and everyone else fit to fight at
   // home goes to meet them, day or night.
   if (post !== undefined && canFight(s, data)) {
@@ -234,6 +248,7 @@ function retarget(s: Survivor, goal: Goal | null, tick: number, ctx: SystemConte
 
 function currentTask(s: Survivor, calendar: Calendar, data: GameData): SurvivorTask {
   if (s.goal?.purpose === 'defend') return s.route || s.needsPath ? 'walking' : 'defending';
+  if (s.goal?.purpose === 'assault') return s.route || s.needsPath ? 'walking' : 'fighting';
   if (s.scout) return isNight(calendar, data) ? 'sleeping' : 'scouting';
   if (s.search !== null) {
     if (isNight(calendar, data)) return 'sleeping';
@@ -259,6 +274,8 @@ function currentTask(s: Survivor, calendar: Calendar, data: GameData): SurvivorT
       return 'searching';
     case 'defend':
       return 'defending';
+    case 'assault':
+      return 'fighting';
   }
 }
 
@@ -370,7 +387,10 @@ function planPaths(
     const tx = Math.min(n - 1, Math.max(0, Math.floor(s.x / 1000)));
     const tz = Math.min(n - 1, Math.max(0, Math.floor(s.z / 1000)));
     if (
-      (goal?.purpose === 'scout' || goal?.purpose === 'search' || goal?.purpose === 'defend') &&
+      (goal?.purpose === 'scout' ||
+        goal?.purpose === 'search' ||
+        goal?.purpose === 'defend' ||
+        goal?.purpose === 'assault') &&
       goal.tile !== undefined
     ) {
       const gx = goal.tile % n;
@@ -384,7 +404,7 @@ function planPaths(
       spent += Math.max(1, found.expanded);
       ctx.survivorChanged(s.id);
       if (!found.path) {
-        if (goal.purpose === 'defend') s.unreachable = goal;
+        if (goal.purpose === 'defend' || goal.purpose === 'assault') s.unreachable = goal;
         else turnBack(s, 'unreachable', state.tick, ctx);
         continue;
       }

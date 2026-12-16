@@ -330,6 +330,8 @@ describe('raids', () => {
       revision: 0,
       rested: {},
       posts: {},
+      assaults: [],
+      cleared: {},
     });
     expect(Simulation.load(upgraded, { data: sim.data }).hash()).toBe(sim.hash());
   });

@@ -7,6 +7,7 @@ import type {
   Rotation,
   SurvivorView,
   World,
+  AssaultView,
 } from '@frontier/simulation';
 import { create } from 'zustand';
 
@@ -57,6 +58,9 @@ interface WorldStore {
   expeditionsOpen: boolean;
   /** Sites searched or being searched, as last sent by the simulation. */
   sites: readonly SiteView[];
+  /** Parties out to clear lairs, and the lairs cleared for good. */
+  assaults: readonly AssaultView[];
+  cleared: readonly number[];
   /** Ground polygon visible on screen, in tile coordinates (for the minimap). */
   view: readonly ViewPoint[] | null;
   setWorld(world: World | null, age?: AgeId): void;
@@ -74,6 +78,7 @@ interface WorldStore {
   setExpeditions(expeditions: readonly ExpeditionView[]): void;
   toggleExpeditions(open?: boolean): void;
   setSites(sites: readonly SiteView[]): void;
+  setAssaults(assaults: readonly AssaultView[], cleared: readonly number[]): void;
   setView(view: readonly ViewPoint[]): void;
 }
 
@@ -93,6 +98,8 @@ const empty = {
   expeditions: [] as readonly ExpeditionView[],
   expeditionsOpen: false,
   sites: [] as readonly SiteView[],
+  assaults: [] as readonly AssaultView[],
+  cleared: [] as readonly number[],
   view: null,
   buildings: [] as readonly BuildingView[],
   nodes: {} as Readonly<Record<number, number>>,
@@ -140,6 +147,7 @@ export const useWorld = create<WorldStore>()((set) => ({
   togglePopulation: (open) => set((s) => ({ populationOpen: open ?? !s.populationOpen })),
   setExpeditions: (expeditions) => set({ expeditions }),
   setSites: (sites) => set({ sites }),
+  setAssaults: (assaults, cleared) => set({ assaults, cleared }),
   toggleExpeditions: (open) => set((s) => ({ expeditionsOpen: open ?? !s.expeditionsOpen })),
   setView: (view) => set({ view }),
 }));

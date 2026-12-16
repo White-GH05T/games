@@ -18,6 +18,7 @@ import { inBounds } from './world/world.js';
 import type { SimEvent } from './events.js';
 import { launchExpedition, turnBack } from './expeditions/expeditions.js';
 import { cannotSearch } from './exploration/sites.js';
+import { endAssault, launchAssault } from './combat/assaults.js';
 import type { World } from './world/world.js';
 
 export interface Rejection {
@@ -154,6 +155,16 @@ const handlers: HandlerMap = {
     s.search = null;
     s.scout = { x: poi.x, z: poi.z, poi: poi.id };
     if (s.goal?.purpose === 'search') s.goal = null;
+    return ok(undefined);
+  },
+  clearThreat(state, command, { data, world }) {
+    const result = launchAssault(state, { data, world }, command.poi, command.fighters);
+    return result.ok ? ok(undefined) : notApplicable(result.reason);
+  },
+  recallAssault(state, command, ctx) {
+    const assault = state.combat.assaults.find((a) => a.id === command.assault);
+    if (!assault) return notApplicable('That party is no longer out.');
+    endAssault(state, ctx, assault, 'recalled');
     return ok(undefined);
   },
   launchExpedition(state, command, ctx) {

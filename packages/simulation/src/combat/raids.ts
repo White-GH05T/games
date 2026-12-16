@@ -16,6 +16,7 @@ import {
   type Survivor,
 } from '../survivors/survivors.js';
 import type { SystemContext } from '../systems/system.js';
+import type { Assault } from './assaults.js';
 
 /**
  * Where a band is in its raid: on the way to the settlement, breaking through a wall or
@@ -59,6 +60,10 @@ export interface CombatState {
   rested: Record<number, number>;
   /** While raiders are about: survivor id → the watchtower they man. */
   posts: Record<number, number>;
+  /** Parties out to clear a wolf den or bandit camp. */
+  assaults: Assault[];
+  /** Points of interest (wolf dens, bandit camps) cleared for good. */
+  cleared: Record<number, true>;
 }
 
 /** What clients receive about a band of raiders. */
@@ -78,6 +83,8 @@ export const createCombatState = (): CombatState => ({
   revision: 0,
   rested: {},
   posts: {},
+  assaults: [],
+  cleared: {},
 });
 
 /** Raiders still standing in a band. */
@@ -94,12 +101,12 @@ export const raidView = (raid: Raid, data: GameData): RaidView => ({
 });
 
 /** Where something stands now, in tiles. */
-const at = (thing: { x: number; z: number; route: Route | null }, tick: number) => {
+export const at = (thing: { x: number; z: number; route: Route | null }, tick: number) => {
   const p = thing.route ? positionAt(thing.route, tick) : { x: thing.x, z: thing.z };
   return { x: p.x / 1000, z: p.z / 1000 };
 };
 
-const distance = (a: { x: number; z: number }, b: { x: number; z: number }) =>
+export const distance = (a: { x: number; z: number }, b: { x: number; z: number }) =>
   Math.sqrt((a.x - b.x) ** 2 + (a.z - b.z) ** 2);
 
 /** Middle of a building's footprint, in tiles. */
@@ -361,12 +368,18 @@ function plunder(state: SimState, ctx: SystemContext, raid: Raid): void {
   }
 }
 
-/** A defender takes a blow: wounded, they leave the fight; with no health left, they die. */
-function wound(state: SimState, ctx: SystemContext, s: Survivor, harm: number): void {
+/** A fighter takes a blow: wounded, they leave the fight; with no health left, they die. */
+function wound(
+  state: SimState,
+  ctx: SystemContext,
+  s: Survivor,
+  harm: number,
+  cause: 'raiders' | 'wolves',
+): void {
   const fight = ctx.data.combat.fight;
   const rng = ctx.rng.get('combat');
   s.health = clampPoints(s.health - toPoints(harm));
-  s.harm = 'raiders';
+  s.harm = cause;
   ctx.survivorChanged(s.id);
   if (s.health <= 0) {
     killSurvivor(state, ctx, s);
@@ -384,25 +397,48 @@ function wound(state: SimState, ctx: SystemContext, s: Survivor, harm: number): 
   }
 }
 
+/** Who the settlement's fighters face: a band of raiders, or the holders of a lair. */
+export interface Foe {
+  /** Health left across them all, in points. */
+  health: number;
+}
+
+/** One of the foe: their health, aim and blows. */
+export interface FoeUnit {
+  readonly health: number;
+  readonly hitChance: number;
+  readonly harm: { readonly min: number; readonly max: number };
+}
+
+/** Foes still standing. */
+export const foesStanding = (foe: Foe, unit: FoeUnit): number =>
+  Math.max(0, Math.ceil(foe.health / unit.health));
+
 /**
- * One round of blows between a band and the defenders facing it. Defenders take up the
+ * One round of blows between the settlement's fighters and a foe. Fighters take up the
  * best arms the stores hold (a weapon may break, and is then used up), fight better with
- * skill, and learn from it.
+ * skill, and learn from it; then every foe still standing strikes at one of them.
  */
-function round(state: SimState, ctx: SystemContext, raid: Raid, defenders: Survivor[]): void {
+export function fightRound(
+  state: SimState,
+  ctx: SystemContext,
+  fighters: Survivor[],
+  foe: Foe,
+  unit: FoeUnit,
+  cause: 'raiders' | 'wolves',
+): void {
   const { data } = ctx;
   const { fight } = data.combat;
-  const rules = data.combat.raids;
   const rng = ctx.rng.get('combat');
   const roundTicks = Math.max(
     1,
     Math.round((fight.roundMinutes * 60) / data.timing.gameSecondsPerTick),
   );
   const handed: (ArmsDef | null)[] = [];
-  for (const { arms, count } of armsFor(state, data, defenders.length)) {
+  for (const { arms, count } of armsFor(state, data, fighters.length)) {
     for (let i = 0; i < count; i++) handed.push(arms);
   }
-  defenders.forEach((s, i) => {
+  fighters.forEach((s, i) => {
     const arms = handed[i] ?? null;
     const skill = prowess(s, data);
     s.experience.combat += Math.round(roundTicks * fight.practiceFactor);
@@ -412,17 +448,23 @@ function round(state: SimState, ctx: SystemContext, raid: Raid, defenders: Survi
     if (rng.next() >= fight.defender.hitChance + skill.hit + (arms?.hit ?? 0)) return;
     const blow = rng.int(fight.defender.damage.min, fight.defender.damage.max + 1);
     const damage = blow * (0.5 + s.health / 200_000) * skill.damage * (1 + (arms?.damage ?? 0));
-    raid.health = Math.max(0, raid.health - Math.round(damage));
+    foe.health = Math.max(0, foe.health - Math.round(damage));
   });
-  const striking = standing(raid, data);
-  for (let i = 0; i < striking && defenders.length > 0; i++) {
-    if (rng.next() >= rules.raider.hitChance) continue;
-    const target = defenders[rng.int(0, defenders.length)] as Survivor;
-    wound(state, ctx, target, rng.int(rules.raider.harm.min, rules.raider.harm.max + 1));
+  const left = [...fighters];
+  const striking = foesStanding(foe, unit);
+  for (let i = 0; i < striking && left.length > 0; i++) {
+    if (rng.next() >= unit.hitChance) continue;
+    const target = left[rng.int(0, left.length)] as Survivor;
+    wound(state, ctx, target, rng.int(unit.harm.min, unit.harm.max + 1), cause);
     if (!canFight(target, data) || !state.survivors.list.includes(target)) {
-      defenders.splice(defenders.indexOf(target), 1);
+      left.splice(left.indexOf(target), 1);
     }
   }
+}
+
+/** One round of blows between a band and the defenders facing it. */
+function round(state: SimState, ctx: SystemContext, raid: Raid, defenders: Survivor[]): void {
+  fightRound(state, ctx, defenders, raid, ctx.data.combat.raids.raider, 'raiders');
   state.combat.revision++;
 }
 
@@ -504,7 +546,9 @@ function manTowers(state: SimState, data: GameData): void {
     return;
   }
   const byId = new Map(state.survivors.list.map((s) => [s.id, s]));
-  const able = (s: Survivor) => canFight(s, data) && !s.scout && s.search === null;
+  const away = new Set(state.combat.assaults.flatMap((a) => a.members));
+  const able = (s: Survivor) =>
+    canFight(s, data) && !s.scout && s.search === null && !away.has(s.id);
   const posts: Record<number, number> = {};
   for (const { building, tower } of towers(state, data)) {
     let crew = 0;
@@ -546,7 +590,7 @@ export function raidsSetOut(state: SimState, ctx: SystemContext): void {
   const threat = data.difficulties[state.difficulty].modifiers.threatStrength;
   const rng = ctx.rng.get('combat');
   for (const poi of world.pois) {
-    if (poi.kind !== 'banditCamp') continue;
+    if (poi.kind !== 'banditCamp' || state.combat.cleared[poi.id]) continue;
     const home = { x: poi.x + 0.5, z: poi.z + 0.5 };
     if (distance(home, centre) > rules.range) continue;
     if (state.combat.raids.some((r) => r.camp === poi.id)) continue;

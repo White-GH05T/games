@@ -37,6 +37,7 @@ export function SurvivorPanel({ actions }: { actions: SurvivorActions }) {
   const survivor = useWorld((s) => s.survivors.find((v) => v.id === s.selectedSurvivor));
   const buildings = useWorld((s) => s.buildings);
   const world = useWorld((s) => s.world);
+  const assaults = useWorld((s) => s.assaults);
   if (!survivor) return null;
 
   const profession = gameData.professions[survivor.profession];
@@ -82,7 +83,13 @@ export function SurvivorPanel({ actions }: { actions: SurvivorActions }) {
       </div>
 
       <div className="font-medium" data-testid="survivor-task" title={TASK_LABELS[survivor.task]}>
-        {describeTask(gameData, buildings, survivor, world)}
+        {describeTask(
+          gameData,
+          buildings,
+          survivor,
+          world,
+          assaults.find((p) => p.members.includes(survivor.id))?.poi ?? null,
+        )}
       </div>
       <div className="text-ink-faint">Works at {workSpeed(survivor)}% speed</div>
       <div className="mt-2">

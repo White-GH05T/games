@@ -1,4 +1,4 @@
-import { sightedText } from '../ui/hud/combatModel';
+import { assaultNotice, sightedText } from '../ui/hud/combatModel';
 import { gameData, type BuildingId, type DiseaseId, type SeasonDef } from '@frontier/game-data';
 import { PROTOCOL_VERSION, type Command, type SimSpeed } from '@frontier/shared';
 import {
@@ -16,6 +16,7 @@ import {
   type Unsubscribe,
   type WeatherView,
   type World,
+  type AssaultView,
 } from '@frontier/simulation';
 import { config } from '../config';
 import { computeDaylight } from '../render/daylight';
@@ -200,6 +201,7 @@ export class GameClient {
     this.renderer.raidersView.sync(snapshot.raids);
     useWorld.getState().setExpeditions(snapshot.expeditions);
     useWorld.getState().setSites(snapshot.sites);
+    this.applyAssaults(snapshot.assaults, snapshot.cleared);
 
     const clock = new ClockModel(
       snapshot,
@@ -226,6 +228,7 @@ export class GameClient {
         if (delta.revealed) this.applyRevealed(delta.revealed);
         if (delta.expeditions) useWorld.getState().setExpeditions(delta.expeditions);
         if (delta.sites) useWorld.getState().setSites(delta.sites);
+        if (delta.assaults && delta.cleared) this.applyAssaults(delta.assaults, delta.cleared);
         if (delta.survivors || delta.departed) {
           this.applySurvivors(delta.survivors ?? [], delta.departed ?? []);
         }
@@ -274,6 +277,12 @@ export class GameClient {
       }
     });
     useHud.getState().setRunning(renderer.backendName);
+  }
+
+  /** Parties out to clear lairs, and lairs cleared for good (no longer drawn). */
+  private applyAssaults(assaults: readonly AssaultView[], cleared: readonly number[]): void {
+    useWorld.getState().setAssaults(assaults, cleared);
+    this.renderer?.worldView.setCleared(new Set(cleared));
   }
 
   send(command: Command): void {
@@ -684,6 +693,9 @@ export class GameClient {
         }
         break;
       }
+      case 'assaultEnded':
+        notify(assaultNotice(gameData, event));
+        break;
       case 'wallBreached':
         notify({
           tone: 'warning',

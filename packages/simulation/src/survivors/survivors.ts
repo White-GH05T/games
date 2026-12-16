@@ -34,11 +34,12 @@ export type SurvivorTask =
   | 'sleeping'
   | 'scouting'
   | 'searching'
-  | 'defending';
+  | 'defending'
+  | 'fighting';
 
 /** Why a survivor heads somewhere; decides what they do on arrival. */
 export type GoalPurpose =
-  'work' | 'build' | 'home' | 'camp' | 'treatment' | 'scout' | 'search' | 'defend';
+  'work' | 'build' | 'home' | 'camp' | 'treatment' | 'scout' | 'search' | 'defend' | 'assault';
 
 export interface Goal {
   readonly purpose: GoalPurpose;

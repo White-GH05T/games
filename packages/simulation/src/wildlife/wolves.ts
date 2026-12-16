@@ -266,7 +266,7 @@ export function packsSetOut(state: SimState, ctx: SystemContext): void {
     (calendar.isDaylight ? 1 : rules.nightFactor);
   const rng = ctx.rng.get('wildlife');
   for (const den of world.pois) {
-    if (den.kind !== 'wolfDen') continue;
+    if (den.kind !== 'wolfDen' || state.combat.cleared[den.id]) continue;
     const home = { x: den.x + 0.5, z: den.z + 0.5 };
     if (distance(home, centre) > rules.denRange) continue;
     if (state.wildlife.packs.some((p) => p.den === den.id)) continue;

@@ -30,5 +30,6 @@ export * from './wildlife/wolves.js';
 export * from './exploration/fog.js';
 export * from './exploration/sites.js';
 export * from './exploration/territory.js';
+export * from './combat/assaults.js';
 export * from './combat/raids.js';
 export * from './expeditions/expeditions.js';

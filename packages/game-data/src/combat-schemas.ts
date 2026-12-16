@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { RESOURCE_IDS } from './ids.js';
+import { ResourceAmountsSchema } from './building-schemas.js';
 
 const RangeSchema = (max: number) =>
   z
@@ -106,9 +107,38 @@ export const ArmsDefSchema = z.strictObject({
 });
 export type ArmsDef = z.infer<typeof ArmsDefSchema>;
 
+/** Who holds a threat's lair, and what clearing it yields. */
+export const ThreatDefSchema = z.strictObject({
+  /** What the defenders are called, plural ("wolves"). */
+  foes: z.string().min(1),
+  /** How many hold it, before the difficulty's threat strength. */
+  count: RangeSchema(30),
+  /** Health of one: the lair loses a defender per this much damage. */
+  health: z.number().positive().max(500),
+  /** Chance per round that one lands a blow on an attacker. */
+  hitChance: share,
+  /** Health an attacker loses from a blow. */
+  harm: RangeSchema(100),
+  /** Found in the lair once it is cleared. */
+  spoils: ResourceAmountsSchema,
+});
+export type ThreatDef = z.infer<typeof ThreatDefSchema>;
+
+/** Parties the settlement sends out to clear wolf dens and bandit camps for good. */
+export const AssaultDefSchema = z.strictObject({
+  /** Most fighters one party may take. */
+  maxParty: z.number().int().min(1).max(30),
+  /** Fighters this close (tiles) to the lair fight its holders. */
+  engageRange: z.number().positive().max(10),
+  wolfDen: ThreatDefSchema,
+  banditCamp: ThreatDefSchema,
+});
+export type AssaultDef = z.infer<typeof AssaultDefSchema>;
+
 export const CombatDefSchema = z.strictObject({
   raids: RaidsDefSchema,
   fight: FightDefSchema,
   arms: z.array(ArmsDefSchema).max(10),
+  assault: AssaultDefSchema,
 });
 export type CombatDef = z.infer<typeof CombatDefSchema>;

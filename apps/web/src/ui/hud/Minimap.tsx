@@ -60,11 +60,11 @@ function paintTerrain(
   ctx.putImageData(image, 0, 0);
   for (const poi of world.pois) {
     if (explored && explored[poi.z * n + poi.x] !== 1) continue;
-    // Searched sites are drawn faded: nothing more to find there.
-    ctx.fillStyle = gameData.poiKinds[poi.kind].dangerous
-      ? '#e0574a'
-      : searched.has(poi.id)
-        ? '#8a8576'
+    // Searched sites and cleared lairs are drawn faded: nothing more to find or fear.
+    ctx.fillStyle = searched.has(poi.id)
+      ? '#8a8576'
+      : gameData.poiKinds[poi.kind].dangerous
+        ? '#e0574a'
         : '#f2e6c8';
     ctx.fillRect(poi.x - 1, n - 1 - poi.z - 1, 3, 3);
   }
@@ -82,9 +82,10 @@ export function Minimap({ onNavigate }: { onNavigate: (x: number, z: number) => 
   const buildings = useWorld((s) => s.buildings);
   // Redraw when the claimed land changes (its key identifies it).
   const territoryKey = world ? territoryOf(world, gameData, buildings).key : '';
-  const searchedKey = sites
-    .filter((s) => s.finding !== null)
-    .map((s) => s.poi)
+  const cleared = useWorld((s) => s.cleared);
+  // Sites with nothing more to them: searched ruins and cleared lairs.
+  const searchedKey = [...sites.filter((s) => s.finding !== null).map((s) => s.poi), ...cleared]
+    .sort((a, b) => a - b)
     .join(',');
   const terrainRef = useRef<HTMLCanvasElement>(null);
 

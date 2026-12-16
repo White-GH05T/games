@@ -67,4 +67,24 @@ export const combat: CombatDef = {
       breakChance: 0.02,
     },
   ],
+  assault: {
+    maxParty: 12,
+    engageRange: 2.5,
+    wolfDen: {
+      foes: 'wolves',
+      count: { min: 4, max: 6 },
+      health: 30,
+      hitChance: 0.35,
+      harm: { min: 6, max: 14 },
+      spoils: { meat: 25, clothing: 4 },
+    },
+    banditCamp: {
+      foes: 'bandits',
+      count: { min: 5, max: 8 },
+      health: 40,
+      hitChance: 0.3,
+      harm: { min: 8, max: 18 },
+      spoils: { food: 60, tools: 8, iron: 6, medicine: 4, clothing: 6 },
+    },
+  },
 };

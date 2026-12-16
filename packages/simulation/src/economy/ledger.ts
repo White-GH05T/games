@@ -5,12 +5,14 @@ import type { ResourceId } from '@frontier/game-data';
  * `crafting` the inputs workshops use up, `construction` building and upgrade costs,
  * `demolition` refunds, `treatment` medicine the sick use, `expeditions` rations
  * packed and what parties bring home, `discoveries` what searching ruins turns up, `raids` what raiders carry off,
- * `arms` weapons from the stores that break in fighting.
+ * `arms` weapons from the stores that break in fighting, `spoils` what cleared
+ * lairs held.
  */
 export const FLOW_SOURCES = [
   'production',
   'raids',
   'arms',
+  'spoils',
   'crafting',
   'meals',
   'heating',

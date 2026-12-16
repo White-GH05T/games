@@ -20,6 +20,7 @@ export const TASK_LABELS: Record<SurvivorTask, string> = {
   scouting: 'Scouting',
   searching: 'Searching',
   defending: 'Defending',
+  fighting: 'Fighting',
 };
 
 const COMPASS = [
@@ -118,12 +119,18 @@ export function describeTask(
   buildings: readonly BuildingView[],
   s: SurvivorView,
   world?: Pick<World, 'pois'> | null,
+  /** The lair the survivor's party is out to clear, if any (a point of interest id). */
+  lair?: number | null,
 ): string {
   const siteName = (id: number | undefined | null) => {
     const poi = id === undefined || id === null ? undefined : world?.pois[id];
     return poi ? `the ${data.poiKinds[poi.kind].name.toLowerCase()}` : 'a ruin';
   };
   const place = buildingName(data, buildings, s.destination);
+  if (lair !== undefined && lair !== null && (s.task === 'walking' || s.task === 'fighting')) {
+    const target = siteName(lair);
+    return s.task === 'walking' ? `Marching on ${target}` : `Fighting at ${target}`;
+  }
   switch (s.task) {
     case 'walking':
       return place ? `Walking to ${place}` : 'Walking';
@@ -150,6 +157,8 @@ export function describeTask(
       return `Searching ${siteName(s.search)}`;
     case 'defending':
       return place ? `Manning the ${place.toLowerCase()}` : 'Standing against the raiders';
+    case 'fighting':
+      return 'Fighting';
     case 'idle':
       return 'Waiting for work at the camp';
   }

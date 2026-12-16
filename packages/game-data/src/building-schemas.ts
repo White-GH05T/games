@@ -11,7 +11,7 @@ import {
 
 const amount = z.number().positive().max(10_000);
 /** Whole (or fractional) units of resources, e.g. a construction cost. */
-const ResourceAmountsSchema = z.partialRecord(z.enum(RESOURCE_IDS), amount);
+export const ResourceAmountsSchema = z.partialRecord(z.enum(RESOURCE_IDS), amount);
 export type ResourceAmounts = z.infer<typeof ResourceAmountsSchema>;
 
 /** Harvests resource nodes (trees, rocks, bushes, fish) within a radius. Nodes run out. */

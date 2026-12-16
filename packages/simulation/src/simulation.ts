@@ -39,6 +39,7 @@ import type { System, SystemContext } from './systems/system.js';
 import { survivorSystem } from './systems/survivor-system.js';
 import { wildlifeSystem } from './systems/wildlife-system.js';
 import { combatSystem } from './systems/combat-system.js';
+import { assaultView, type AssaultView } from './combat/assaults.js';
 import { createCombatState, raidView, type RaidView } from './combat/raids.js';
 import { explorationSystem, revealAll } from './systems/exploration-system.js';
 import { expeditionSystem } from './systems/expedition-system.js';
@@ -407,7 +408,9 @@ export class Simulation {
       ...(departed ? { departed: this.departedSurvivors } : {}),
       ...(weatherChanged ? { weather: weatherView(this.state.weather) } : {}),
       ...(packsChanged ? { packs: this.packs() } : {}),
-      ...(raidsChanged ? { raids: this.raids() } : {}),
+      ...(raidsChanged
+        ? { raids: this.raids(), assaults: this.assaults(), cleared: this.cleared() }
+        : {}),
       ...(revealed ? { revealed: this.revealedTiles } : {}),
       ...(expeditionsChanged ? { expeditions: this.expeditions() } : {}),
       ...(sitesChanged ? { sites: siteViews(this.state, this.world, this.data) } : {}),
@@ -445,6 +448,8 @@ export class Simulation {
       weather: weatherView(this.state.weather),
       packs: this.packs(),
       raids: this.raids(),
+      assaults: this.assaults(),
+      cleared: this.cleared(),
       explored: [...this.state.exploration.words],
       expeditions: this.expeditions(),
       sites: siteViews(this.state, this.world, this.data),
@@ -467,6 +472,18 @@ export class Simulation {
   /** Bands of raiders out of their camps, as clients see them. */
   raids(): RaidView[] {
     return this.state.combat.raids.map((r) => raidView(r, this.data));
+  }
+
+  /** Parties out to clear lairs, as clients see them. */
+  assaults(): AssaultView[] {
+    return this.state.combat.assaults.map((a) => assaultView(a, this.world, this.data));
+  }
+
+  /** Lairs (point of interest ids) cleared for good. */
+  cleared(): number[] {
+    return Object.keys(this.state.combat.cleared)
+      .map(Number)
+      .sort((a, b) => a - b);
   }
 
   /** Wolf packs out of their dens, as clients see them. */

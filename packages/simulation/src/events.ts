@@ -154,6 +154,22 @@ export type SimEvent =
       readonly goods: Readonly<Partial<Record<ResourceId, number>>>;
     }
   | {
+      /**
+       * A party sent to clear a lair is done: it cleared it (and carried home `goods`,
+       * milli-units), was beaten (no one left fit to fight), or was called back.
+       */
+      readonly type: 'assaultEnded';
+      readonly tick: number;
+      readonly assault: number;
+      readonly poi: number;
+      readonly kind: PoiKindId;
+      readonly outcome: 'cleared' | 'beaten' | 'recalled';
+      /** How many set out, and how many were killed. */
+      readonly fighters: number;
+      readonly lost: number;
+      readonly goods: Readonly<Partial<Record<ResourceId, number>>>;
+    }
+  | {
       /** Raiders broke down a wall or gate (it is gone). */
       readonly type: 'wallBreached';
       readonly tick: number;

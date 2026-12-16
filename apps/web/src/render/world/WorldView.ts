@@ -45,7 +45,9 @@ export class WorldView {
   /** Explored tiles (1) per tile; null until the fog is first set, when all is shown. */
   private explored: Uint8Array | null = null;
   private readonly waterChunks = new Map<string, Mesh>();
-  private readonly poiMeshes: { mesh: Mesh; tile: number }[] = [];
+  private readonly poiMeshes: { mesh: Mesh; tile: number; poi: number }[] = [];
+  /** Lairs cleared for good: their camps and dens are no longer drawn. */
+  private cleared: ReadonlySet<number> = new Set();
   private palette: readonly Rgb[];
   private readonly disposables: { dispose(): void }[] = [];
   /** Meshes that should cast shadows. */
@@ -197,7 +199,11 @@ export class WorldView {
       mesh.freezeWorldMatrix();
       this.casters.push(mesh);
       if (site.kind !== 'camp') {
-        this.poiMeshes.push({ mesh, tile: Math.floor(site.z) * world.size + Math.floor(site.x) });
+        this.poiMeshes.push({
+          mesh,
+          tile: Math.floor(site.z) * world.size + Math.floor(site.x),
+          poi: site.id - 1,
+        });
       }
     }
 
@@ -260,8 +266,23 @@ export class WorldView {
         this.rebuildWater(chunk.cx, chunk.cz);
       }
     }
-    for (const poi of this.poiMeshes) poi.mesh.setEnabled(explored[poi.tile] === 1);
+    this.applyPoiVisibility();
     this.applyHiddenNodes();
+  }
+
+  /** Hides the camps and dens of lairs cleared for good. */
+  setCleared(cleared: ReadonlySet<number>): void {
+    this.cleared = cleared;
+    this.applyPoiVisibility();
+  }
+
+  private applyPoiVisibility(): void {
+    const explored = this.explored;
+    for (const poi of this.poiMeshes) {
+      poi.mesh.setEnabled(
+        (explored === null || explored[poi.tile] === 1) && !this.cleared.has(poi.poi),
+      );
+    }
   }
 
   private recolour(chunk: { mesh: Mesh; cx: number; cz: number }): void {

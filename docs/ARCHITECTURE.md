@@ -430,6 +430,17 @@ fighter's combat level (from `experience.combat`, like other skills) adds
 the `guard` profession (production `drill`, which produces nothing); `manTowers` posts
 them before anyone else.
 
+**Clearing lairs** (`combat/assaults.ts`, also run by `combatSystem`):
+`state.combat.assaults` holds parties (`Assault`: lair, member ids, how many set out and
+were lost, stage `marching` / `fighting`, and the lair's holders as a `Foe`, rolled on the
+`combat` stream on the first tick). The survivor system gives members an `assault` tile
+goal at the lair ahead of everything but care. Members at the lair (no route, within
+`engageRange`) fight `fightRound` against the lair's `ThreatDef` — the same round as
+raids, generalised over any foe. At the break share the lair is added to
+`state.combat.cleared`, which `raidsSetOut` and `packsSetOut` skip; spoils are added with
+ledger source `spoils`. Snapshots carry `assaults` and `cleared`; deltas carry them with
+`raids` whenever the combat revision changes.
+
 ### 4.9 Saves and migrations
 
 `SaveGame = { saveVersion, gameDataVersion, world: { size, version, hash }, state, rng }`
