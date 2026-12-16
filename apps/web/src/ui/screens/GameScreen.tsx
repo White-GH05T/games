@@ -170,6 +170,7 @@ export default function GameScreen() {
             onSetSpeed={(speed) => clientRef.current?.setSpeed(speed)}
             onOpenMenu={openMenu}
             onSkipNight={() => clientRef.current?.skipNight()}
+            onSetAutoSkip={(enabled) => clientRef.current?.setAutoSkipNight(enabled)}
           />
           <ResourceBar />
           <Notifications />

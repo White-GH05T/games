@@ -141,7 +141,7 @@ describe('Simulation', () => {
       sim.processCommands();
       expect(sim.takeDelta()).toEqual({
         tick: 201,
-        clock: { tick: 201, speed: 2, paused: false, skipping: false },
+        clock: { tick: 201, speed: 2, paused: false, skipping: false, autoSkip: false },
         events: [],
       });
     });
@@ -150,13 +150,13 @@ describe('Simulation', () => {
   it('exposes a snapshot without hidden state', () => {
     const sim = newSim();
     expect(sim.snapshot()).toEqual({
-      protocolVersion: 10,
+      protocolVersion: 11,
       gameDataVersion: 10,
       seed: 'test-seed',
       difficulty: 'normal',
       age: 'primitive',
       world: { size: 'small', version: sim.world.version, hash: sim.world.hash },
-      clock: { tick: 0, speed: 1, paused: false, skipping: false },
+      clock: { tick: 0, speed: 1, paused: false, skipping: false, autoSkip: false },
       economy: sim.economy(),
       buildings: sim.buildings(),
       survivors: sim.survivors(),

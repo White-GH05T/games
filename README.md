@@ -76,6 +76,7 @@ pnpm --filter @frontier/web dev
 | Pause / resume     | Space                                      |
 | Speed 1× / 2× / 4× | 1 / 2 / 3                                  |
 | Skip the night     | N, or "Skip night" beside the clock        |
+| Skip every night   | Tick "Every night" beside the clock        |
 | Inspect            | Click a survivor, tile or building         |
 | Ledger             | L                                          |
 | Population list    | P                                          |

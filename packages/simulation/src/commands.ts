@@ -67,6 +67,17 @@ const handlers: HandlerMap = {
     state.paused = false;
     return ok(undefined);
   },
+  setAutoSkipNight(state, command, { data }) {
+    if (state.autoSkipNight === command.enabled) {
+      return notApplicable(`Auto-skip is already ${command.enabled ? 'on' : 'off'}.`);
+    }
+    state.autoSkipNight = command.enabled;
+    if (!command.enabled) state.skipUntil = null;
+    else if (!state.paused && !calendarAt(state.tick, data).isDaylight) {
+      state.skipUntil = nextSunrise(state.tick, data);
+    }
+    return ok(undefined);
+  },
   placeBuilding(state, command, { data, world }) {
     return fromOperation(
       placeBuilding(state, world, data, command.building, command.x, command.z, command.rotation),

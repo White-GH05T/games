@@ -115,7 +115,7 @@ describe('skipping the night', () => {
 
     const runner = new SimRunner(skipped);
     send(skipped, { type: 'skipNight' });
-    expect(runner.update(0)?.clock).toMatchObject({ skipping: true });
+    expect(runner.update(0)?.clock).toMatchObject({ skipping: true, autoSkip: false });
     expect(skipped.skipping).toBe(true);
 
     // At 1× a night takes minutes; skipping takes a few seconds of real time.
@@ -131,6 +131,32 @@ describe('skipping the night', () => {
     // Same seed, same night: identical to stepping through it tick by tick.
     run(waited, sunrise - waited.tick);
     expect(skipped.hash()).toBe(waited.hash());
+  });
+
+  it('skips every night once auto-skip is on, until it is turned off', () => {
+    const sim = new Simulation({ seed: 'night', difficulty: 'normal', worldSize: 'small' });
+    send(sim, { type: 'setAutoSkipNight', enabled: true });
+    run(sim, 1);
+    expect(sim.skipping).toBe(false); // daytime: nothing to skip yet
+    const nights = (ticks: number) => {
+      let started = 0;
+      let wasSkipping = sim.skipping;
+      for (let i = 0; i < ticks; i++) {
+        sim.step();
+        sim.takeDelta();
+        if (sim.skipping && !wasSkipping) started++;
+        wasSkipping = sim.skipping;
+        // Never skipping by day, always at night.
+        expect(sim.skipping).toBe(!calendarAt(sim.tick, gameData).isDaylight);
+      }
+      return started;
+    };
+    expect(nights(2 * ticksPerDay(gameData))).toBe(2);
+    send(sim, { type: 'setAutoSkipNight', enabled: false });
+    run(sim, 1);
+    expect(sim.save().state.autoSkipNight).toBe(false);
+    run(sim, ticksPerDay(gameData));
+    expect(sim.skipping).toBe(false);
   });
 
   it('stops when the game is paused', () => {

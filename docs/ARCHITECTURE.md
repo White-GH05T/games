@@ -188,7 +188,9 @@ elapsed real time into whole ticks (capped catch-up, no spiral of death); every 
 them from its own clock. **Skipping the night** is a command too (`skipNight`, only after
 sunset): it sets `skipUntil` to the next sunrise and the runner then steps at
 `timing.nightSkipTicksPerSecond` until that tick, so the night plays out exactly as it
-would have, only faster. Pausing cancels it; clients see `clock.skipping`.
+would have, only faster. Pausing cancels it; clients see `clock.skipping`. With
+`setAutoSkipNight` on (saved with the game, `clock.autoSkip`), the simulation starts the
+skip itself at every nightfall, or on resuming at night.
 
 - `LocalWorkerHost` (`apps/web`) — offline single-player; simulation in a Web Worker so
   rendering stays smooth. The worker logic itself (`createWorkerRuntime`) lives in the

@@ -28,7 +28,7 @@ import { hashValue } from './hash.js';
 import { RngStreams } from './rng.js';
 import { migrateSave, SAVE_VERSION, SaveError, type SaveGame } from './save.js';
 import type { ClockView, SimDelta, SimSnapshot, SimState } from './state.js';
-import { calendarAt } from './calendar.js';
+import { calendarAt, nextSunrise } from './calendar.js';
 import { createEconomy, economyView } from './economy/economy.js';
 import { calendarSystem } from './systems/calendar-system.js';
 import { buildingSystem } from './systems/building-system.js';
@@ -148,6 +148,7 @@ export class Simulation {
           speed: 1,
           paused: false,
           skipUntil: null,
+          autoSkipNight: false,
           age: 'primitive',
           economy: createEconomy(options.difficulty, this.data, calendarAt(0, this.data).day),
           buildings: { list: [this.startingCamp()], nextId: 2, revision: 0 },
@@ -272,6 +273,15 @@ export class Simulation {
     if (this.state.skipUntil !== null && this.state.tick >= this.state.skipUntil) {
       this.state.skipUntil = null;
     }
+    // With auto-skip on, nightfall (or resuming at night) starts the fast-forward.
+    if (
+      this.state.autoSkipNight &&
+      !this.state.paused &&
+      this.state.skipUntil === null &&
+      !calendarAt(this.state.tick, this.data).isDaylight
+    ) {
+      this.state.skipUntil = nextSunrise(this.state.tick, this.data);
+    }
   }
 
   /** Returns everything that changed since the previous call, or null if nothing did. */
@@ -280,7 +290,8 @@ export class Simulation {
     const clockChanged =
       clock.speed !== this.lastClock.speed ||
       clock.paused !== this.lastClock.paused ||
-      clock.skipping !== this.lastClock.skipping;
+      clock.skipping !== this.lastClock.skipping ||
+      clock.autoSkip !== this.lastClock.autoSkip;
     const tickChanged = this.state.tick !== this.lastDeltaTick;
     const economyChanged = this.state.economy.revision !== this.lastEconomyRevision;
     const buildingsChanged = this.state.buildings.revision !== this.lastBuildingsRevision;
@@ -446,6 +457,7 @@ export class Simulation {
       speed: this.state.speed,
       paused: this.state.paused,
       skipping: this.state.skipUntil !== null,
+      autoSkip: this.state.autoSkipNight,
     };
   }
 }

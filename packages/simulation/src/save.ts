@@ -7,7 +7,7 @@ import type { SimState } from './state.js';
  * migration from the previous version to `MIGRATIONS`, so older saves keep loading.
  * Balance changes to game data alone do not need a bump.
  */
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 
 /** A complete, restorable game: the authoritative state plus every RNG stream. */
 export interface SaveGame {
@@ -61,6 +61,9 @@ const MIGRATIONS: Readonly<Record<number, Migration>> = {
       },
     };
   },
+  // 3 → 4: the auto-skip-night setting.
+  3: (save) =>
+    isRecord(save.state) ? { ...save, state: { ...save.state, autoSkipNight: false } } : save,
 };
 
 export class SaveError extends Error {

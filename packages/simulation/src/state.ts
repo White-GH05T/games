@@ -16,6 +16,8 @@ export interface SimState {
   paused: boolean;
   /** While skipping the night: the tick to fast-forward to (sunrise). */
   skipUntil: number | null;
+  /** Skip every night automatically, from sunset to sunrise, while unpaused. */
+  autoSkipNight: boolean;
   /** Technology age; research (Phase 9) advances it. */
   age: AgeId;
   economy: EconomyState;
@@ -38,6 +40,8 @@ export interface ClockView {
   readonly paused: boolean;
   /** Fast-forwarding through the night. */
   readonly skipping: boolean;
+  /** Every night is skipped automatically. */
+  readonly autoSkip: boolean;
 }
 
 /**

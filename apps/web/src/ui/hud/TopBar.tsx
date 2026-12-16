@@ -17,6 +17,7 @@ export function TopBar(props: {
   onSetSpeed: (speed: SimSpeed) => void;
   onOpenMenu: () => void;
   onSkipNight: () => void;
+  onSetAutoSkip: (enabled: boolean) => void;
 }) {
   const calendar = useHud((s) => s.calendar);
   const clock = useHud((s) => s.clock);
@@ -61,6 +62,21 @@ export function TopBar(props: {
           >
             Skip night
           </button>
+        ) : null}
+        {!calendar.isDaylight || clock.autoSkip ? (
+          <label
+            className="flex cursor-pointer items-center gap-1 text-xs text-frost"
+            title="Skip every night automatically, from sunset to sunrise. Pausing stops the night's skip."
+          >
+            <input
+              type="checkbox"
+              className="accent-frost"
+              checked={clock.autoSkip}
+              onChange={(e) => props.onSetAutoSkip(e.target.checked)}
+              data-testid="auto-skip-night"
+            />
+            Every night
+          </label>
         ) : null}
         {kind && temperature !== null ? (
           <span

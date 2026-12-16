@@ -480,6 +480,9 @@ Requested by the player ahead of Phase 9; built between 6b and 6c.
   two seconds. It is a simulation command, so the night is simulated in full (meals,
   heating, frost, births) — only faster — and works the same on the game server. Pausing
   stops it.
+- **Auto-skip** (added after 6c, save version 4, protocol 11): an "Every night" box beside
+  the clock skips every night from then on, until it is unticked. Pausing still stops the
+  current night's skip.
 - **Protocol 8, data version 8**: `skipNight` command, `clock.skipping`,
   `timing.nightSkipTicksPerSecond`.
 - **Tests**: save round-trip and continued play, refused saves, worker save/load messages,

@@ -337,6 +337,11 @@ export class GameClient {
   }
 
   /** Fast-forwards to sunrise (only at night). */
+  /** Skips every night automatically (and the current one, if it is night). */
+  setAutoSkipNight(enabled: boolean): void {
+    this.send({ type: 'setAutoSkipNight', enabled });
+  }
+
   skipNight(): void {
     this.send({ type: 'skipNight' });
   }
