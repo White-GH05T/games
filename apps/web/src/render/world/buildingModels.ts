@@ -37,6 +37,8 @@ const FISH: Rgb = [0.75, 0.82, 0.86];
 const IRON: Rgb = [0.3, 0.3, 0.32];
 const WARNING: Rgb = [1, 0.7, 0.2];
 const DANGER: Rgb = [0.95, 0.3, 0.25];
+const HERB: Rgb = [0.36, 0.55, 0.3];
+const LINEN: Rgb = [0.92, 0.9, 0.84];
 
 /** Visual stage of a construction site, from its progress. */
 export type SiteStage = 0 | 1 | 2;
@@ -490,6 +492,37 @@ function structure(add: Add, type: BuildingId, level: number, w: number, d: numb
       post(add, hx - 0.1, -hz + shed * 0.8, 0.65, 0.05);
       post(add, hx - shed, -hz + shed * 0.8, 0.65, 0.05);
       add(box(0.5, 0.12, 0.2), PLANK, [-hx + 0.4, 0.06, hz - 0.3]); // feeding trough
+      break;
+    }
+    case 'herbalist':
+      // A small hut with bundles of herbs drying under the eaves and a bed of plants.
+      hut(add, 1.1, 1.0, 0.65, 0.6, PLANK, THATCH, { at: [-0.3, -0.3] });
+      for (const x of [-0.6, -0.35, -0.1]) {
+        add(box(0.08, 0.22, 0.08), HERB, [x, 0.55, 0.25]);
+      }
+      add(box(0.9, 0.08, 0.5), SOIL, [0.3, 0.04, 0.6]);
+      for (const [x, z] of [
+        [0.0, 0.5],
+        [0.3, 0.7],
+        [0.6, 0.5],
+        [0.45, 0.45],
+      ] as const) {
+        add(ico(0.1, 0), HERB, [x, 0.14, z]);
+      }
+      if (level >= 2) {
+        barrel(add, 0.6, -0.55, 0.35);
+        crate(add, 0.25, -0.6, 0.25);
+      }
+      break;
+    case 'healer': {
+      // A long hall of clay and thatch with a white cloth over the door; the infirmary
+      // adds a wing.
+      hut(add, 2.0, 1.5, 0.8, 0.75, CLAY, THATCH, { gable: true, at: [0, -0.3] });
+      add(box(0.5, 0.55, 0.04), LINEN, [0, 0.3, 0.47]);
+      add(cylinder(0.08, 0.35, 0.35, 8), DARK_STONE, [0.9, 0.04, 0.95]);
+      add(cylinder(0.35, 0.04, 0.04, 4), WOOD, [0.9, 0.2, 0.95]);
+      if (level >= 2) hut(add, 1.0, 1.0, 0.7, 0.55, CLAY, DARK_THATCH, { at: [-0.9, 0.85] });
+      else crate(add, -0.9, 0.9, 0.3);
       break;
     }
   }

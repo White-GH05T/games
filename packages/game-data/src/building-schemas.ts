@@ -78,12 +78,29 @@ const HusbandryProductionSchema = z.strictObject({
   slaughter: ResourceAmountsSchema,
 });
 
+/**
+ * Treats the sick and those too ill or hurt to work: patients rest here, suffer less while
+ * a healer looks after them, and recover faster when there is medicine.
+ */
+const CareProductionSchema = z.strictObject({
+  type: z.literal('care'),
+  /** Beds for patients. */
+  patients: z.number().int().min(1).max(50),
+  /** Recovery speed for a patient given medicine (1 = on one's feet). */
+  recoveryFactor: z.number().min(1).max(10),
+  /** Share of an illness's harm a patient in a healer's care still suffers. */
+  harmFactor: z.number().min(0).max(1),
+  /** Medicine each treated patient uses per day. */
+  medicinePerPatientPerDay: z.number().min(0).max(10),
+});
+
 export const ProductionDefSchema = z.discriminatedUnion('type', [
   GatherProductionSchema,
   CollectProductionSchema,
   CraftProductionSchema,
   FarmProductionSchema,
   HusbandryProductionSchema,
+  CareProductionSchema,
 ]);
 export type ProductionDef = z.infer<typeof ProductionDefSchema>;
 

@@ -294,7 +294,8 @@ building 1, pre-placed on the world's start.
 
 `survivors/` holds the survivors (`survivors.ts`: attributes in milli-points, skills as
 milli-hours of practice, task, goal, route, job, home), routes (`routes.ts`), navigation
-(`navigation.ts`), job and home assignment (`jobs.ts`) and needs and mood (`needs.ts`).
+(`navigation.ts`), job and home assignment (`jobs.ts`), needs and mood (`needs.ts`) and
+health (`health.ts`: illness, injuries, patients and diet).
 
 - **Assignment** runs when something changed (a building finished, a target moved, someone
   died) and every hour. It is stable: survivors keep their jobs unless released (newest
@@ -319,8 +320,15 @@ milli-hours of practice, task, goal, route, job, home), routes (`routes.ts`), na
   (skill × morale × tiredness, in permille) to the building every tick; the building system
   spends it as worker-hours each hour.
 - **Needs** update hourly (hunger, thirst, energy by task, health from starvation,
-  dehydration and cold, healing); meals at set hours; happiness tends to a target and morale
-  to happiness less grief. Death removes the survivor and is sent as `departed` in the delta.
+  dehydration and cold, healing); meals at set hours, as varied as the stores allow;
+  happiness tends to a target and morale to happiness less grief. Death removes the survivor
+  and is sent as `departed` in the delta.
+- **Health** runs inside the hourly needs: work accidents for those working or building,
+  the hour of any illness or injury (harm, recovery at a pace set by bed, a healer and
+  medicine), then a roll for new illness from data-driven chances, risks and contagion
+  between people sharing a home or workplace (the `health` RNG stream). Survivors too ill
+  to work are recovering; when there is a staffed healer's hut with room they are assigned
+  to it as patients (with jobs and homes) and their goal becomes `treatment`.
 - **Immigration** at midday when there are free beds, enough supplies and good morale.
 
 Flow fields and hierarchical paths are deferred: the measured cost of A* with a shared

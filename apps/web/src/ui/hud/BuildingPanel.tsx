@@ -14,6 +14,7 @@ import {
   formatCost,
   nextLevel,
 } from './buildingModel';
+import { formatAmount } from './economyModel';
 
 export interface BuildingActions {
   close(): void;
@@ -64,13 +65,21 @@ export function BuildingPanel({ actions }: { actions: BuildingActions }) {
   const next = nextLevel(gameData, building);
   const construction = building.construction;
   const target = construction ? def.levels[construction.targetLevel - 1] : undefined;
-  const status = STATUS_INFO[building.status];
+  const status =
+    building.status === 'missingInputs' && level?.production?.type === 'care'
+      ? {
+          label: 'No medicine',
+          tone: 'warning' as const,
+          hint: "Patients still suffer less in a healer's care. An herbalist's hut makes medicine.",
+        }
+      : STATUS_INFO[building.status];
   const health = building.health / building.maxHealth;
   const upgradeCost = next ? costLines(gameData, def, building.level + 1, difficulty, economy) : [];
   const canUpgrade = !!next && !construction && upgradeCost.every((c) => c.affordable);
   const slots = level?.workers ?? 0;
   const staff = survivors.filter((s) => s.job === building.id);
   const crew = survivors.filter((s) => s.site === building.id);
+  const patients = survivors.filter((s) => s.patientAt === building.id);
   const people = (list: typeof staff, testid: string) =>
     list.length > 0 ? (
       <div className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5" data-testid={testid}>
@@ -195,6 +204,25 @@ export function BuildingPanel({ actions }: { actions: BuildingActions }) {
             {building.workers < building.workerTarget ? ' · nobody free to hire' : ''}
           </div>
           {people(staff, 'building-worker-names')}
+        </div>
+      ) : null}
+
+      {level?.production?.type === 'care' ? (
+        <div className="mt-3" data-testid="building-patients">
+          <div className="flex justify-between">
+            <span className="text-ink-faint">Patients</span>
+            <span className="font-mono">
+              {patients.length} / {level.production.patients}
+            </span>
+          </div>
+          <div className="mt-0.5 text-ink-faint">
+            {building.workers === 0
+              ? 'No healer: nobody can be taken in.'
+              : (economy?.stock.medicine ?? 0) > 0
+                ? `Medicine in store: ${formatAmount(economy?.stock.medicine ?? 0)}`
+                : "No medicine: the sick suffer less here but heal no faster. Build an herbalist's hut."}
+          </div>
+          {people(patients, 'building-patient-names')}
         </div>
       ) : null}
 

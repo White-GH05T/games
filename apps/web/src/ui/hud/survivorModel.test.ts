@@ -1,7 +1,14 @@
 import { gameData } from '@frontier/game-data';
 import { Simulation, type SurvivorView } from '@frontier/simulation';
 import { describe, expect, it } from 'vitest';
-import { describeTask, needLines, populationSummary, skillLines, workSpeed } from './survivorModel';
+import {
+  conditionInfo,
+  describeTask,
+  needLines,
+  populationSummary,
+  skillLines,
+  workSpeed,
+} from './survivorModel';
 
 const sim = new Simulation({ seed: 'hud', difficulty: 'normal', worldSize: 'small' });
 const none = {
@@ -13,12 +20,30 @@ const none = {
   crafting: 0,
   farming: 0,
   herding: 0,
+  medicine: 0,
   labour: 0,
 };
 const base: SurvivorView = { ...sim.survivors()[0]!, experience: none, home: 1 };
 const with_ = (o: Partial<SurvivorView>): SurvivorView => ({ ...base, ...o });
 
 describe('survivor model', () => {
+  it('describes illness and injury, and counts the sick', () => {
+    expect(conditionInfo(gameData, base)).toBeNull();
+    const fever = with_({ condition: { kind: 'fever', left: 48_000 } });
+    expect(conditionInfo(gameData, fever)).toMatchObject({
+      name: 'Fever',
+      daysLeft: 2,
+      bedridden: true,
+    });
+    const chill = conditionInfo(gameData, with_({ condition: { kind: 'chill', left: 12_000 } }));
+    expect(chill?.bedridden).toBe(false);
+    expect(chill?.advice).toContain('60%');
+    const hurt = with_({ condition: { kind: 'injury', left: 30_000 }, patientAt: 9 });
+    expect(conditionInfo(gameData, hurt)?.advice).toContain("healer's care");
+    const summary = populationSummary([base, fever, hurt]);
+    expect(summary).toMatchObject({ sick: 1, injured: 1 });
+  });
+
   it('tones needs by how worrying they are', () => {
     const lines = needLines(
       with_({ health: 25_000, hunger: 85_000, thirst: 10_000, energy: 70_000 }),

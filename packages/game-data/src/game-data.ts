@@ -7,11 +7,13 @@ import { professions, skills, survivors } from './data/survivors.js';
 import { biomes, nodeKinds, poiKinds, worldGen } from './data/world.js';
 import { weather } from './data/weather.js';
 import { crops, farming } from './data/farming.js';
+import { diseases, health } from './data/health.js';
 import type { BuildingDef, ConstructionDef } from './building-schemas.js';
 import type {
   BiomeId,
   BuildingId,
   CropId,
+  DiseaseId,
   DifficultyId,
   NodeKindId,
   PoiKindId,
@@ -25,9 +27,10 @@ import type { DifficultyDef, ResourceDef, SeasonDef, TimingDef } from './schemas
 import type { BiomeDef, NodeKindDef, PoiKindDef, WorldGenDef } from './world-schemas.js';
 import type { WeatherDef } from './weather-schemas.js';
 import type { CropDef, FarmingDef } from './farm-schemas.js';
+import type { DiseaseDef, HealthDef } from './health-schemas.js';
 
 /** Bumped whenever definitions change in a way that affects saved games. */
-export const GAME_DATA_VERSION = 9;
+export const GAME_DATA_VERSION = 10;
 
 export interface GameData {
   readonly version: number;
@@ -48,6 +51,8 @@ export interface GameData {
   readonly weather: WeatherDef;
   readonly crops: Readonly<Record<CropId, CropDef>>;
   readonly farming: FarmingDef;
+  readonly diseases: Readonly<Record<DiseaseId, DiseaseDef>>;
+  readonly health: HealthDef;
 }
 
 /** The built-in game definitions. Validated by `validateGameData` in tests and at startup. */
@@ -70,4 +75,6 @@ export const gameData: GameData = {
   weather,
   crops,
   farming,
+  diseases,
+  health,
 };

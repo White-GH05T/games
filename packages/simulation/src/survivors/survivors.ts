@@ -1,4 +1,11 @@
-import { SKILL_IDS, type GameData, type ProfessionId, type SkillId } from '@frontier/game-data';
+import {
+  SKILL_IDS,
+  type DiseaseId,
+  type GameData,
+  type ProfessionId,
+  type ResourceId,
+  type SkillId,
+} from '@frontier/game-data';
 import type { Rng } from '../rng.js';
 import type { Route } from './routes.js';
 
@@ -11,13 +18,14 @@ export const MAX_POINTS = 100 * POINTS;
  * - `walking`: on the way somewhere (see `goal`).
  * - `working` / `building`: at their job or construction site during working hours.
  * - `idle`: awake with nothing to do, waiting at the camp.
- * - `resting`: at home outside working hours, or recovering from exhaustion or illness.
+ * - `resting`: at home outside working hours, recovering from exhaustion or illness, or
+ *   in a healer's care.
  * - `sleeping`: at night; in a bed if they have a home.
  */
 export type SurvivorTask = 'idle' | 'walking' | 'working' | 'building' | 'resting' | 'sleeping';
 
 /** Why a survivor heads somewhere; decides what they do on arrival. */
-export type GoalPurpose = 'work' | 'build' | 'home' | 'camp';
+export type GoalPurpose = 'work' | 'build' | 'home' | 'camp' | 'treatment';
 
 export interface Goal {
   readonly purpose: GoalPurpose;
@@ -27,7 +35,14 @@ export interface Goal {
   readonly node: number | null;
 }
 
-export type DeathCause = 'starvation' | 'dehydration' | 'cold';
+export type DeathCause = 'starvation' | 'dehydration' | 'cold' | 'injury' | DiseaseId;
+
+/** An illness or injury a survivor is recovering from. */
+export interface Condition {
+  readonly kind: DiseaseId | 'injury';
+  /** Milli-hours of recovery still needed; rest and treatment shorten it. */
+  left: number;
+}
 
 export interface Survivor {
   readonly id: number;
@@ -66,6 +81,10 @@ export interface Survivor {
   efficiency: number;
   /** What last harmed the survivor's health, reported if they die. */
   harm: DeathCause | null;
+  /** Illness or injury, if any. */
+  condition: Condition | null;
+  /** Healer's hut the survivor is a patient at. */
+  patientAt: number | null;
 }
 
 export interface SurvivorsState {
@@ -81,6 +100,10 @@ export interface SurvivorsState {
   lastArrivalDay: number;
   /** Building layout the unreachable flags were judged against. */
   layout: string;
+  /** Kinds of food served today. */
+  foodsToday: ResourceId[];
+  /** Kinds of food served yesterday: the diet everyone's mood and health follow. */
+  variety: number;
 }
 
 /** What clients receive about a survivor. */
@@ -107,6 +130,8 @@ export interface SurvivorView {
   readonly z: number;
   readonly route: Route | null;
   readonly efficiency: number;
+  readonly condition: { readonly kind: DiseaseId | 'injury'; readonly left: number } | null;
+  readonly patientAt: number | null;
 }
 
 export const toPoints = (value: number): number => Math.round(value * POINTS);
@@ -136,6 +161,8 @@ export function createSurvivorsState(): SurvivorsState {
     cold: false,
     lastArrivalDay: 0,
     layout: '',
+    foodsToday: [],
+    variety: 1,
   };
 }
 
@@ -187,6 +214,8 @@ export function spawnSurvivor(
     recovering: false,
     efficiency: 1000,
     harm: null,
+    condition: null,
+    patientAt: null,
   };
   state.list.push(survivor);
   state.jobsDirty = true;
@@ -218,5 +247,7 @@ export function survivorView(survivor: Survivor, data: GameData): SurvivorView {
     z: survivor.z,
     route: survivor.route,
     efficiency: survivor.efficiency,
+    condition: survivor.condition ? { ...survivor.condition } : null,
+    patientAt: survivor.patientAt,
   };
 }

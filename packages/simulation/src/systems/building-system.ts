@@ -240,6 +240,10 @@ function produce(
       addResource(economy, data, production.resource, amount, 'production');
       return 'operating';
     }
+    case 'care':
+      // Healers look after patients through the survivors' hourly needs; without
+      // medicine they can only ease suffering.
+      return economy.stock.medicine > 0 ? 'operating' : 'missingInputs';
     case 'farm':
     case 'husbandry':
       // Fields and pens are worked through `farmWork` and `herdWork`.

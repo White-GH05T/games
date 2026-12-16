@@ -6,6 +6,7 @@ import { ProfessionDefSchema, SkillDefSchema, SurvivorDefSchema } from './surviv
 import { SEASON_IDS, STORAGE_KIND_IDS } from './ids.js';
 import { WeatherDefSchema } from './weather-schemas.js';
 import { CropDefSchema, FarmingDefSchema } from './farm-schemas.js';
+import { DiseaseDefSchema, HealthDefSchema } from './health-schemas.js';
 import {
   BiomeDefSchema,
   NodeKindDefSchema,
@@ -156,8 +157,12 @@ export function validateGameData(data: GameData): string[] {
       if (level.workers > 0 && !def.profession) {
         issues.push(`${where}: buildings with jobs must name the profession of their workers`);
       }
-      if (production?.type === 'collect' && def.placement.nearWater === undefined) {
-        issues.push(`${where}: collecting buildings must be placed near water`);
+      if (
+        production?.type === 'collect' &&
+        production.resource === 'water' &&
+        def.placement.nearWater === undefined
+      ) {
+        issues.push(`${where}: water collectors must be placed near water`);
       }
     });
   }
@@ -194,6 +199,8 @@ export function validateGameData(data: GameData): string[] {
 
   keyed('crops', data.crops, CropDefSchema);
   check('farming', FarmingDefSchema, data.farming);
+  keyed('diseases', data.diseases, DiseaseDefSchema);
+  check('health', HealthDefSchema, data.health);
   for (const [key, crop] of Object.entries(data.crops)) {
     if (data.resources[crop.resource]?.category !== 'food') {
       issues.push(`crops.${key}: must yield a food resource`);

@@ -4,6 +4,7 @@ import { nodeRemaining } from '../buildings/operations.js';
 import { calendarAt, type Calendar } from '../calendar.js';
 import { activeModifiers, factorFor } from '../economy/modifiers.js';
 import type { SimState } from '../state.js';
+import { assignPatients, dayOfMeals } from '../survivors/health.js';
 import { assignHomes, assignJobs, harvestableNodes } from '../survivors/jobs.js';
 import { BASE_STEP, type GoalRect, type NavGrid } from '../survivors/navigation.js';
 import { dayOfMourning, hourOfNeeds, serveMeal, welcomeNewcomers } from '../survivors/needs.js';
@@ -15,7 +16,8 @@ import type { System, SystemContext } from './system.js';
 /**
  * Survivors, every tick. Each decides where they should be from the time of day and their
  * condition (bed at night, work or the construction site during working hours, home or
- * the camp otherwise), asks for a path when that changes, and walks. Survivors at their
+ * the camp otherwise, a healer's hut while too ill to work), asks for a path when that
+ * changes, and walks. Survivors at their
  * workplace add their labour to it every tick; the building system turns that labour into
  * goods and construction on the hour. On the hour needs advance, meals are served, and
  * newcomers may arrive. Jobs and homes are reassigned whenever something changed.
@@ -39,6 +41,7 @@ export const survivorSystem: System = {
       const hour = calendar.hour;
       if (hour === 0) {
         dayOfMourning(state, ctx);
+        dayOfMeals(state);
         forgetUnreachable(state, ctx);
       }
       hourOfNeeds(state, ctx);
@@ -62,6 +65,7 @@ export const survivorSystem: System = {
       survivors.jobsDirty = false;
       assignHomes(state, ctx);
       assignJobs(state, ctx);
+      assignPatients(state, ctx);
     }
 
     const byId = new Map(state.buildings.list.map((b) => [b.id, b]));
@@ -113,6 +117,8 @@ function desiredGoal(
       : camp
         ? { purpose: 'camp', building: camp.id, node: null }
         : null;
+  // Patients stay in the healer's hut, day and night, until they are well.
+  if (s.patientAt !== null) return { purpose: 'treatment', building: s.patientAt, node: null };
   if (isNight(calendar, data) || s.recovering) return home;
   if (!isWorkTime(calendar, data)) return home;
   if (s.site !== null) return { purpose: 'build', building: s.site, node: null };
@@ -152,6 +158,7 @@ function currentTask(s: Survivor, calendar: Calendar, data: GameData): SurvivorT
     case 'camp':
       return isWorkTime(calendar, data) && !s.recovering ? 'idle' : 'resting';
     case 'home':
+    case 'treatment':
       return 'resting';
   }
 }

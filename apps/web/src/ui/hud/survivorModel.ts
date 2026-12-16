@@ -97,6 +97,10 @@ export function describeTask(
     case 'building':
       return place ? `Building ${place}` : 'Building';
     case 'resting':
+      if (s.patientAt !== null && s.destination === s.patientAt) {
+        return place ? `In the care of the ${place.toLowerCase()}` : "In a healer's care";
+      }
+      if (s.condition) return s.home === null ? 'Ill at the camp' : 'Ill in bed';
       return s.home === null ? 'Resting at the camp' : 'Resting at home';
     case 'sleeping':
       return s.home === null ? 'Sleeping rough' : 'Asleep';
@@ -116,6 +120,9 @@ export interface PopulationSummary {
   morale: number;
   /** Survivors whose health, hunger or thirst is at a dangerous level. */
   inDanger: number;
+  /** Survivors with an illness, and with an injury. */
+  sick: number;
+  injured: number;
 }
 
 export function populationSummary(survivors: readonly SurvivorView[]): PopulationSummary {
@@ -131,8 +138,55 @@ export function populationSummary(survivors: readonly SurvivorView[]): Populatio
     health: avg('health'),
     morale: avg('morale'),
     inDanger: survivors.filter((s) => needLines(s).some((n) => n.tone === 'danger')).length,
+    sick: survivors.filter((s) => s.condition && s.condition.kind !== 'injury').length,
+    injured: survivors.filter((s) => s.condition?.kind === 'injury').length,
   };
 }
 
 /** Work speed as a percentage, e.g. 105. */
 export const workSpeed = (s: SurvivorView): number => Math.round(s.efficiency / 10);
+
+export interface ConditionInfo {
+  name: string;
+  description: string;
+  /** Days until recovered at the present pace (resting, on one's feet). */
+  daysLeft: number;
+  /** Too ill or hurt to work. */
+  bedridden: boolean;
+  tone: Tone;
+  advice: string;
+}
+
+/** What is wrong with a survivor, if anything. */
+export function conditionInfo(data: GameData, s: SurvivorView): ConditionInfo | null {
+  const condition = s.condition;
+  if (!condition) return null;
+  const daysLeft = Math.max(0.1, condition.left / 1000 / 24);
+  const inCare = s.patientAt !== null;
+  if (condition.kind === 'injury') {
+    return {
+      name: 'Injured',
+      description: 'Hurt in an accident at work.',
+      daysLeft,
+      bedridden: true,
+      tone: 'warning',
+      advice: inCare
+        ? "Recovering in a healer's care."
+        : "Resting in bed. A healer's hut with medicine speeds recovery.",
+    };
+  }
+  const disease = data.diseases[condition.kind];
+  const bedridden = disease.workSpeed === 0;
+  return {
+    name: disease.name,
+    description: disease.description,
+    daysLeft,
+    bedridden,
+    tone: disease.harmPerHour >= 0.3 ? 'danger' : 'warning',
+    advice: inCare
+      ? "In a healer's care: suffering less, and healing faster with medicine."
+      : bedridden
+        ? "Too ill to work. A staffed healer's hut eases the harm; medicine speeds recovery."
+        : `Working at ${Math.round(disease.workSpeed * 100)}% while ill.`,
+  };
+}

@@ -34,6 +34,7 @@ export const SOURCE_LABELS: Record<FlowSource, string> = {
   meals: 'Meals',
   heating: 'Heating',
   livestock: 'Livestock feed',
+  treatment: 'Treating the sick',
   spoilage: 'Spoilage',
   construction: 'Construction',
   maintenance: 'Maintenance',

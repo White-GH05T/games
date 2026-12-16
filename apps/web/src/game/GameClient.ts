@@ -1,4 +1,4 @@
-import { gameData, type BuildingId, type SeasonDef } from '@frontier/game-data';
+import { gameData, type BuildingId, type DiseaseId, type SeasonDef } from '@frontier/game-data';
 import { PROTOCOL_VERSION, type Command, type SimSpeed } from '@frontier/shared';
 import {
   calendarAt,
@@ -80,6 +80,8 @@ export class GameClient {
   private disposed = false;
   /** Day on which each shortage was last announced; one warning per need per day. */
   private readonly shortageNotified = new Map<NeedId, number>();
+  /** Cases of each illness on the current day, to announce outbreaks once. */
+  private readonly illnessToday = new Map<DiseaseId, { day: number; count: number }>();
   private difficulty: SimSnapshot['difficulty'] = 'normal';
   private settlement: SettlementModel | null = null;
   private world: World | null = null;
@@ -441,18 +443,56 @@ export class GameClient {
         break;
       }
       case 'survivorDied': {
-        const causes = {
+        const causes: Record<string, string> = {
           starvation: 'starved',
           dehydration: 'died of thirst',
           cold: 'died of cold',
-        } as const;
+          injury: 'died of their injuries',
+        };
+        const cause =
+          causes[event.cause] ??
+          `died of ${gameData.diseases[event.cause as DiseaseId].name.toLowerCase()}`;
         notify({
           tone: 'warning',
-          title: `${event.name} ${causes[event.cause]}`,
+          title: `${event.name} ${cause}`,
           body: 'The settlement mourns. Morale has fallen.',
         });
         break;
       }
+      case 'fellIll': {
+        // One notice for the first case of the day, and one when it becomes an outbreak.
+        const disease = gameData.diseases[event.disease];
+        const { day } = calendarAt(event.tick, gameData);
+        const seen = this.illnessToday.get(event.disease);
+        const count = seen?.day === day ? seen.count + 1 : 1;
+        this.illnessToday.set(event.disease, { day, count });
+        if (count === 1) {
+          notify({
+            tone: 'warning',
+            title: `${event.name} has ${disease.name.toLowerCase()}`,
+            body: event.caught
+              ? `Caught from someone they live or work with. ${disease.description}`
+              : disease.description,
+          });
+        } else if (count === 3) {
+          notify({
+            tone: 'warning',
+            title: `${disease.name} is spreading`,
+            body: "Several have fallen ill today. Keep everyone warm, fed and housed, and the sick in a healer's care.",
+          });
+        }
+        break;
+      }
+      case 'injured':
+        notify({
+          tone: 'warning',
+          title: `${event.name} was hurt at work`,
+          body: "They must rest for a few days. A healer's hut with medicine speeds recovery.",
+        });
+        break;
+      case 'recovered':
+        // Visible on the survivor; recoveries are good news but not worth a notice each.
+        break;
       case 'survivorsArrived': {
         const names = event.names;
         const who =

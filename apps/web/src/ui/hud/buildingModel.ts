@@ -23,6 +23,7 @@ export const CATEGORY_LABELS: Record<BuildingCategoryId, string> = {
   housing: 'Housing',
   gathering: 'Gathering',
   farming: 'Farming',
+  health: 'Health',
   workshop: 'Workshops',
   storage: 'Storage',
 };
@@ -153,6 +154,8 @@ export function describeProduction(data: GameData, production: ProductionDef): s
       return `Grows crops · irrigated by water within ${production.irrigationRadius} tiles (+${Math.round((production.irrigatedGrowth - 1) * 100)}% growth) · tending adds up to +${Math.round(production.tendedGrowth * 100)}%`;
     case 'husbandry':
       return `Keeps up to ${production.capacity} ${production.animal.toLowerCase()} · ${amounts(data, production.productsPerAnimalPerDay)} each per day · surplus gives ${amounts(data, production.slaughter)}`;
+    case 'care':
+      return `Beds for ${production.patients} patients · a healer cuts illness's harm to ${Math.round(production.harmFactor * 100)}% · with ${production.medicinePerPatientPerDay} medicine per patient a day they recover ${production.recoveryFactor}× as fast`;
   }
 }
 

@@ -124,7 +124,7 @@ export const resources: Record<ResourceId, ResourceDef> = {
     storage: 'warehouse',
     baseValue: 15,
     spoilagePerDay: 0.01,
-    unlockedInAge: 'agricultural',
+    unlockedInAge: 'primitive',
   },
   clothing: {
     id: 'clothing',

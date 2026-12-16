@@ -18,6 +18,11 @@ export const skills: Record<SkillId, SkillDef> = {
     description: 'Planting, tending and harvesting crops.',
   },
   herding: { id: 'herding', name: 'Herding', description: 'Keeping and breeding livestock.' },
+  medicine: {
+    id: 'medicine',
+    name: 'Medicine',
+    description: 'Gathering herbs, making remedies and caring for the sick.',
+  },
   labour: { id: 'labour', name: 'Labour', description: 'Fetching water and general hard work.' },
 };
 
@@ -33,6 +38,8 @@ export const professions: Record<ProfessionId, ProfessionDef> = {
   toolmaker: { id: 'toolmaker', name: 'Toolmaker', skill: 'crafting', color: '#6b4f9a' },
   farmer: { id: 'farmer', name: 'Farmer', skill: 'farming', color: '#c9a227' },
   herder: { id: 'herder', name: 'Herder', skill: 'herding', color: '#9c7b55' },
+  herbalist: { id: 'herbalist', name: 'Herbalist', skill: 'medicine', color: '#6fae7c' },
+  healer: { id: 'healer', name: 'Healer', skill: 'medicine', color: '#e6e1d3' },
 };
 
 /**

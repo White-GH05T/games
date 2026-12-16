@@ -252,7 +252,7 @@ test('survivors: list the population and inspect one', async ({ page }) => {
   await expect(page.getByTestId('survivor-name')).toHaveText(name);
   await expect(page.getByTestId('survivor-profession')).toHaveText('Labourer');
   await expect(page.getByTestId('survivor-needs').locator('li')).toHaveCount(6);
-  await expect(page.getByTestId('survivor-skills').locator('li')).toHaveCount(9);
+  await expect(page.getByTestId('survivor-skills').locator('li')).toHaveCount(10);
 
   await page.keyboard.press('Escape'); // closes the list
   await expect(population).toBeHidden();

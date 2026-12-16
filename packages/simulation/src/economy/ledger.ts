@@ -3,7 +3,7 @@ import type { ResourceId } from '@frontier/game-data';
 /**
  * Where a change to the stockpile came from. `production` is output from buildings,
  * `crafting` the inputs workshops use up, `construction` building and upgrade costs,
- * `demolition` refunds.
+ * `demolition` refunds, `treatment` medicine the sick use.
  */
 export const FLOW_SOURCES = [
   'production',
@@ -11,6 +11,7 @@ export const FLOW_SOURCES = [
   'meals',
   'heating',
   'livestock',
+  'treatment',
   'spoilage',
   'construction',
   'maintenance',

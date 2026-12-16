@@ -1,4 +1,11 @@
-import type { BuildingId, CropId, NodeKindId, SeasonId, WeatherId } from '@frontier/game-data';
+import type {
+  BuildingId,
+  CropId,
+  DiseaseId,
+  NodeKindId,
+  SeasonId,
+  WeatherId,
+} from '@frontier/game-data';
 import type { CommandType, PlayerId, RejectionCode } from '@frontier/shared';
 import type { NeedId } from './economy/ledger.js';
 import type { DeathCause } from './survivors/survivors.js';
@@ -60,6 +67,29 @@ export type SimEvent =
       readonly survivor: number;
       readonly name: string;
       readonly cause: DeathCause;
+    }
+  | {
+      readonly type: 'fellIll';
+      readonly tick: number;
+      readonly survivor: number;
+      readonly name: string;
+      readonly disease: DiseaseId;
+      /** Caught from someone sharing their home or workplace. */
+      readonly caught: boolean;
+    }
+  | {
+      /** Hurt at work. */
+      readonly type: 'injured';
+      readonly tick: number;
+      readonly survivor: number;
+      readonly name: string;
+    }
+  | {
+      readonly type: 'recovered';
+      readonly tick: number;
+      readonly survivor: number;
+      readonly name: string;
+      readonly condition: DiseaseId | 'injury';
     }
   | {
       readonly type: 'survivorsArrived';

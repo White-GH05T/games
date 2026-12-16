@@ -21,7 +21,7 @@ Prisma 7.10, PostgreSQL 16, Vitest 5, Playwright 1.66.
 | 3   | Core simulation ✅ | Calendar, resource definitions (all 14), stockpiles, capacity, production/consumption ledger, modifiers, HUD resource bar                                       | Ledger tests; HUD shows live sim values                          |
 | 4   | Construction ✅    | Placement with grid/collision/terrain validation, rotation, construction sites, costs, progress, upgrades, health, maintenance, demolition                      | Build → construct → operate loop playable                        |
 | 5   | Survivors ✅       | Survivor entities with full attribute set, needs, professions/skills/XP, job assignment, A*/flow-field navigation, animated characters, selection/inspect panel | 100 survivors self-organize; tick budget met                     |
-| 6   | Survival (6a–b ✅) | Agriculture (crops, irrigation, growth, harvest, husbandry, storage), seasons, weather affecting sim, health/disease/medicine, wildlife threats                 | Settlement can starve or thrive depending on choices             |
+| 6   | Survival (6a–c ✅) | Agriculture (crops, irrigation, growth, harvest, husbandry, storage), seasons, weather affecting sim, health/disease/medicine, wildlife threats                 | Settlement can starve or thrive depending on choices             |
 | 7   | Exploration        | Fog of war, scouting, expeditions consuming supplies with risk outcomes, discoveries, territory expansion                                                       | Expedition loop playable and tested                              |
 | 8   | Combat             | Wildlife, bandits, factions, raids, walls/towers/guards/patrols, weapons, stat-based tactical resolution                                                        | Raids resolved purely by mechanics; balance tests                |
 | 9   | Progression        | Auth (JWT, guest), research tree (4 ages), difficulty, save/load (local ✅ + cloud), autosave ✅, migrations, achievements, campaign goals                      | Save round-trip and migration tests; full Age 1→4 path reachable |
@@ -351,7 +351,7 @@ phases add gameplay instead of rewiring the foundation.
 
 ### Pending (moved to later phases)
 
-- Medicine, disease and injuries (Phase 6); food types and diet quality (Phase 6).
+- ~~Medicine, disease and injuries; food types and diet quality~~ (delivered in 6c).
 - Ageing, births and family ties (Phase 9 or later).
 - Manual job assignment of a named survivor, priorities between buildings (Phase 12 polish).
 - Hauling and carriers between storage buildings (later, if storage becomes local).
@@ -360,7 +360,7 @@ phases add gameplay instead of rewiring the foundation.
 ## Phase 6 — Survival (in progress)
 
 Built in four parts, each shipped when complete: **6a weather and seasons ✅**, **6b farming
-and husbandry ✅**, 6c health and medicine, 6d wildlife threats.
+and husbandry ✅**, **6c health and medicine ✅**, 6d wildlife threats.
 
 ### Delivered so far (6a — weather and seasons)
 
@@ -423,6 +423,45 @@ and husbandry ✅**, 6c health and medicine, 6d wildlife threats.
 - **Deviations**: farming is available from the primitive age (research arrives in Phase 9),
   so grain and vegetables now unlock in the primitive age; herds feed straight from shared
   storage, with no hauling.
+
+### Delivered so far (6c — health, disease and medicine)
+
+- **Data** (data version 10): three illnesses (chill, fever, flux), each with a daily chance,
+  seasonal multipliers, risk multipliers for cold, hunger, thirst, exhaustion, sleeping rough
+  and a poor diet, contagion per sick contact, a course in days, harm per hour, work speed
+  while ill (0 keeps the survivor in bed) and mood; work injuries per hour of risky work
+  (woodcutting, quarrying, building), more likely in weather that slows work; diet rules
+  (mood per extra kind of food, what counts as a poor diet); bed rest speed. A new Health
+  category with the **herbalist's hut** (collects medicine; upgrades to an apothecary) and
+  the **healer's hut** (beds for patients; upgrades to an infirmary); the medicine skill and
+  the herbalist and healer professions.
+- **Illness** is rolled hourly for every healthy survivor (its own RNG stream): the daily
+  chance spread over 24 hours, multiplied by the season and by every risk that applies,
+  plus contagion from each sick person sharing their home, workplace or building site.
+  Illness harms health every hour, stops healing, lowers mood and slows work (fever and
+  flux keep people in bed). It runs its course faster in bed; death names the illness.
+- **Injuries**: an hour of felling, quarrying or building carries a small chance of an
+  accident (×2.5 in storms and other bad weather): health lost at once and days in bed.
+- **Care**: survivors too ill or hurt to work get a bed in a healer's hut that has a healer
+  who is well. A healer cuts illness's harm to a quarter; with medicine (half a unit per
+  patient a day, ledger source "Treating the sick") patients recover twice as fast. Patients
+  stay in the hut day and night and return to work when well.
+- **Diet**: meals now take an equal share of every food in store, then the rest in eating
+  order. The kinds eaten in a day set the next day's diet: each kind beyond the first lifts
+  happiness, and a one-food diet raises the chance of illness.
+- **Save version 3** (migration: everyone well, medicine skill unpractised, diet reset);
+  **protocol 10**: survivor views carry their condition and healer's hut. Events: fell ill
+  (with whether it was caught), injured, recovered.
+- **Client**: the survivor panel shows the illness or injury, days left and what would help;
+  the population list counts the ill and injured and marks them; the healer's hut panel lists
+  patients and medicine; notifications for the first case of an illness each day, outbreaks
+  (three cases in a day), injuries and deaths by illness or injury; models for both huts.
+- **Tests**: illness striking and passing, the bedridden staying off work, risk multipliers,
+  contagion, death by illness, injuries at work, patients assigned and recovering faster
+  with less harm while using medicine, diet variety, the save migration; HUD model tests.
+- **Deviations**: medicine is available from the primitive age (research arrives in Phase 9);
+  care needs a healer employed at the hut but not physically present, so patients are looked
+  after through the night.
 
 ## Delivered early: local saving and skipping the night
 

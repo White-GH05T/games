@@ -8,3 +8,4 @@ export * from './building-schemas.js';
 export * from './survivor-schemas.js';
 export * from './weather-schemas.js';
 export * from './farm-schemas.js';
+export * from './health-schemas.js';

@@ -95,6 +95,8 @@ export const BUILDING_IDS = [
   'storehouse',
   'field',
   'pen',
+  'herbalist',
+  'healer',
 ] as const;
 export type BuildingId = (typeof BUILDING_IDS)[number];
 
@@ -103,6 +105,7 @@ export const BUILDING_CATEGORY_IDS = [
   'housing',
   'gathering',
   'farming',
+  'health',
   'workshop',
   'storage',
 ] as const;
@@ -121,6 +124,7 @@ export const SKILL_IDS = [
   'crafting',
   'farming',
   'herding',
+  'medicine',
   'labour',
 ] as const;
 export type SkillId = (typeof SKILL_IDS)[number];
@@ -141,9 +145,15 @@ export const PROFESSION_IDS = [
   'toolmaker',
   'farmer',
   'herder',
+  'herbalist',
+  'healer',
 ] as const;
 export type ProfessionId = (typeof PROFESSION_IDS)[number];
 
 /** Crops a field can grow. */
 export const CROP_IDS = ['wheat', 'vegetables'] as const;
 export type CropId = (typeof CROP_IDS)[number];
+
+/** Illnesses survivors can catch. */
+export const DISEASE_IDS = ['chill', 'fever', 'flux'] as const;
+export type DiseaseId = (typeof DISEASE_IDS)[number];

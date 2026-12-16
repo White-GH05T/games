@@ -158,7 +158,7 @@ describe('world definitions', () => {
     (data.construction as { workHours: object }).workHours = { start: 18, end: 7 };
     const issues = validateGameData(data);
     expect(issues).toContain(
-      'buildings.waterCollector.levels[0]: collecting buildings must be placed near water',
+      'buildings.waterCollector.levels[0]: water collectors must be placed near water',
     );
     expect(issues.some((i) => i.startsWith('construction.workHours'))).toBe(true);
   });

@@ -2,6 +2,7 @@ import { gameData } from '@frontier/game-data';
 import { useWorld } from '../../state/worldStore';
 import {
   TASK_LABELS,
+  conditionInfo,
   describeTask,
   needLines,
   skillLines,
@@ -35,6 +36,7 @@ export function SurvivorPanel({ actions }: { actions: SurvivorActions }) {
   if (!survivor) return null;
 
   const profession = gameData.professions[survivor.profession];
+  const condition = conditionInfo(gameData, survivor);
   const name = (id: number | null) => {
     const b = id === null ? undefined : buildings.find((o) => o.id === id);
     return b ? gameData.buildings[b.type].name : null;
@@ -43,6 +45,7 @@ export function SurvivorPanel({ actions }: { actions: SurvivorActions }) {
     { label: 'Job', id: survivor.job },
     { label: 'Building', id: survivor.site },
     { label: 'Home', id: survivor.home },
+    { label: 'Patient at', id: survivor.patientAt },
   ].filter((p) => p.id !== null);
 
   return (
@@ -78,6 +81,23 @@ export function SurvivorPanel({ actions }: { actions: SurvivorActions }) {
         {describeTask(gameData, buildings, survivor)}
       </div>
       <div className="text-ink-faint">Works at {workSpeed(survivor)}% speed</div>
+
+      {condition ? (
+        <div
+          className="mt-2 rounded border border-edge bg-white/5 p-2"
+          data-testid="survivor-condition"
+        >
+          <div className="flex justify-between">
+            <span className={`font-medium ${textTone[condition.tone]}`}>{condition.name}</span>
+            <span className="text-ink-faint">
+              about {condition.daysLeft < 1 ? 'a day' : `${Math.ceil(condition.daysLeft)} days`}{' '}
+              left
+            </span>
+          </div>
+          <p className="text-ink-faint">{condition.description}</p>
+          <p className="mt-0.5">{condition.advice}</p>
+        </div>
+      ) : null}
 
       <ul className="mt-3 space-y-1.5" data-testid="survivor-needs">
         {needLines(survivor).map((line) => (
