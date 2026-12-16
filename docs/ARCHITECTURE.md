@@ -396,6 +396,18 @@ and emits `territoryChanged` with the new size and the change. Clients compute t
 mask from the buildings they hold, so neither saves nor the protocol carry it; the client
 draws its border (`borderTiles`, `TerritoryView`) on the terrain and the minimap.
 
+**Raids** (`combat/raids.ts`, `combatSystem` after wildlife): `state.combat` holds the
+bands out (`Raid`: bandit camp, raiders who set out, the band's remaining health, position
+and route like a wolf pack, stage `approaching` / `fighting` / `fleeing`, the rally tile
+and loot) and each camp's rest. On the hour a camp may send a band (`combat` RNG stream).
+Every tick bands march on the camp along the nav grid; once within the alarm range they
+set a rally tile and the survivor system gives everyone fit to fight (`canFight`) a
+`defend` tile goal. Defenders within the engage range halt the band (the rally moves onto
+it); blows are exchanged once per round. Raiders standing = remaining health ÷ a raider's
+health; the band flees at its break share. Unopposed within the loot range it takes stores
+(`takeResource`, source `raids`). Snapshots carry `raids`; deltas carry them when the
+combat revision changes.
+
 ### 4.9 Saves and migrations
 
 `SaveGame = { saveVersion, gameDataVersion, world: { size, version, hash }, state, rng }`

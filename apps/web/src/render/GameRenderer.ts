@@ -20,7 +20,7 @@ import { TerritoryView } from './world/TerritoryView';
 import type { SuitableTile } from '../game/placementModel';
 import { FootprintMarker, type TileRect } from './world/FootprintMarker';
 import { FIGURE_HEIGHT, SurvivorsView } from './world/SurvivorsView';
-import { WolvesView } from './world/WolvesView';
+import { RAIDER_LOOK, WolvesView } from './world/WolvesView';
 import { WeatherView } from './world/WeatherView';
 import { WorldView } from './world/WorldView';
 
@@ -70,6 +70,7 @@ export class GameRenderer {
   readonly buildingsView: BuildingsView;
   readonly survivorsView: SurvivorsView;
   readonly wolvesView: WolvesView;
+  readonly raidersView: WolvesView;
   private readonly weatherView: WeatherView;
   private dayFactor = 1;
   /** Hover and selection outline. */
@@ -112,6 +113,7 @@ export class GameRenderer {
     this.buildingsView = new BuildingsView(scene, world, data);
     this.survivorsView = new SurvivorsView(scene, world, data);
     this.wolvesView = new WolvesView(scene, world);
+    this.raidersView = new WolvesView(scene, world, RAIDER_LOOK);
     this.weatherView = new WeatherView(scene);
     this.marker = new FootprintMarker(scene, world, 'marker');
     this.placementMarker = new FootprintMarker(scene, world, 'placement-marker');
@@ -268,6 +270,7 @@ export class GameRenderer {
     this.buildingsView.setShadowGenerator(this.shadows);
     this.survivorsView.setShadowGenerator(this.shadows);
     this.wolvesView.setShadowGenerator(this.shadows);
+    this.raidersView.setShadowGenerator(this.shadows);
     this.sun.shadowEnabled = shadowMapSize !== null;
     this.weatherView.setQuality(quality);
     this.sun.specular = Color3.Black();
@@ -288,6 +291,7 @@ export class GameRenderer {
     this.buildingsView.dispose();
     this.survivorsView.dispose();
     this.wolvesView.dispose();
+    this.raidersView.dispose();
     this.weatherView.dispose();
     this.worldView.dispose();
     this.scene.dispose();

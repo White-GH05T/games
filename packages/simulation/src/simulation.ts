@@ -38,6 +38,8 @@ import { startSpell, weatherView } from './weather/weather.js';
 import type { System, SystemContext } from './systems/system.js';
 import { survivorSystem } from './systems/survivor-system.js';
 import { wildlifeSystem } from './systems/wildlife-system.js';
+import { combatSystem } from './systems/combat-system.js';
+import { createCombatState, raidView, type RaidView } from './combat/raids.js';
 import { explorationSystem, revealAll } from './systems/exploration-system.js';
 import { expeditionSystem } from './systems/expedition-system.js';
 import {
@@ -88,6 +90,7 @@ const SYSTEMS: readonly System[] = [
   explorationSystem,
   expeditionSystem,
   wildlifeSystem,
+  combatSystem,
   buildingSystem,
 ];
 
@@ -125,6 +128,7 @@ export class Simulation {
   private lastBuildingsRevision: number;
   private lastWeatherRevision: number;
   private lastWildlifeRevision: number;
+  private lastCombatRevision: number;
   private lastExpeditionsRevision: number;
   private lastSitesRevision: number;
   /** Claimed land as of the last tick, to report when it grows or shrinks. */
@@ -178,6 +182,7 @@ export class Simulation {
           weather: { kind: this.data.weather.start, since: 0, until: 0 },
           weatherRevision: 0,
           wildlife: createWildlifeState(),
+          combat: createCombatState(),
           exploration: createExplorationState(),
           expeditions: createExpeditionsState(),
           discoveries: createSitesState(),
@@ -231,6 +236,7 @@ export class Simulation {
     this.lastBuildingsRevision = this.state.buildings.revision;
     this.lastWeatherRevision = this.state.weatherRevision;
     this.lastWildlifeRevision = this.state.wildlife.revision;
+    this.lastCombatRevision = this.state.combat.revision;
     this.lastExpeditionsRevision = this.state.expeditions.revision;
     this.lastSitesRevision = this.state.discoveries.revision;
     const territory = territoryOf(this.world, this.data, this.state.buildings.list);
@@ -369,6 +375,7 @@ export class Simulation {
     const departed = this.departedSurvivors.length > 0;
     const weatherChanged = this.state.weatherRevision !== this.lastWeatherRevision;
     const packsChanged = this.state.wildlife.revision !== this.lastWildlifeRevision;
+    const raidsChanged = this.state.combat.revision !== this.lastCombatRevision;
     const revealed = this.revealedTiles.length > 0;
     const expeditionsChanged = this.state.expeditions.revision !== this.lastExpeditionsRevision;
     const sitesChanged = this.state.discoveries.revision !== this.lastSitesRevision;
@@ -382,6 +389,7 @@ export class Simulation {
       !departed &&
       !weatherChanged &&
       !packsChanged &&
+      !raidsChanged &&
       !revealed &&
       !expeditionsChanged &&
       !sitesChanged &&
@@ -399,6 +407,7 @@ export class Simulation {
       ...(departed ? { departed: this.departedSurvivors } : {}),
       ...(weatherChanged ? { weather: weatherView(this.state.weather) } : {}),
       ...(packsChanged ? { packs: this.packs() } : {}),
+      ...(raidsChanged ? { raids: this.raids() } : {}),
       ...(revealed ? { revealed: this.revealedTiles } : {}),
       ...(expeditionsChanged ? { expeditions: this.expeditions() } : {}),
       ...(sitesChanged ? { sites: siteViews(this.state, this.world, this.data) } : {}),
@@ -411,6 +420,7 @@ export class Simulation {
     this.lastBuildingsRevision = this.state.buildings.revision;
     this.lastWeatherRevision = this.state.weatherRevision;
     this.lastWildlifeRevision = this.state.wildlife.revision;
+    this.lastCombatRevision = this.state.combat.revision;
     this.lastExpeditionsRevision = this.state.expeditions.revision;
     this.lastSitesRevision = this.state.discoveries.revision;
     this.changedNodes = new Set();
@@ -434,6 +444,7 @@ export class Simulation {
       survivors: this.survivors(),
       weather: weatherView(this.state.weather),
       packs: this.packs(),
+      raids: this.raids(),
       explored: [...this.state.exploration.words],
       expeditions: this.expeditions(),
       sites: siteViews(this.state, this.world, this.data),
@@ -451,6 +462,11 @@ export class Simulation {
   /** Parties away on expeditions, as clients see them. */
   expeditions(): ExpeditionView[] {
     return this.state.expeditions.list.map((e) => expeditionView(e, this.data));
+  }
+
+  /** Bands of raiders out of their camps, as clients see them. */
+  raids(): RaidView[] {
+    return this.state.combat.raids.map((r) => raidView(r, this.data));
   }
 
   /** Wolf packs out of their dens, as clients see them. */

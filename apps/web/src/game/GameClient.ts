@@ -29,7 +29,7 @@ import { anchorAt, nextRotation, SettlementModel } from './placementModel';
 import { LocalWorkerHost } from './hosts/LocalWorkerHost';
 import { listSaves, readSave, writeSave } from './saves';
 import { RemoteHost } from './hosts/RemoteHost';
-import { mishapNotice, returnNotice } from '../ui/hud/expeditionModel';
+import { haulText, mishapNotice, returnNotice } from '../ui/hud/expeditionModel';
 import { searchableSiteAt, searchNotice } from '../ui/hud/siteModel';
 
 /** HUD refresh interval. The HUD shows minutes; it never needs per-frame updates. */
@@ -196,6 +196,7 @@ export class GameClient {
     this.applyNodes(snapshot.nodes);
     this.applySurvivors(snapshot.survivors, []);
     this.renderer.wolvesView.sync(snapshot.packs);
+    this.renderer.raidersView.sync(snapshot.raids);
     useWorld.getState().setExpeditions(snapshot.expeditions);
     useWorld.getState().setSites(snapshot.sites);
 
@@ -220,6 +221,7 @@ export class GameClient {
         if (delta.nodes) this.applyNodes(delta.nodes);
         if (delta.weather) this.applyWeather(delta.weather);
         if (delta.packs) this.renderer?.wolvesView.sync(delta.packs);
+        if (delta.raids) this.renderer?.raidersView.sync(delta.raids);
         if (delta.revealed) this.applyRevealed(delta.revealed);
         if (delta.expeditions) useWorld.getState().setExpeditions(delta.expeditions);
         if (delta.sites) useWorld.getState().setSites(delta.sites);
@@ -249,6 +251,7 @@ export class GameClient {
       renderer.setSeason(season.id);
       renderer.survivorsView.update(tick, dt);
       renderer.wolvesView.update(tick, dt, (x, z) => this.seen(x, z));
+      renderer.raidersView.update(tick, dt, (x, z) => this.seen(x, z));
 
       if (now - lastHud >= HUD_INTERVAL_MS) {
         lastHud = now;
@@ -507,6 +510,7 @@ export class GameClient {
           cold: 'died of cold',
           injury: 'died of their injuries',
           wolves: 'was killed by wolves',
+          raiders: 'was killed by raiders',
         };
         const cause =
           causes[event.cause] ??
@@ -654,6 +658,31 @@ export class GameClient {
           });
         }
         break;
+      case 'raidersSighted':
+        notify({
+          tone: 'warning',
+          title: `Raiders! A band of ${event.size} is coming`,
+          body: 'Everyone fit to fight is going out to meet them. The sick, the wounded and the worn out stay back.',
+        });
+        break;
+      case 'raidEnded': {
+        const fell = event.fallen === 0 ? '' : ` ${event.fallen} of them fell.`;
+        if (event.outcome === 'repelled') {
+          notify({
+            tone: 'highlight',
+            title: 'The raiders were driven off',
+            body: `They ran without taking anything.${fell}`,
+          });
+        } else if (event.outcome === 'looted') {
+          const goods = haulText(gameData, event.goods);
+          notify({
+            tone: 'warning',
+            title: 'Raiders looted the stores',
+            body: `${goods ? `They made off with ${goods}.` : 'They found nothing worth taking.'}${fell} With more people fit to fight, they can be stopped.`,
+          });
+        }
+        break;
+      }
       case 'territoryChanged':
         notify(
           event.change > 0

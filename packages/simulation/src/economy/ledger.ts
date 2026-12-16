@@ -8,6 +8,7 @@ import type { ResourceId } from '@frontier/game-data';
  */
 export const FLOW_SOURCES = [
   'production',
+  'raids',
   'crafting',
   'meals',
   'heating',

@@ -13,3 +13,4 @@ export * from './wildlife-schemas.js';
 export * from './exploration-schemas.js';
 export * from './expedition-schemas.js';
 export * from './discovery-schemas.js';
+export * from './combat-schemas.js';

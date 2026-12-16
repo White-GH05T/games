@@ -132,6 +132,28 @@ export type SimEvent =
       readonly revealed: readonly number[];
     }
   | {
+      /** A band of raiders came within sight of the settlement; the defenders gather. */
+      readonly type: 'raidersSighted';
+      readonly tick: number;
+      readonly raid: number;
+      readonly size: number;
+      readonly x: number;
+      readonly z: number;
+    }
+  | {
+      /**
+       * A band turned for home: beaten off, with what it looted, or giving up. `goods` is
+       * milli-units carried off.
+       */
+      readonly type: 'raidEnded';
+      readonly tick: number;
+      readonly raid: number;
+      readonly outcome: 'repelled' | 'looted' | 'gaveUp';
+      /** Raiders who fell. */
+      readonly fallen: number;
+      readonly goods: Readonly<Partial<Record<ResourceId, number>>>;
+    }
+  | {
       /** Buildings claiming land were finished, upgraded or taken down. */
       readonly type: 'territoryChanged';
       readonly tick: number;

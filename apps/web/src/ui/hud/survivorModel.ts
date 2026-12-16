@@ -19,6 +19,7 @@ export const TASK_LABELS: Record<SurvivorTask, string> = {
   sleeping: 'Sleeping',
   scouting: 'Scouting',
   searching: 'Searching',
+  defending: 'Defending',
 };
 
 const COMPASS = [
@@ -147,6 +148,8 @@ export function describeTask(
     }
     case 'searching':
       return `Searching ${siteName(s.search)}`;
+    case 'defending':
+      return 'Standing against the raiders';
     case 'idle':
       return 'Waiting for work at the camp';
   }

@@ -10,6 +10,7 @@ import { DiseaseDefSchema, HealthDefSchema } from './health-schemas.js';
 import { WildlifeDefSchema } from './wildlife-schemas.js';
 import { ExplorationDefSchema } from './exploration-schemas.js';
 import { ExpeditionsDefSchema } from './expedition-schemas.js';
+import { CombatDefSchema } from './combat-schemas.js';
 import { SiteDefSchema } from './discovery-schemas.js';
 import {
   BiomeDefSchema,
@@ -208,6 +209,13 @@ export function validateGameData(data: GameData): string[] {
   check('wildlife', WildlifeDefSchema, data.wildlife);
   check('exploration', ExplorationDefSchema, data.exploration);
   check('expeditions', ExpeditionsDefSchema, data.expeditions);
+  check('combat', CombatDefSchema, data.combat);
+  if (data.combat.fight.woundedHealth > data.combat.fight.minHealth) {
+    issues.push('combat.fight: woundedHealth must not exceed minHealth');
+  }
+  for (const id of data.combat.raids.loot) {
+    if (id === 'water') issues.push('combat.raids.loot: raiders cannot carry off water');
+  }
   for (const [key, def] of Object.entries(data.expeditions.destinations)) {
     if (def.id !== key)
       issues.push(`expeditions.destinations.${key}: id "${def.id}" does not match its key`);

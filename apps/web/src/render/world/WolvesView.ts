@@ -5,13 +5,8 @@ import { Matrix, Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import type { ShadowGenerator } from '@babylonjs/core/Lights/Shadows/shadowGenerator';
 import type { Scene } from '@babylonjs/core/scene';
-import {
-  positionAt,
-  segmentAt,
-  terrainHeightAt,
-  type PackView,
-  type World,
-} from '@frontier/simulation';
+import { positionAt, segmentAt, terrainHeightAt, type World } from '@frontier/simulation';
+import type { Route } from '@frontier/simulation';
 import { box, mergeParts, type Part } from './models';
 import type { Rgb } from './palette';
 
@@ -30,6 +25,41 @@ const FORMATION: readonly (readonly [number, number])[] = [
   [-0.6, -1.3],
   [0.6, -1.35],
 ];
+
+/** A group moving together along a route: a wolf pack or a band of raiders. */
+export interface Band {
+  readonly id: number;
+  readonly size: number;
+  readonly x: number;
+  readonly z: number;
+  readonly route: Route | null;
+}
+
+/** How a member of a band is drawn: its parts facing +z, and the mesh's name. */
+export interface BandLook {
+  readonly name: string;
+  readonly parts: Part[];
+}
+
+const CLOAK: Rgb = [0.36, 0.13, 0.12];
+const DARK_CLOAK: Rgb = [0.2, 0.09, 0.08];
+const SKIN: Rgb = [0.74, 0.56, 0.42];
+const SPEAR: Rgb = [0.45, 0.33, 0.2];
+const BLADE: Rgb = [0.75, 0.76, 0.78];
+
+/** A raider facing +z: a hooded figure in a dark red cloak, carrying a spear. */
+function raiderParts(): Part[] {
+  return [
+    { data: box(0.2, 0.36, 0.14), color: CLOAK, at: [0, 0.42, 0] },
+    { data: box(0.22, 0.12, 0.16), color: DARK_CLOAK, at: [0, 0.3, 0] },
+    { data: box(0.07, 0.24, 0.07), color: DARK_CLOAK, at: [-0.05, 0.12, 0] },
+    { data: box(0.07, 0.24, 0.07), color: DARK_CLOAK, at: [0.05, 0.12, 0] },
+    { data: box(0.12, 0.12, 0.12), color: SKIN, at: [0, 0.66, 0.01] },
+    { data: box(0.15, 0.1, 0.15), color: DARK_CLOAK, at: [0, 0.73, -0.01] },
+    { data: box(0.025, 0.85, 0.025), color: SPEAR, at: [0.14, 0.5, 0.05] },
+    { data: box(0.04, 0.09, 0.02), color: BLADE, at: [0.14, 0.95, 0.05] },
+  ];
+}
 
 /** One wolf, facing +z: body, head and snout, ears, tail and four legs. */
 function wolfParts(): Part[] {
@@ -53,14 +83,18 @@ function wolfParts(): Part[] {
   return parts;
 }
 
+export const WOLF_LOOK: BandLook = { name: 'wolf', parts: wolfParts() };
+export const RAIDER_LOOK: BandLook = { name: 'raider', parts: raiderParts() };
+
 /**
- * Draws the wolf packs out hunting, each wolf a thin instance of one small mesh. Packs
- * trot along their routes in a loose file, positions interpolated at the fractional tick.
+ * Draws bands out on the land (wolf packs hunting, raiders marching), each member a thin
+ * instance of one small mesh. Bands move along their routes in a loose file, positions
+ * interpolated at the fractional tick.
  */
 export class WolvesView {
   private readonly mesh: Mesh;
   private readonly material: StandardMaterial;
-  private packs: PackView[] = [];
+  private packs: Band[] = [];
   private matrices = new Float32Array(16 * 8);
   private readonly lastHeading = new Map<number, number>();
   private time = 0;
@@ -72,18 +106,19 @@ export class WolvesView {
   constructor(
     scene: Scene,
     private readonly world: World,
+    look: BandLook = WOLF_LOOK,
   ) {
-    this.material = new StandardMaterial('wolf-mat', scene);
+    this.material = new StandardMaterial(`${look.name}-mat`, scene);
     this.material.specularColor = Color3.Black();
-    this.mesh = new Mesh('wolf', scene);
-    mergeParts(wolfParts()).applyToMesh(this.mesh);
+    this.mesh = new Mesh(look.name, scene);
+    mergeParts(look.parts).applyToMesh(this.mesh);
     this.mesh.material = this.material;
     this.mesh.isPickable = false;
     this.mesh.alwaysSelectAsActiveMesh = true;
     this.mesh.thinInstanceSetBuffer('matrix', new Float32Array(0), 16, false);
   }
 
-  sync(packs: readonly PackView[]): void {
+  sync(packs: readonly Band[]): void {
     this.packs = [...packs];
     const live = new Set(packs.map((p) => p.id));
     for (const id of this.lastHeading.keys()) if (!live.has(id)) this.lastHeading.delete(id);
@@ -130,7 +165,7 @@ export class WolvesView {
     this.material.dispose();
   }
 
-  private heading(pack: PackView, tick: number): number {
+  private heading(pack: Band, tick: number): number {
     if (pack.route) {
       const seg = segmentAt(pack.route, tick);
       if (seg >= 0) {

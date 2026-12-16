@@ -12,6 +12,7 @@ import { wildlife } from './data/wildlife.js';
 import { exploration } from './data/exploration.js';
 import { expeditions } from './data/expeditions.js';
 import { sites } from './data/discoveries.js';
+import { combat } from './data/combat.js';
 import type { BuildingDef, ConstructionDef } from './building-schemas.js';
 import type {
   BiomeId,
@@ -36,9 +37,10 @@ import type { WildlifeDef } from './wildlife-schemas.js';
 import type { ExplorationDef } from './exploration-schemas.js';
 import type { ExpeditionsDef } from './expedition-schemas.js';
 import type { SiteDef } from './discovery-schemas.js';
+import type { CombatDef } from './combat-schemas.js';
 
 /** Bumped whenever definitions change in a way that affects saved games. */
-export const GAME_DATA_VERSION = 15;
+export const GAME_DATA_VERSION = 16;
 
 export interface GameData {
   readonly version: number;
@@ -66,6 +68,8 @@ export interface GameData {
   readonly expeditions: ExpeditionsDef;
   /** Points of interest that can be searched, by kind. */
   readonly sites: Readonly<Partial<Record<PoiKindId, SiteDef>>>;
+  /** Raids and fighting. */
+  readonly combat: CombatDef;
 }
 
 /** The built-in game definitions. Validated by `validateGameData` in tests and at startup. */
@@ -94,4 +98,5 @@ export const gameData: GameData = {
   exploration,
   expeditions,
   sites,
+  combat,
 };

@@ -41,6 +41,7 @@ export const SOURCE_LABELS: Record<FlowSource, string> = {
   demolition: 'Demolition refunds',
   expeditions: 'Expeditions',
   discoveries: 'Searched ruins',
+  raids: 'Taken by raiders',
   overflow: 'No storage room',
 };
 

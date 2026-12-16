@@ -23,7 +23,7 @@ Prisma 7.10, PostgreSQL 16, Vitest 5, Playwright 1.66.
 | 5   | Survivors ✅       | Survivor entities with full attribute set, needs, professions/skills/XP, job assignment, A*/flow-field navigation, animated characters, selection/inspect panel | 100 survivors self-organize; tick budget met                     |
 | 6   | Survival ✅        | Agriculture (crops, irrigation, growth, harvest, husbandry, storage), seasons, weather affecting sim, health/disease/medicine, wildlife threats                 | Settlement can starve or thrive depending on choices             |
 | 7   | Exploration ✅     | Fog of war, scouting, expeditions consuming supplies with risk outcomes, discoveries, territory expansion                                                       | Expedition loop playable and tested                              |
-| 8   | Combat             | Wildlife, bandits, factions, raids, walls/towers/guards/patrols, weapons, stat-based tactical resolution                                                        | Raids resolved purely by mechanics; balance tests                |
+| 8   | Combat 🚧          | Wildlife, bandits, factions, raids, walls/towers/guards/patrols, weapons, stat-based tactical resolution                                                        | Raids resolved purely by mechanics; balance tests                |
 | 9   | Progression        | Auth (JWT, guest), research tree (4 ages), difficulty, save/load (local ✅ + cloud), autosave ✅, migrations, achievements, campaign goals                      | Save round-trip and migration tests; full Age 1→4 path reachable |
 | 10  | Multiplayer        | Colyseus co-op rooms, lobby, invitations, roles/permissions, authoritative sim, delta sync, reconnection                                                        | 4-player co-op session over network; reconnection test           |
 | 11  | Advanced MP        | Competitive worlds, territories, trading, alliances, diplomacy, configurable PvP                                                                                | Competitive session playable end to end                          |
@@ -665,6 +665,47 @@ Survivors push back the fog by scouting, parties travel beyond the valley on rat
 come back with goods or losses, ruins give up what they hold, and outposts carry the
 settlement's land outwards. Each part has simulation tests, and the expedition loop runs
 in the browser end to end.
+
+## Phase 8 — Combat 🚧 (in progress)
+
+Built in four parts: 8a bandit raids and fighting; 8b walls and watchtowers; 8c guards
+and arms; 8d clearing threats. 8a is done.
+
+### Delivered so far (8a — bandit raids)
+
+- **Data** (data version 16): a combat block. Raids: bandit camps within 140 tiles raid
+  from day 8 once the settlement has 10 people, with a 12% chance a day (twice as likely at
+  night) and 6 days' rest between raids; bands of 3–5, one more for every 5 survivors
+  beyond 10, scaled by the difficulty's threat strength; how fast they march, when they are
+  seen (26 tiles from the camp), how close they must get to loot (3), what each carries (20
+  units, food first, then tools, medicine, clothing and metal), when they give up, a
+  raider's health, aim and blows, and when the band breaks (half fallen). Fighting:
+  10-minute rounds, how close fighters must be, where defenders gather, who is fit to
+  fight (health 40 or more), defenders' aim and blows, and the wounds that take them out.
+- **Simulation** (`combat/raids.ts`, a combat system after wildlife): on the hour a rested
+  bandit camp may send a band, which marches on the camp. Once it is seen, everyone fit to
+  fight (not ill, wounded, worn out or in care; scouts and searchers away stay away) drops
+  what they are doing, day or night, and gathers between the band and the camp; when the
+  two meet, the band halts and they fight in rounds, everyone closing in. Blows are rolled
+  on the `combat` stream: defenders' blows weaken with their health, raiders fall one by
+  one, and a band that has lost half its number runs. Defenders who are hurt badly leave
+  the fight wounded for days; those killed are mourned. A band that reaches the camp
+  unopposed takes what it can carry (ledger source `raids`) and runs; one that marches too
+  long gives up.
+- **Save version 9** (migration: no band out, every camp rested); **protocol 17**:
+  snapshots and deltas carry the bands. Events: raiders sighted, raid ended (driven off,
+  looted or given up, with how many fell and what was taken); deaths report the raiders.
+- **Client**: raiders in dark red cloaks with spears march across the land (hidden in the
+  fog like wolves); defenders read "Standing against the raiders". Notifications when a
+  band is seen and when it is driven off or loots the stores (with what it took). The
+  ledger shows what raiders took.
+- **Tests**: bands setting out only from a settlement worth robbing; being seen, met and
+  beaten off with nothing taken and everyone back to their day; looting when no one can
+  fight, in the order raiders prize goods; a band too strong wounding and killing its
+  defenders; giving up a long march; saving mid-raid; the save migration; the defenders'
+  task text. Checked in the browser on a save with a fight under way.
+- **Deviations**: raiders do not yet attack buildings or people out working on their own;
+  they come for the stores. Defenders fight bare-handed until arms (8c).
 
 ## Delivered early: local saving and skipping the night
 

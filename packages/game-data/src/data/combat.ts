@@ -1,0 +1,36 @@
+import type { CombatDef } from '../combat-schemas.js';
+
+/**
+ * Balance notes: a first raid of 3–5 (Normal) against 10 defenders at full health ends in
+ * the band breaking after a few rounds, with a wound or two among the defenders. Left
+ * unopposed, five raiders carry off 100 units of food and goods.
+ */
+export const combat: CombatDef = {
+  raids: {
+    range: 140,
+    firstDay: 8,
+    minSurvivors: 10,
+    chancePerDay: 0.12,
+    nightFactor: 2,
+    restDays: 6,
+    size: { min: 3, max: 5 },
+    survivorsPerExtraRaider: 5,
+    walkTilesPerHour: 40,
+    alarmRange: 26,
+    lootRange: 3,
+    carry: 20,
+    loot: ['meat', 'grain', 'vegetables', 'food', 'tools', 'medicine', 'clothing', 'iron', 'steel'],
+    giveUpHours: 10,
+    raider: { health: 40, hitChance: 0.3, harm: { min: 8, max: 18 } },
+    breakShare: 0.5,
+  },
+  fight: {
+    roundMinutes: 10,
+    engageRange: 3,
+    rallyDistance: 4,
+    minHealth: 40,
+    defender: { hitChance: 0.35, damage: { min: 10, max: 22 } },
+    woundedHealth: 30,
+    woundDays: { min: 2, max: 5 },
+  },
+};

@@ -6,6 +6,7 @@ import type { SimEvent } from './events.js';
 import type { SurvivorsState, SurvivorView } from './survivors/survivors.js';
 import type { WeatherState, WeatherView } from './weather/weather.js';
 import type { PackView, WildlifeState } from './wildlife/wolves.js';
+import type { CombatState, RaidView } from './combat/raids.js';
 import type { ExplorationState } from './exploration/fog.js';
 import type { ExpeditionsState, ExpeditionView } from './expeditions/expeditions.js';
 import type { SitesState, SiteView } from './exploration/sites.js';
@@ -37,6 +38,8 @@ export interface SimState {
   weatherRevision: number;
   /** Wolf packs out hunting. */
   wildlife: WildlifeState;
+  /** Bands of raiders out raiding. */
+  combat: CombatState;
   /** The fog of war: which tiles have been seen. */
   exploration: ExplorationState;
   /** Parties away beyond the valley (their members are not in `survivors`). */
@@ -79,6 +82,8 @@ export interface SimSnapshot {
   readonly weather: WeatherView;
   /** Wolf packs out of their dens. */
   readonly packs: readonly PackView[];
+  /** Bands of raiders out of their camps. */
+  readonly raids: readonly RaidView[];
   /** Explored tiles as a bitset of 32-bit words (see `exploredIn`). */
   readonly explored: readonly number[];
   /** Parties away on expeditions. */
@@ -108,6 +113,7 @@ export interface SimDelta {
   readonly weather?: WeatherView;
   /** Every pack, present only when any pack appeared, changed course or left. */
   readonly packs?: readonly PackView[];
+  readonly raids?: readonly RaidView[];
   /** Tile indices explored since the previous delta. */
   readonly revealed?: readonly number[];
   /** Every expedition, present only when any expedition changed, left or came home. */

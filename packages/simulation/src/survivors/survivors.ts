@@ -23,24 +23,35 @@ export const MAX_POINTS = 100 * POINTS;
  * - `sleeping`: at night; in a bed if they have a home (a scout camps where they are).
  * - `scouting`: out exploring, on the way to the spot they were sent to.
  * - `searching`: searching a ruin they were sent to.
+ * - `defending`: standing with the others against raiders.
  */
 export type SurvivorTask =
-  'idle' | 'walking' | 'working' | 'building' | 'resting' | 'sleeping' | 'scouting' | 'searching';
+  | 'idle'
+  | 'walking'
+  | 'working'
+  | 'building'
+  | 'resting'
+  | 'sleeping'
+  | 'scouting'
+  | 'searching'
+  | 'defending';
 
 /** Why a survivor heads somewhere; decides what they do on arrival. */
-export type GoalPurpose = 'work' | 'build' | 'home' | 'camp' | 'treatment' | 'scout' | 'search';
+export type GoalPurpose =
+  'work' | 'build' | 'home' | 'camp' | 'treatment' | 'scout' | 'search' | 'defend';
 
 export interface Goal {
   readonly purpose: GoalPurpose;
-  /** The building the goal belongs to (workplace, site, home or camp); -1 for scouting and searching. */
+  /** The building the goal belongs to (workplace, site, home or camp); -1 for tile goals. */
   readonly building: number;
   /** For gatherers: the resource node they work at, if any. */
   readonly node: number | null;
-  /** For scouts and searchers: the tile index they head for. */
+  /** For scouts, searchers and defenders: the tile index they head for. */
   readonly tile?: number;
 }
 
-export type DeathCause = 'starvation' | 'dehydration' | 'cold' | 'injury' | 'wolves' | DiseaseId;
+export type DeathCause =
+  'starvation' | 'dehydration' | 'cold' | 'injury' | 'wolves' | 'raiders' | DiseaseId;
 
 /** An illness or injury a survivor is recovering from. */
 export interface Condition {

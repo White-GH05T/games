@@ -79,6 +79,9 @@ describe('survivor model', () => {
     expect(describeTask(gameData, camp, with_({ task: 'idle' }))).toBe(
       'Waiting for work at the camp',
     );
+    expect(describeTask(gameData, camp, with_({ task: 'defending' }))).toBe(
+      'Standing against the raiders',
+    );
   });
 
   it('summarises the population', () => {
