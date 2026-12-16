@@ -4,10 +4,12 @@ import { useEffect, useState } from 'react';
 import { useHud } from '../../state/hudStore';
 import { useWorld } from '../../state/worldStore';
 import {
+  FARM_STAGE_LABELS,
   STATUS_INFO,
   costLines,
   currentLevel,
   describeLevel,
+  farmLines,
   formatCost,
   nextLevel,
 } from './buildingModel';
@@ -18,6 +20,8 @@ export interface BuildingActions {
   demolish(id: number): void;
   /** Sets how many of the building's jobs should be filled. */
   setWorkers(id: number, workers: number): void;
+  /** Chooses what a field grows next. */
+  setCrop(id: number, crop: string): void;
   selectSurvivor(id: number): void;
 }
 
@@ -186,6 +190,75 @@ export function BuildingPanel({ actions }: { actions: BuildingActions }) {
             {building.workers < building.workerTarget ? ' · nobody free to hire' : ''}
           </div>
           {people(staff, 'building-worker-names')}
+        </div>
+      ) : null}
+
+      {building.farm ? (
+        <div className="mt-3 border-t border-edge pt-2" data-testid="building-farm">
+          <div className="flex items-center justify-between">
+            <span className="text-ink-faint">Crop</span>
+            <div className="flex gap-1">
+              {Object.values(gameData.crops).map((crop) => {
+                const chosen = building.farm?.crop === crop.id;
+                const locked =
+                  !chosen &&
+                  (building.farm?.stage === 'growing' || building.farm?.stage === 'ripe');
+                return (
+                  <button
+                    key={crop.id}
+                    type="button"
+                    aria-pressed={chosen}
+                    disabled={locked}
+                    title={locked ? 'Wait until this crop is harvested.' : crop.description}
+                    onClick={() => !chosen && actions.setCrop(building.id, crop.id)}
+                    className={`rounded border px-2 py-0.5 disabled:opacity-40 ${
+                      chosen ? 'border-ember text-ember' : 'border-edge hover:border-ember/60'
+                    }`}
+                  >
+                    {crop.name}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          <div className="mt-1.5 flex items-center justify-between">
+            <span data-testid="building-farm-stage">{FARM_STAGE_LABELS[building.farm.stage]}</span>
+            {building.farm.stage !== 'fallow' ? (
+              <span className="font-mono text-ink-muted">
+                {Math.floor(building.farm.progress / 10)}%
+              </span>
+            ) : null}
+          </div>
+          {building.farm.stage !== 'fallow' ? (
+            <div className="mt-1">
+              <Bar
+                value={building.farm.progress / 1000}
+                tone={building.farm.stage === 'growing' ? 'bg-moss' : 'bg-ember'}
+              />
+            </div>
+          ) : null}
+          <ul className="mt-1.5 space-y-0.5 text-ink-muted">
+            {farmLines(gameData, building.farm).map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      {building.herd && level?.production?.type === 'husbandry' ? (
+        <div className="mt-3 border-t border-edge pt-2" data-testid="building-herd">
+          <div className="flex items-center justify-between">
+            <span className="text-ink-faint">{level.production.animal}</span>
+            <span className="font-mono" data-testid="building-herd-count">
+              {building.herd.animals} / {level.production.capacity}
+            </span>
+          </div>
+          <ul className="mt-1 space-y-0.5 text-ink-muted">
+            <li className={building.herd.hungry ? 'text-danger' : ''}>
+              {building.herd.hungry ? 'Hungry: no feed in storage' : 'Fed'}
+            </li>
+            <li>Care yesterday: {Math.round(building.herd.cared / 10)}%</li>
+          </ul>
         </div>
       ) : null}
 

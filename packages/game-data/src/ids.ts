@@ -93,6 +93,8 @@ export const BUILDING_IDS = [
   'granary',
   'cistern',
   'storehouse',
+  'field',
+  'pen',
 ] as const;
 export type BuildingId = (typeof BUILDING_IDS)[number];
 
@@ -100,6 +102,7 @@ export const BUILDING_CATEGORY_IDS = [
   'camp',
   'housing',
   'gathering',
+  'farming',
   'workshop',
   'storage',
 ] as const;
@@ -116,6 +119,8 @@ export const SKILL_IDS = [
   'foraging',
   'fishing',
   'crafting',
+  'farming',
+  'herding',
   'labour',
 ] as const;
 export type SkillId = (typeof SKILL_IDS)[number];
@@ -134,5 +139,11 @@ export const PROFESSION_IDS = [
   'waterCarrier',
   'clayDigger',
   'toolmaker',
+  'farmer',
+  'herder',
 ] as const;
 export type ProfessionId = (typeof PROFESSION_IDS)[number];
+
+/** Crops a field can grow. */
+export const CROP_IDS = ['wheat', 'vegetables'] as const;
+export type CropId = (typeof CROP_IDS)[number];

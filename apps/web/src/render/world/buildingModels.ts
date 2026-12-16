@@ -53,6 +53,7 @@ export function statusMarker(status: BuildingStatus): 'warning' | 'danger' | nul
     case 'storageFull':
       return 'warning';
     case 'exhausted':
+    case 'empty':
       return 'danger';
     default:
       return null;
@@ -69,11 +70,34 @@ export interface BuildingModelSpec {
   /** Present while a site or upgrade is under construction. */
   site: SiteStage | null;
   marker: 'warning' | 'danger' | null;
+  /** Crop fields: what stands in the rows (null when fallow). */
+  crop?: CropLook | null;
+  /** Livestock pens: animals to draw. */
+  animals?: number;
+}
+
+/** How a field's crop looks: its colour and height (0–1), in coarse steps. */
+export interface CropLook {
+  color: Rgb;
+  /** 0 (just planted) to 1 (ripe), quantized so models are rebuilt a few times per crop. */
+  height: number;
 }
 
 /** A stable key: two specs with the same key produce the same model. */
 export const modelKey = (s: BuildingModelSpec): string =>
-  `${s.type}|${s.width}x${s.depth}|${s.level}|${s.site ?? '-'}|${s.marker ?? '-'}`;
+  `${s.type}|${s.width}x${s.depth}|${s.level}|${s.site ?? '-'}|${s.marker ?? '-'}|${
+    s.crop ? `${s.crop.color.map((c) => c.toFixed(2)).join(',')}:${s.crop.height}` : '-'
+  }|${s.animals ?? '-'}`;
+
+/** A crop's look from its colours and growth (permille); five visual steps. */
+export function cropLook(young: Rgb, ripe: Rgb, growth: number, isRipe: boolean): CropLook {
+  const height = isRipe ? 1 : Math.max(0.2, Math.round((growth / 1000) * 4) / 5);
+  const t = isRipe ? 1 : Math.max(0, height - 0.6) / 0.4;
+  return {
+    color: [0, 1, 2].map((i) => young[i]! + (ripe[i]! - young[i]!) * t) as unknown as Rgb,
+    height,
+  };
+}
 
 export function buildingModel(spec: BuildingModelSpec): VertexData {
   const parts: Part[] = [];
@@ -86,8 +110,11 @@ export function buildingModel(spec: BuildingModelSpec): VertexData {
 
   if (spec.level === 0) {
     constructionSite(add, spec.width, spec.depth, spec.site ?? 0);
+  } else if (spec.type === 'field') {
+    field(add, spec.level, spec.width, spec.depth, spec.crop ?? null);
   } else {
     structure(add, spec.type, spec.level, spec.width, spec.depth);
+    if (spec.type === 'pen') sheep(add, spec.animals ?? 0, spec.width, spec.depth);
     if (spec.site !== null) scaffold(add, spec.width, spec.depth);
   }
   if (spec.marker) {
@@ -432,5 +459,103 @@ function structure(add: Add, type: BuildingId, level: number, w: number, d: numb
       crate(add, 0.85, 0.82, 0.25);
       barrel(add, -0.75, 0.8, 0.35);
       break;
+    case 'pen': {
+      // A rail fence with a small shelter in one corner.
+      const hx = w / 2 - 0.12;
+      const hz = d / 2 - 0.12;
+      for (const y of [0.25, 0.45]) {
+        add(box(w - 0.24, 0.05, 0.05), WOOD, [0, y, -hz]);
+        add(box(w - 0.24, 0.05, 0.05), WOOD, [0, y, hz]);
+        add(box(0.05, 0.05, d - 0.24), WOOD, [-hx, y, 0]);
+        add(box(0.05, 0.05, d - 0.24), WOOD, [hx, y, 0]);
+      }
+      for (let i = 0; i <= 3; i++) {
+        const t = -1 + (2 * i) / 3;
+        post(add, t * hx, -hz, 0.55, 0.06);
+        post(add, t * hx, hz, 0.55, 0.06);
+        post(add, -hx, t * hz, 0.55, 0.06);
+        post(add, hx, t * hz, 0.55, 0.06);
+      }
+      const shed = level >= 2 ? 1.3 : 0.9;
+      add(
+        box(shed, 0.06, shed * 0.8),
+        DARK_THATCH,
+        [hx - shed / 2 - 0.05, 0.75, -hz + shed * 0.4],
+        {
+          rotation: [0.15, 0, 0],
+        },
+      );
+      post(add, hx - 0.1, -hz + 0.05, 0.75, 0.05);
+      post(add, hx - shed, -hz + 0.05, 0.75, 0.05);
+      post(add, hx - 0.1, -hz + shed * 0.8, 0.65, 0.05);
+      post(add, hx - shed, -hz + shed * 0.8, 0.65, 0.05);
+      add(box(0.5, 0.12, 0.2), PLANK, [-hx + 0.4, 0.06, hz - 0.3]); // feeding trough
+      break;
+    }
+  }
+}
+
+const SOIL: Rgb = [0.36, 0.26, 0.17];
+const FURROW: Rgb = [0.3, 0.21, 0.13];
+const WOOL: Rgb = [0.92, 0.9, 0.84];
+const SHEEP_FACE: Rgb = [0.2, 0.18, 0.17];
+
+/** Tilled rows, with the crop standing in them; a ditch along one side when irrigated. */
+function field(add: Add, level: number, w: number, d: number, crop: CropLook | null) {
+  add(box(w - 0.12, 0.06, d - 0.12), SOIL, [0, 0.06, 0]);
+  const rows = Math.round(w * 2);
+  const pitch = (w - 0.4) / rows;
+  for (let i = 0; i < rows; i++) {
+    const x = -w / 2 + 0.2 + pitch * (i + 0.5);
+    add(box(pitch * 0.35, 0.04, d - 0.35), FURROW, [x, 0.1, 0]);
+    if (!crop) continue;
+    const h = 0.12 + 0.5 * crop.height;
+    // Clumps along the row; alternate rows offset for a natural look.
+    const clumps = Math.round(d * 2);
+    for (let j = 0; j < clumps; j++) {
+      const z = -d / 2 + 0.25 + ((d - 0.5) * (j + (i % 2) * 0.5)) / clumps;
+      add(box(pitch * 0.55, h, 0.22), crop.color, [x, 0.1 + h / 2, z]);
+    }
+  }
+  if (level >= 2) {
+    add(box(0.18, 0.05, d - 0.2), WATER, [-w / 2 + 0.12, 0.08, 0]);
+    add(box(w - 0.2, 0.05, 0.18), WATER, [0, 0.08, -d / 2 + 0.12]);
+  }
+}
+
+/** Up to a dozen sheep milling about a pen, in a fixed scatter. */
+function sheep(add: Add, count: number, w: number, d: number) {
+  const spots: [number, number, number][] = [
+    [-0.6, 0.3, 0.4],
+    [0.2, 0.6, 2.1],
+    [-0.1, -0.2, 1.2],
+    [0.55, 0.15, 3.6],
+    [-0.75, -0.45, 5.2],
+    [0.1, 0.95, 0.9],
+    [-0.4, 0.85, 2.8],
+    [0.75, 0.75, 4.4],
+    [-0.9, 0.65, 0.2],
+    [0.35, -0.55, 1.7],
+    [-0.35, -0.75, 3.1],
+    [0.9, -0.15, 5.8],
+  ];
+  const scale = Math.min(w, d) / 3;
+  for (const [x, z, heading] of spots.slice(0, Math.min(count, spots.length))) {
+    const px = x * scale;
+    const pz = z * scale;
+    add(box(0.34, 0.2, 0.2), WOOL, [px, 0.26, pz], { rotation: [0, heading, 0] });
+    const hx = px + Math.cos(heading) * 0.2;
+    const hz = pz - Math.sin(heading) * 0.2;
+    add(box(0.1, 0.1, 0.09), SHEEP_FACE, [hx, 0.33, hz], { rotation: [0, heading, 0] });
+    for (const [lx, lz] of [
+      [0.1, 0.06],
+      [-0.1, 0.06],
+      [0.1, -0.06],
+      [-0.1, -0.06],
+    ] as const) {
+      const c = Math.cos(heading);
+      const sn = Math.sin(heading);
+      add(box(0.04, 0.16, 0.04), SHEEP_FACE, [px + lx * c + lz * sn, 0.08, pz - lx * sn + lz * c]);
+    }
   }
 }

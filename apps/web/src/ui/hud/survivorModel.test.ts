@@ -11,6 +11,8 @@ const none = {
   foraging: 0,
   fishing: 0,
   crafting: 0,
+  farming: 0,
+  herding: 0,
   labour: 0,
 };
 const base: SurvivorView = { ...sim.survivors()[0]!, experience: none, home: 1 };

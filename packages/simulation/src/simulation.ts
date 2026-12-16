@@ -372,6 +372,8 @@ export class Simulation {
       health: def.maxHealth,
       invested: {},
       craftProgress: 0,
+      farm: null,
+      herd: null,
       status: 'passive',
     };
   }

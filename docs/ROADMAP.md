@@ -21,7 +21,7 @@ Prisma 7.10, PostgreSQL 16, Vitest 5, Playwright 1.66.
 | 3   | Core simulation ✅ | Calendar, resource definitions (all 14), stockpiles, capacity, production/consumption ledger, modifiers, HUD resource bar                                       | Ledger tests; HUD shows live sim values                          |
 | 4   | Construction ✅    | Placement with grid/collision/terrain validation, rotation, construction sites, costs, progress, upgrades, health, maintenance, demolition                      | Build → construct → operate loop playable                        |
 | 5   | Survivors ✅       | Survivor entities with full attribute set, needs, professions/skills/XP, job assignment, A*/flow-field navigation, animated characters, selection/inspect panel | 100 survivors self-organize; tick budget met                     |
-| 6   | Survival (6a ✅)   | Agriculture (crops, irrigation, growth, harvest, husbandry, storage), seasons, weather affecting sim, health/disease/medicine, wildlife threats                 | Settlement can starve or thrive depending on choices             |
+| 6   | Survival (6a–b ✅) | Agriculture (crops, irrigation, growth, harvest, husbandry, storage), seasons, weather affecting sim, health/disease/medicine, wildlife threats                 | Settlement can starve or thrive depending on choices             |
 | 7   | Exploration        | Fog of war, scouting, expeditions consuming supplies with risk outcomes, discoveries, territory expansion                                                       | Expedition loop playable and tested                              |
 | 8   | Combat             | Wildlife, bandits, factions, raids, walls/towers/guards/patrols, weapons, stat-based tactical resolution                                                        | Raids resolved purely by mechanics; balance tests                |
 | 9   | Progression        | Auth (JWT, guest), research tree (4 ages), difficulty, save/load (local + cloud), autosave, migrations, achievements, campaign goals                            | Save round-trip and migration tests; full Age 1→4 path reachable |
@@ -359,8 +359,8 @@ phases add gameplay instead of rewiring the foundation.
 
 ## Phase 6 — Survival (in progress)
 
-Built in four parts, each shipped when complete: **6a weather and seasons ✅**, 6b farming
-and husbandry, 6c health and medicine, 6d wildlife threats.
+Built in four parts, each shipped when complete: **6a weather and seasons ✅**, **6b farming
+and husbandry ✅**, 6c health and medicine, 6d wildlife threats.
 
 ### Delivered so far (6a — weather and seasons)
 
@@ -389,6 +389,40 @@ and husbandry, 6c health and medicine, 6d wildlife threats.
 - **Tests**: temperature curve and seasons, heating by temperature, spells per season and
   determinism, storm wear, slower work and walking, exposure in bitter cold; e2e checks the
   weather readout.
+
+### Delivered so far (6b — farming and husbandry)
+
+- **Data** (data version 7): crops (wheat for grain, vegetables) with grow time, yield per
+  tile, planting and harvest labour, sowing seasons, a frost-kill temperature and colours;
+  farming rules (minimum soil fertility, yield across fertility, ripe-crop loss per day);
+  two new buildings in a new Farming category: the **crop field** (4×4, walkable; upgrades
+  to an irrigated field with a wider irrigation reach) and the **sheep pen** (upgrades to a
+  sheepfold); farming and herding skills and the farmer and herder professions. Validation
+  checks crops yield food, herds feed on food and start within capacity, and every level of
+  a farm building keeps the same production type.
+- **Fields**: soil fertility and irrigation (water within reach) are measured when the field
+  is built; fields cannot be placed on soil too poor to farm. A field goes fallow → planting
+  (farmers' labour) → growing (hourly, faster with irrigation, good weather and farmers
+  tending it) → ripe → harvest (labour, into storage) → fallow. Yield depends on fertility,
+  difficulty and condition. Frost below a crop's threshold kills it; ripe crops left in the
+  field rot a little each day. Crops are sown only in their seasons, so winter food must be
+  stored.
+- **Herds**: a pen starts with two animals. Herders' care is counted through the day; at
+  midnight the herd eats from storage (ledger source "Livestock feed"), gives wool (clothing)
+  in proportion to care, may breed when fed and cared for (its own RNG stream), loses an
+  animal when hungry, and surplus beyond capacity is slaughtered for meat.
+- **Protocol 7**: `setCrop` command (refused while a crop is in the ground); building views
+  carry field and herd state. Events: harvest completed, crop failed.
+- **Client**: field model (soil, furrows, crops coloured from young to ripe, ditches when
+  irrigated) and pen model (fence, shelter, trough, one sheep per animal); field panel with
+  crop choice, stage and progress, fertility and irrigation; herd panel with animals,
+  feeding and care; harvest and frost notifications; poor-soil placement hint.
+- **Tests**: poor soil, a full sow-to-harvest cycle, irrigation and tending speeding growth,
+  frost, crop-change rules, a herd breeding to capacity and being slaughtered, a starving
+  herd dwindling; e2e counts the new skills.
+- **Deviations**: farming is available from the primitive age (research arrives in Phase 9),
+  so grain and vegetables now unlock in the primitive age; herds feed straight from shared
+  storage, with no hauling.
 
 ---
 

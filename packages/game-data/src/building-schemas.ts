@@ -39,10 +39,51 @@ const CraftProductionSchema = z.strictObject({
   workerHours: z.number().positive().max(100),
 });
 
+/**
+ * A crop field: farmers plant, the crop grows on its own (faster when tended), and farmers
+ * harvest it. Fertility, irrigation, season and weather decide how fast and how much.
+ */
+const FarmProductionSchema = z.strictObject({
+  type: z.literal('farm'),
+  /** Fields with a river or lake within this many tiles are irrigated. */
+  irrigationRadius: z.number().int().min(0).max(20),
+  /** Growth multiplier when irrigated. */
+  irrigatedGrowth: z.number().min(1).max(3),
+  /** Extra growth (share) while every job is filled and tending; partial tending in proportion. */
+  tendedGrowth: z.number().min(0).max(2),
+});
+
+/**
+ * Livestock: a herd that eats, breeds when cared for, gives products every day, and whose
+ * surplus beyond the pen's capacity is slaughtered for meat.
+ */
+const HusbandryProductionSchema = z.strictObject({
+  type: z.literal('husbandry'),
+  /** Plural name of the animals, e.g. "Sheep". */
+  animal: z.string().min(1),
+  /** Animals a newly built pen starts with (caught from the wild). */
+  startingAnimals: z.number().int().min(1).max(20),
+  /** Most animals the pen holds. */
+  capacity: z.number().int().min(1).max(100),
+  /** Food the herd eats: nutrition per animal per day, taken from `feeds` in order. */
+  nutritionPerAnimalPerDay: z.number().positive().max(20),
+  feeds: z.array(z.enum(RESOURCE_IDS)).min(1),
+  /** Worker-hours of care each animal needs per day. */
+  careHoursPerAnimalPerDay: z.number().positive().max(24),
+  /** Chance per animal per day of a birth, when fed and fully cared for. */
+  birthsPerAnimalPerDay: z.number().min(0).max(1),
+  /** Gathered every day per animal, scaled by care (e.g. wool). */
+  productsPerAnimalPerDay: ResourceAmountsSchema,
+  /** What slaughtering one animal yields. */
+  slaughter: ResourceAmountsSchema,
+});
+
 export const ProductionDefSchema = z.discriminatedUnion('type', [
   GatherProductionSchema,
   CollectProductionSchema,
   CraftProductionSchema,
+  FarmProductionSchema,
+  HusbandryProductionSchema,
 ]);
 export type ProductionDef = z.infer<typeof ProductionDefSchema>;
 

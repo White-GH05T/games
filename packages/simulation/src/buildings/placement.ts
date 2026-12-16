@@ -20,7 +20,8 @@ export type PlacementProblem =
   | 'blocked'
   | 'pointOfInterest'
   | 'noWater'
-  | 'noNodes';
+  | 'noNodes'
+  | 'poorSoil';
 
 export type PlacementResult =
   | { readonly ok: true }
@@ -191,6 +192,15 @@ export function checkPlacement(
   }
 
   const production = levelDef(def, 1)?.production;
+  if (production?.type === 'farm') {
+    const fertility = averageFertility(world, x, z, w, d);
+    if (fertility < data.farming.minFertility) {
+      return fail(
+        'poorSoil',
+        `The soil here is too poor to farm (${Math.round(fertility)} of the ${data.farming.minFertility} needed).`,
+      );
+    }
+  }
   if (production?.type === 'gather') {
     const nodes = nodesInRange(
       world,
@@ -210,8 +220,9 @@ export function checkPlacement(
   return { ok: true };
 }
 
-function waterWithin(
-  ctx: PlacementContext,
+/** Whether a river or lake lies within `distance` tiles of a footprint. */
+export function waterWithin(
+  ctx: Pick<PlacementContext, 'world' | 'data'>,
   x: number,
   z: number,
   w: number,
@@ -233,4 +244,13 @@ function waterWithin(
     }
   }
   return false;
+}
+
+/** Mean soil fertility (0–100) over a footprint. */
+export function averageFertility(world: World, x: number, z: number, w: number, d: number): number {
+  let total = 0;
+  for (let tz = z; tz < z + d; tz++) {
+    for (let tx = x; tx < x + w; tx++) total += world.fertility[tz * world.size + tx] as number;
+  }
+  return total / (w * d);
 }

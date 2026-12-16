@@ -13,11 +13,13 @@ import {
 } from '@frontier/simulation';
 import {
   buildingModel,
+  cropLook,
   modelKey,
   siteStage,
   statusMarker,
   type BuildingModelSpec,
 } from './buildingModels';
+import { hexToRgb } from './palette';
 
 export interface GhostSpec {
   type: BuildingId;
@@ -132,6 +134,20 @@ export class BuildingsView {
         ? siteStage(building.construction.progress, building.construction.required)
         : null,
       marker: statusMarker(building.status),
+      ...(building.farm
+        ? {
+            crop:
+              building.farm.stage === 'growing' || building.farm.stage === 'ripe'
+                ? cropLook(
+                    hexToRgb(this.data.crops[building.farm.crop].colors.young),
+                    hexToRgb(this.data.crops[building.farm.crop].colors.ripe),
+                    building.farm.progress,
+                    building.farm.stage === 'ripe',
+                  )
+                : null,
+          }
+        : {}),
+      ...(building.herd ? { animals: building.herd.animals } : {}),
     };
   }
 

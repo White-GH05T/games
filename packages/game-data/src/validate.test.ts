@@ -187,4 +187,13 @@ describe('world definitions', () => {
     expect(issues).toContain('weather.seasons.winter: needs at least one kind of weather');
     expect(issues).toContain('weather.kinds.storm.hours: hours.min must not exceed hours.max');
   });
+  it('rejects a crop that yields no food and an overfull pen', () => {
+    const data = clone();
+    (data.crops.wheat as { resource: string }).resource = 'wood';
+    const pen = data.buildings.pen.levels[0]!.production as { startingAnimals: number };
+    pen.startingAnimals = 99;
+    const issues = validateGameData(data);
+    expect(issues).toContain('crops.wheat: must yield a food resource');
+    expect(issues).toContain('buildings.pen.levels[0]: startingAnimals exceeds capacity');
+  });
 });

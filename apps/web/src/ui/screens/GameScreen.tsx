@@ -73,6 +73,7 @@ export default function GameScreen() {
       upgrade: (id) => clientRef.current?.upgradeBuilding(id),
       demolish: (id) => clientRef.current?.demolishBuilding(id),
       setWorkers: (id, workers) => clientRef.current?.setWorkers(id, workers),
+      setCrop: (id, crop) => clientRef.current?.setCrop(id, crop),
       selectSurvivor: (id) => clientRef.current?.focusSurvivor(id),
     }),
     [],

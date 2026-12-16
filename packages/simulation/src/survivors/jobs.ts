@@ -47,7 +47,8 @@ function vital(building: Building, data: GameData): boolean {
   const production = levelDef(data.buildings[building.type], building.level)?.production;
   if (!production) return false;
   if (production.type === 'collect') return production.resource === 'water';
-  if (production.type === 'craft') return false;
+  if (production.type === 'craft' || production.type === 'husbandry') return false;
+  if (production.type === 'farm') return true;
   return production.nodeKinds.some((k) => {
     const resource = data.nodeKinds[k].resource;
     return resource === 'food' || resource === 'water';

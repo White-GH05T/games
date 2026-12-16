@@ -1,4 +1,4 @@
-import type { BuildingId, NodeKindId, SeasonId, WeatherId } from '@frontier/game-data';
+import type { BuildingId, CropId, NodeKindId, SeasonId, WeatherId } from '@frontier/game-data';
 import type { CommandType, PlayerId, RejectionCode } from '@frontier/shared';
 import type { NeedId } from './economy/ledger.js';
 import type { DeathCause } from './survivors/survivors.js';
@@ -72,6 +72,19 @@ export type SimEvent =
       readonly tick: number;
       readonly weather: WeatherId;
       readonly previous: WeatherId;
+    }
+  | {
+      readonly type: 'harvestCompleted';
+      readonly tick: number;
+      readonly building: number;
+      readonly crop: CropId;
+    }
+  | {
+      /** Frost killed a crop still in the field. */
+      readonly type: 'cropFailed';
+      readonly tick: number;
+      readonly building: number;
+      readonly crop: CropId;
     };
 
 export type SimEventType = SimEvent['type'];

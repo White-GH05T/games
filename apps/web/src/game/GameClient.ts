@@ -293,6 +293,10 @@ export class GameClient {
     this.send({ type: 'setWorkers', id, workers: Math.max(0, workers) });
   }
 
+  setCrop(id: number, crop: string): void {
+    this.send({ type: 'setCrop', id, crop });
+  }
+
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
@@ -389,6 +393,20 @@ export class GameClient {
         if (kind.warn) notify({ tone: 'warning', title: kind.name, body: kind.description });
         break;
       }
+      case 'harvestCompleted':
+        notify({
+          tone: 'highlight',
+          title: `${gameData.crops[event.crop].name} harvested`,
+          body: 'The field lies fallow until the next sowing.',
+        });
+        break;
+      case 'cropFailed':
+        notify({
+          tone: 'warning',
+          title: `Frost killed the ${gameData.crops[event.crop].name.toLowerCase()}`,
+          body: 'The field must be sown again.',
+        });
+        break;
       case 'nodeDepleted':
         // Shown on the map (the node disappears) and on the gathering building's status.
         break;

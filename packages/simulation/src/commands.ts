@@ -1,9 +1,10 @@
-import type { GameData } from '@frontier/game-data';
+import type { CropId, GameData } from '@frontier/game-data';
 import type { Command, CommandEnvelope, RejectionCode } from '@frontier/shared';
 import { err, ok, type Result } from '@frontier/shared';
 import {
   demolishBuilding,
   placeBuilding,
+  setCrop,
   setWorkers,
   upgradeBuilding,
   type OperationResult,
@@ -66,6 +67,12 @@ const handlers: HandlerMap = {
   },
   setWorkers(state, command, { data }) {
     return fromOperation(setWorkers(state, data, command.id, command.workers));
+  },
+  setCrop(state, command, { data }) {
+    if (!(command.crop in data.crops)) {
+      return notApplicable(`Unknown crop "${command.crop}".`);
+    }
+    return fromOperation(setCrop(state, data, command.id, command.crop as CropId));
   },
 };
 

@@ -22,6 +22,7 @@ export const CATEGORY_LABELS: Record<BuildingCategoryId, string> = {
   camp: 'Camp',
   housing: 'Housing',
   gathering: 'Gathering',
+  farming: 'Farming',
   workshop: 'Workshops',
   storage: 'Storage',
 };
@@ -65,6 +66,17 @@ export const STATUS_INFO: Record<BuildingStatus, StatusInfo> = {
     label: 'Unreachable',
     tone: 'danger',
     hint: 'Survivors cannot find a way here. It is tried again when buildings change and at midnight.',
+  },
+  fallow: {
+    label: 'Fallow',
+    tone: 'neutral',
+    hint: 'Nothing can be sown this season. Planting starts when the season allows the chosen crop.',
+  },
+  growing: { label: 'Growing', tone: 'good' },
+  empty: {
+    label: 'No animals',
+    tone: 'danger',
+    hint: 'The flock is gone. Demolish and rebuild the pen to catch new animals.',
   },
   passive: { label: 'In use', tone: 'good' },
 };
@@ -137,6 +149,10 @@ export function describeProduction(data: GameData, production: ProductionDef): s
       return `Collects ${data.resources[production.resource].name.toLowerCase()} · ${production.perWorkerHour} per worker-hour`;
     case 'craft':
       return `Makes ${amounts(data, production.outputs)} from ${amounts(data, production.inputs)} every ${production.workerHours} worker-hours`;
+    case 'farm':
+      return `Grows crops · irrigated by water within ${production.irrigationRadius} tiles (+${Math.round((production.irrigatedGrowth - 1) * 100)}% growth) · tending adds up to +${Math.round(production.tendedGrowth * 100)}%`;
+    case 'husbandry':
+      return `Keeps up to ${production.capacity} ${production.animal.toLowerCase()} · ${amounts(data, production.productsPerAnimalPerDay)} each per day · surplus gives ${amounts(data, production.slaughter)}`;
   }
 }
 
@@ -196,3 +212,26 @@ export const currentLevel = (data: GameData, b: BuildingView): BuildingLevel | u
 /** The next level, if the building can be upgraded. */
 export const nextLevel = (data: GameData, b: BuildingView): BuildingLevel | undefined =>
   data.buildings[b.type].levels[b.level];
+
+export const FARM_STAGE_LABELS = {
+  fallow: 'Fallow',
+  planting: 'Planting',
+  growing: 'Growing',
+  ripe: 'Ripe, harvesting',
+} as const;
+
+/** Lines describing a field for its panel. */
+export function farmLines(data: GameData, farm: NonNullable<BuildingView['farm']>): string[] {
+  const crop = data.crops[farm.crop];
+  const lines = [
+    `Soil fertility ${farm.fertility} of 100 · ${farm.irrigated ? 'irrigated' : 'not irrigated'}`,
+  ];
+  if (farm.stage === 'ripe')
+    lines.push(
+      `${farm.yieldLeft} ${data.resources[crop.resource].name.toLowerCase()} still in the field`,
+    );
+  lines.push(
+    `${crop.name}: sown in ${crop.plantSeasons.join(', ')} · ripens in about ${crop.growDays} days · killed by frost below ${crop.frostKillC} °C`,
+  );
+  return lines;
+}

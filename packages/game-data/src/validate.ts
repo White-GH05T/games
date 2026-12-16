@@ -5,6 +5,7 @@ import { EconomyDefSchema } from './economy-schemas.js';
 import { ProfessionDefSchema, SkillDefSchema, SurvivorDefSchema } from './survivor-schemas.js';
 import { SEASON_IDS, STORAGE_KIND_IDS } from './ids.js';
 import { WeatherDefSchema } from './weather-schemas.js';
+import { CropDefSchema, FarmingDefSchema } from './farm-schemas.js';
 import {
   BiomeDefSchema,
   NodeKindDefSchema,
@@ -188,6 +189,36 @@ export function validateGameData(data: GameData): string[] {
     const weights = data.weather.seasons[season];
     if (!weights || Object.keys(weights).length === 0) {
       issues.push(`weather.seasons.${season}: needs at least one kind of weather`);
+    }
+  }
+
+  keyed('crops', data.crops, CropDefSchema);
+  check('farming', FarmingDefSchema, data.farming);
+  for (const [key, crop] of Object.entries(data.crops)) {
+    if (data.resources[crop.resource]?.category !== 'food') {
+      issues.push(`crops.${key}: must yield a food resource`);
+    }
+  }
+  for (const [key, def] of Object.entries(data.buildings)) {
+    for (const [i, level] of def.levels.entries()) {
+      const p = level.production;
+      if (p?.type === 'husbandry') {
+        if (p.startingAnimals > p.capacity) {
+          issues.push(`buildings.${key}.levels[${i}]: startingAnimals exceeds capacity`);
+        }
+        for (const feed of p.feeds) {
+          if (data.resources[feed]?.nutrition === undefined) {
+            issues.push(`buildings.${key}.levels[${i}]: feed "${feed}" is not food`);
+          }
+        }
+      }
+      if (
+        p &&
+        (p.type === 'farm' || p.type === 'husbandry') &&
+        def.levels.some((l) => l.production?.type !== p.type)
+      ) {
+        issues.push(`buildings.${key}: every level must farm the same way`);
+      }
     }
   }
 

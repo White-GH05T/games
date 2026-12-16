@@ -1,4 +1,5 @@
-import { STORAGE_KIND_IDS, type GameData, type ResourceId } from '@frontier/game-data';
+import { STORAGE_KIND_IDS, type CropId, type GameData, type ResourceId } from '@frontier/game-data';
+import { calendarAt } from '../calendar.js';
 import { addResource, takeResource, toMilli, type EconomyState } from '../economy/economy.js';
 import type { SimState } from '../state.js';
 import type { World } from '../world/world.js';
@@ -90,6 +91,8 @@ export function placeBuilding(
     health: def.maxHealth,
     invested: {},
     craftProgress: 0,
+    farm: null,
+    herd: null,
     status: 'waitingForBuilders',
   };
   state.buildings.list.push(building);
@@ -174,6 +177,41 @@ export function setWorkers(
   state.survivors.jobsDirty = true;
   return { ok: true, building };
 }
+
+/**
+ * Chooses what a field grows. Takes effect at once on a fallow field or one still being
+ * planted (the planting starts over); a crop already growing is finished first.
+ */
+export function setCrop(
+  state: SimState,
+  data: GameData,
+  id: number,
+  crop: CropId,
+): OperationResult {
+  const building = findBuilding(state, id);
+  if (!building) return failure('That building no longer exists.');
+  const def = data.buildings[building.type];
+  const farm = building.farm;
+  if (!farm) return failure(`${def.name} grows no crops.`);
+  if (farm.crop === crop)
+    return failure(`${def.name} is already growing ${data.crops[crop].name.toLowerCase()}.`);
+  if (farm.stage === 'growing' || farm.stage === 'ripe') {
+    return failure(`Wait until the ${data.crops[farm.crop].name.toLowerCase()} is harvested.`);
+  }
+  farm.crop = crop;
+  farm.work = 0;
+  if (
+    farm.stage === 'planting' &&
+    !data.crops[crop].plantSeasons.some((s) => s === seasonNow(state, data))
+  ) {
+    farm.stage = 'fallow';
+  }
+  state.buildings.revision++;
+  return { ok: true, building };
+}
+
+const seasonNow = (state: SimState, data: GameData) =>
+  data.seasons[calendarAt(state.tick, data).seasonIndex]!.id;
 
 /** Takes a building off the map and releases its workers and storage. */
 export function removeBuilding(state: SimState, data: GameData, building: Building): void {

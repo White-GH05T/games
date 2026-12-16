@@ -7,6 +7,14 @@ import type {
   ResourceId,
 } from '@frontier/game-data';
 import { toMilli } from '../economy/economy.js';
+import {
+  farmView,
+  herdView,
+  type FarmState,
+  type FarmView,
+  type HerdState,
+  type HerdView,
+} from './farming.js';
 
 export type Rotation = 0 | 1 | 2 | 3;
 
@@ -29,6 +37,9 @@ export type BuildingStatus =
   | 'missingInputs'
   | 'storageFull'
   | 'unreachable'
+  | 'fallow'
+  | 'growing'
+  | 'empty'
   | 'passive';
 
 export interface Construction {
@@ -70,6 +81,10 @@ export interface Building {
   invested: Partial<Record<ResourceId, number>>;
   /** Milli worker-hours towards the next workshop batch. */
   craftProgress: number;
+  /** Crop fields only. */
+  farm: FarmState | null;
+  /** Livestock pens only. */
+  herd: HerdState | null;
   status: BuildingStatus;
 }
 
@@ -99,6 +114,8 @@ export interface BuildingView {
   readonly health: number;
   readonly maxHealth: number;
   readonly status: BuildingStatus;
+  readonly farm?: FarmView;
+  readonly herd?: HerdView;
 }
 
 /** Footprint size after rotation: quarter turns swap width and depth. */
@@ -165,6 +182,8 @@ export function buildingView(building: Building, data: GameData): BuildingView {
     health: building.health,
     maxHealth: def.maxHealth,
     status: building.status,
+    ...(building.farm ? { farm: farmView(building, building.farm, data) } : {}),
+    ...(building.herd ? { herd: herdView(building.herd) } : {}),
   };
 }
 

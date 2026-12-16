@@ -266,6 +266,11 @@ building 1, pre-placed on the world's start.
   accumulates worker-hours into batches. Output is scaled by difficulty and condition and
   limited by free storage. At midnight it charges upkeep (all or nothing per building),
   repairs or decays, and removes collapsed buildings.
+- **Farms and herds** (`farming.ts`): a finished field gets a `FarmState` (crop, stage,
+  growth in millionths, labour, yield left, fertility and irrigation measured once) and a
+  pen a `HerdState` (animals, care delivered, hunger). Each hour the system advances growth
+  and checks frost; workers' labour plants and harvests; at midnight ripe crops lose some
+  yield and herds eat, produce, breed (RNG stream `livestock`) and are culled to capacity.
 - **Nodes**: the world's nodes are immutable; `state.nodes` records the amount left in
   harvested ones only. Deltas carry the ids that changed; a depleted blocking node no
   longer blocks placement.

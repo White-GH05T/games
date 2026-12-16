@@ -15,6 +15,7 @@ describe('parseClientCommand', () => {
     { type: 'upgradeBuilding', id: 3 },
     { type: 'demolishBuilding', id: 3 },
     { type: 'setWorkers', id: 3, workers: 2 },
+    { type: 'setCrop', id: 3, crop: 'wheat' },
   ])('accepts building command $type', (command) => {
     expect(parseClientCommand({ seq: 1, command })).toEqual({
       ok: true,

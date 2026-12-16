@@ -7,7 +7,17 @@ import {
   refreshCapacity,
   removeBuilding,
 } from '../buildings/operations.js';
-import { calendarAt } from '../calendar.js';
+import { calendarAt, type Calendar } from '../calendar.js';
+import {
+  createFarm,
+  createHerd,
+  farmDay,
+  farmHour,
+  farmWork,
+  herdDay,
+  herdWork,
+  refreshIrrigation,
+} from '../buildings/farming.js';
 import { harvestableNodes } from '../survivors/jobs.js';
 import { addResource, freeSpaceFor, takeResource, toMilli } from '../economy/economy.js';
 import { activeModifiers, factorFor } from '../economy/modifiers.js';
@@ -32,19 +42,23 @@ export const buildingSystem: System = {
     const calendar = calendarAt(state.tick, data);
     if (calendar.secondOfDay % 3600 !== 0) return;
     const hour = calendar.hour;
-    if (hour === 0) maintain(state, ctx);
+    const season = data.seasons[calendar.seasonIndex] as SeasonDef;
+    const production = factorFor(activeModifiers(state.difficulty, season.id, data), 'production');
+    if (hour === 0) {
+      farmDay(state, data);
+      herdDay(state, ctx);
+      maintain(state, ctx);
+    }
+    farmHour(state, ctx, calendar, (b) => production * healthFactor(b, data));
     const { start, end } = data.construction.workHours;
     if (hour > start && hour <= end) {
-      const season = data.seasons[calendar.seasonIndex] as SeasonDef;
-      const production = factorFor(
-        activeModifiers(state.difficulty, season.id, data),
-        'production',
-      );
       const ticksPerHour = 3600 / data.timing.gameSecondsPerTick;
       // A building finished this hour spent it under construction, so it starts next hour.
       const finished = build(state, ctx, ticksPerHour);
       for (const building of state.buildings.list) {
-        if (!finished.has(building.id)) work(state, ctx, building, production, ticksPerHour);
+        if (!finished.has(building.id)) {
+          work(state, ctx, building, production, ticksPerHour, calendar);
+        }
       }
     }
   },
@@ -84,6 +98,13 @@ function build(state: SimState, ctx: SystemContext, ticksPerHour: number): Set<n
     building.buildLabour = 0;
     building.builders = 0;
     if (firstCompletion) building.health = def.maxHealth;
+    if (target.production?.type === 'farm') {
+      if (building.farm) refreshIrrigation(ctx.world, data, building);
+      else building.farm = createFarm(ctx.world, data, building);
+    }
+    if (target.production?.type === 'husbandry' && !building.herd) {
+      building.herd = createHerd(target.production.startingAnimals);
+    }
     // New jobs are wanted filled, and an upgrade keeps a fully staffed building full.
     if (firstCompletion || building.workerTarget === (previous?.workers ?? 0)) {
       building.workerTarget = target.workers;
@@ -119,6 +140,7 @@ function work(
   building: Building,
   productionFactor: number,
   ticksPerHour: number,
+  calendar: Calendar,
 ) {
   const { data } = ctx;
   const level = levelDef(data.buildings[building.type], building.level);
@@ -129,6 +151,11 @@ function work(
   let status: Building['status'];
   if (building.unreachable) {
     status = 'unreachable';
+  } else if (building.farm) {
+    const factor = productionFactor * healthFactor(building, data);
+    status = farmWork(state, ctx, building, building.farm, hours, calendar, factor);
+  } else if (building.herd) {
+    status = herdWork(building.herd, hours, building.workers);
   } else if (building.workers === 0 && hours === 0) {
     status =
       production.type === 'gather' && harvestableNodes(state, ctx, building).length === 0
@@ -211,6 +238,10 @@ function produce(
       addResource(economy, data, production.resource, amount, 'production');
       return 'operating';
     }
+    case 'farm':
+    case 'husbandry':
+      // Fields and pens are worked through `farmWork` and `herdWork`.
+      return building.status;
     case 'craft': {
       const batch = toMilli(production.workerHours);
       const inputs = scaleAmounts(production.inputs);
