@@ -141,7 +141,7 @@ describe('Simulation', () => {
       sim.processCommands();
       expect(sim.takeDelta()).toEqual({
         tick: 201,
-        clock: { tick: 201, speed: 2, paused: false, skipping: false },
+        clock: { tick: 201, speed: 2, paused: false, skipping: false, autoSkip: false },
         events: [],
       });
     });
@@ -150,19 +150,27 @@ describe('Simulation', () => {
   it('exposes a snapshot without hidden state', () => {
     const sim = newSim();
     expect(sim.snapshot()).toEqual({
-      protocolVersion: 9,
-      gameDataVersion: 9,
+      protocolVersion: 20,
+      gameDataVersion: 19,
       seed: 'test-seed',
       difficulty: 'normal',
       age: 'primitive',
       world: { size: 'small', version: sim.world.version, hash: sim.world.hash },
-      clock: { tick: 0, speed: 1, paused: false, skipping: false },
+      clock: { tick: 0, speed: 1, paused: false, skipping: false, autoSkip: false },
       economy: sim.economy(),
       buildings: sim.buildings(),
       survivors: sim.survivors(),
       weather: { kind: 'clear', since: 0 },
+      packs: [],
+      raids: [],
+      assaults: [],
+      cleared: [],
+      explored: expect.any(Array),
+      expeditions: [],
+      sites: [],
       nodes: {},
     });
+    expect(sim.snapshot().explored).toHaveLength((128 * 128) / 32);
     expect(sim.survivors()).toHaveLength(8);
     expect(sim.buildings()).toEqual([
       expect.objectContaining({ id: 1, type: 'camp', level: 1, construction: null }),

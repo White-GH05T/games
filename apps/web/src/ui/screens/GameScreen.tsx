@@ -10,9 +10,11 @@ import { BuildingPanel, type BuildingActions } from '../hud/BuildingPanel';
 import { BuildMenu } from '../hud/BuildMenu';
 import { InGameMenu } from '../hud/InGameMenu';
 import { LedgerPanel } from '../hud/LedgerPanel';
+import { ExpeditionsPanel } from '../hud/ExpeditionsPanel';
 import { Minimap } from '../hud/Minimap';
 import { Notifications } from '../hud/Notifications';
 import { PlacementHint } from '../hud/PlacementHint';
+import { ScoutHint } from '../hud/ScoutHint';
 import { PopulationPanel } from '../hud/PopulationPanel';
 import { SurvivorPanel, type SurvivorActions } from '../hud/SurvivorPanel';
 import { ResourceBar } from '../hud/ResourceBar';
@@ -91,6 +93,8 @@ export default function GameScreen() {
         client.focusCamera(building.x + 1, building.z + 1);
         client.selectBuilding(id);
       },
+      scout: (id) => clientRef.current?.startScouting(id),
+      recall: (id) => clientRef.current?.recallScout(id),
     }),
     [],
   );
@@ -124,8 +128,10 @@ export default function GameScreen() {
         const world = useWorld.getState();
         if (menuOpen) closeMenu();
         else if (world.placement) clientRef.current?.cancelPlacement();
+        else if (world.scouting !== null) clientRef.current?.cancelScouting();
         else if (world.buildMenuOpen) world.toggleBuildMenu(false);
         else if (useHud.getState().ledgerOpen) useHud.getState().toggleLedger(false);
+        else if (world.expeditionsOpen) world.toggleExpeditions(false);
         else if (world.populationOpen) world.togglePopulation(false);
         else if (
           world.selected !== null ||
@@ -143,6 +149,8 @@ export default function GameScreen() {
         client.togglePause();
       } else if (e.code === 'KeyL') {
         useHud.getState().toggleLedger();
+      } else if (e.code === 'KeyX') {
+        useWorld.getState().toggleExpeditions();
       } else if (e.code === 'KeyP') {
         useWorld.getState().togglePopulation();
       } else if (e.code === 'KeyB') {
@@ -170,16 +178,27 @@ export default function GameScreen() {
             onSetSpeed={(speed) => clientRef.current?.setSpeed(speed)}
             onOpenMenu={openMenu}
             onSkipNight={() => clientRef.current?.skipNight()}
+            onSetAutoSkip={(enabled) => clientRef.current?.setAutoSkipNight(enabled)}
           />
           <ResourceBar />
           <Notifications />
           <Minimap onNavigate={(x, z) => clientRef.current?.focusCamera(x, z)} />
           <LedgerPanel />
+          <ExpeditionsPanel send={(command) => clientRef.current?.send(command)} />
           <PopulationPanel onSelect={(id) => clientRef.current?.focusSurvivor(id)} />
-          <TileInspector onClose={() => clientRef.current?.selectTile(null)} />
+          <TileInspector
+            onClose={() => clientRef.current?.selectTile(null)}
+            onClearThreat={(poi, fighters) =>
+              clientRef.current?.send({ type: 'clearThreat', poi, fighters })
+            }
+            onRecallAssault={(assault) =>
+              clientRef.current?.send({ type: 'recallAssault', assault })
+            }
+          />
           <BuildingPanel actions={buildingActions} />
           <SurvivorPanel actions={survivorActions} />
           <PlacementHint onCancel={() => clientRef.current?.cancelPlacement()} />
+          <ScoutHint onCancel={() => clientRef.current?.cancelScouting()} />
           <BuildMenu
             onChoose={(type) => {
               useWorld.getState().toggleBuildMenu(false);

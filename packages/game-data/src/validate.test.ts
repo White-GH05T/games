@@ -152,13 +152,22 @@ describe('world definitions', () => {
     expect(issues).toContain('buildings.camp: the starting camp must not be buildable');
   });
 
+  it('rejects a camp that claims no land and upgrades that claim less', () => {
+    const data = structuredClone(gameData) as GameData;
+    delete (data.buildings.camp.levels[0] as { claim?: number }).claim;
+    (data.buildings.outpost.levels[1] as { claim?: number }).claim = 4;
+    const issues = validateGameData(data);
+    expect(issues).toContain('buildings.camp: every level must claim land');
+    expect(issues).toContain('buildings.outpost: an upgrade must not claim less land');
+  });
+
   it('rejects water collectors that can be placed away from water, and bad work hours', () => {
     const data = clone();
     (data.buildings.waterCollector as { placement: object }).placement = {};
     (data.construction as { workHours: object }).workHours = { start: 18, end: 7 };
     const issues = validateGameData(data);
     expect(issues).toContain(
-      'buildings.waterCollector.levels[0]: collecting buildings must be placed near water',
+      'buildings.waterCollector.levels[0]: water collectors must be placed near water',
     );
     expect(issues.some((i) => i.startsWith('construction.workHours'))).toBe(true);
   });
@@ -178,6 +187,19 @@ describe('world definitions', () => {
     expect(issues).toContain('survivors.needs: survivors must be awake through the working hours');
     expect(issues).toContain('survivors: needs.exhausted must be below needs.rested');
     expect(issues).toContain('survivors.names: duplicate names');
+  });
+
+  it('keeps armour to walls and towers off open ground', () => {
+    const data = clone();
+    (data.buildings.granary.levels[0] as { armour?: number }).armour = 0.5;
+    (data.buildings.stockpileYard.levels[0] as { tower?: unknown }).tower = {
+      ...data.buildings.watchtower.levels[0]!.tower,
+    };
+    const issues = validateGameData(data);
+    expect(issues).toContain('buildings.granary.levels[0]: only walls and gates have armour');
+    expect(issues).toContain(
+      'buildings.stockpileYard.levels[0]: a watchtower cannot be walked through',
+    );
   });
   it('rejects a season without weather and inverted spell lengths', () => {
     const data = clone();

@@ -28,7 +28,7 @@ import { hashValue } from './hash.js';
 import { RngStreams } from './rng.js';
 import { migrateSave, SAVE_VERSION, SaveError, type SaveGame } from './save.js';
 import type { ClockView, SimDelta, SimSnapshot, SimState } from './state.js';
-import { calendarAt } from './calendar.js';
+import { calendarAt, nextSunrise } from './calendar.js';
 import { createEconomy, economyView } from './economy/economy.js';
 import { calendarSystem } from './systems/calendar-system.js';
 import { buildingSystem } from './systems/building-system.js';
@@ -37,6 +37,21 @@ import { weatherSystem } from './systems/weather-system.js';
 import { startSpell, weatherView } from './weather/weather.js';
 import type { System, SystemContext } from './systems/system.js';
 import { survivorSystem } from './systems/survivor-system.js';
+import { wildlifeSystem } from './systems/wildlife-system.js';
+import { combatSystem } from './systems/combat-system.js';
+import { assaultView, type AssaultView } from './combat/assaults.js';
+import { createCombatState, raidView, type RaidView } from './combat/raids.js';
+import { explorationSystem, revealAll } from './systems/exploration-system.js';
+import { expeditionSystem } from './systems/expedition-system.js';
+import {
+  createExpeditionsState,
+  expeditionView,
+  type ExpeditionView,
+} from './expeditions/expeditions.js';
+import { createSitesState, siteViews } from './exploration/sites.js';
+import { territoryOf } from './exploration/territory.js';
+import { createExplorationState, revealDisc, sightings } from './exploration/fog.js';
+import { createWildlifeState, packView, type PackView } from './wildlife/wolves.js';
 import { buildNavGrid, Pathfinder, terrainCosts, type NavGrid } from './survivors/navigation.js';
 import { updateEfficiency } from './survivors/needs.js';
 import {
@@ -73,6 +88,10 @@ const SYSTEMS: readonly System[] = [
   weatherSystem,
   economySystem,
   survivorSystem,
+  explorationSystem,
+  expeditionSystem,
+  wildlifeSystem,
+  combatSystem,
   buildingSystem,
 ];
 
@@ -109,9 +128,16 @@ export class Simulation {
   private lastEconomyRevision: number;
   private lastBuildingsRevision: number;
   private lastWeatherRevision: number;
+  private lastWildlifeRevision: number;
+  private lastCombatRevision: number;
+  private lastExpeditionsRevision: number;
+  private lastSitesRevision: number;
+  /** Claimed land as of the last tick, to report when it grows or shrinks. */
+  private lastTerritory: { key: string; tiles: number };
   private changedNodes = new Set<number>();
   private changedSurvivors = new Set<number>();
   private departedSurvivors: number[] = [];
+  private revealedTiles: number[] = [];
   private terrain: Uint8Array | null = null;
   private navGrid: NavGrid | null = null;
 
@@ -148,6 +174,7 @@ export class Simulation {
           speed: 1,
           paused: false,
           skipUntil: null,
+          autoSkipNight: false,
           age: 'primitive',
           economy: createEconomy(options.difficulty, this.data, calendarAt(0, this.data).day),
           buildings: { list: [this.startingCamp()], nextId: 2, revision: 0 },
@@ -155,6 +182,11 @@ export class Simulation {
           nodes: {},
           weather: { kind: this.data.weather.start, since: 0, until: 0 },
           weatherRevision: 0,
+          wildlife: createWildlifeState(),
+          combat: createCombatState(),
+          exploration: createExplorationState(),
+          expeditions: createExpeditionsState(),
+          discoveries: createSitesState(),
         };
     this.rng = new RngStreams(seed, restore?.rng);
     if (!restore) {
@@ -178,15 +210,38 @@ export class Simulation {
         this.changedSurvivors.delete(id);
         this.departedSurvivors.push(id);
       },
+      reveal: (x, z, radius) => {
+        const fresh = revealDisc(this.state.exploration, this.world, x, z, radius);
+        if (fresh.length === 0) return;
+        for (const i of fresh) this.revealedTiles.push(i);
+        for (const event of sightings(this.world, fresh, this.state.tick)) {
+          this.pendingEvents.push(event);
+        }
+      },
       terrain: () => (this.terrain ??= terrainCosts(this.world, this.data)),
       nav: () => this.nav(),
       pathfinder: new Pathfinder(),
     };
+    if (this.state.exploration.words.length === 0) {
+      // A new settlement (or a save from before the fog of war) knows the land about the camp.
+      const { x, z } = this.world.start;
+      this.ctx.reveal(x + 0.5, z + 0.5, this.data.exploration.startRadius);
+      revealAll(this.state, this.ctx);
+    }
+    // What was known at the start goes out in the snapshot, not as a discovery.
+    this.revealedTiles = [];
+    this.pendingEvents = [];
     this.lastClock = this.clock();
     this.lastDeltaTick = this.state.tick;
     this.lastEconomyRevision = this.state.economy.revision;
     this.lastBuildingsRevision = this.state.buildings.revision;
     this.lastWeatherRevision = this.state.weatherRevision;
+    this.lastWildlifeRevision = this.state.wildlife.revision;
+    this.lastCombatRevision = this.state.combat.revision;
+    this.lastExpeditionsRevision = this.state.expeditions.revision;
+    this.lastSitesRevision = this.state.discoveries.revision;
+    const territory = territoryOf(this.world, this.data, this.state.buildings.list);
+    this.lastTerritory = { key: territory.key, tiles: territory.tiles };
   }
 
   get tick(): number {
@@ -259,8 +314,29 @@ export class Simulation {
         reject('notPermitted', 'You do not have permission to do that.');
         continue;
       }
-      const result = applyCommand(this.state, envelope, { data: this.data, world: this.world });
+      const result = applyCommand(this.state, envelope, {
+        data: this.data,
+        world: this.world,
+        emit: this.ctx.emit,
+        survivorRemoved: this.ctx.survivorRemoved,
+      });
       if (!result.ok) reject(result.error.code, result.error.reason);
+    }
+  }
+
+  /** Reports when finished, upgraded or demolished buildings change the claimed land. */
+  private noteTerritory(): void {
+    const territory = territoryOf(this.world, this.data, this.state.buildings.list);
+    if (territory.key === this.lastTerritory.key) return;
+    const change = territory.tiles - this.lastTerritory.tiles;
+    this.lastTerritory = { key: territory.key, tiles: territory.tiles };
+    if (change !== 0) {
+      this.pendingEvents.push({
+        type: 'territoryChanged',
+        tick: this.state.tick,
+        tiles: territory.tiles,
+        change,
+      });
     }
   }
 
@@ -269,8 +345,18 @@ export class Simulation {
     this.processCommands();
     this.state.tick += 1;
     for (const system of SYSTEMS) system.update(this.state, this.ctx);
+    this.noteTerritory();
     if (this.state.skipUntil !== null && this.state.tick >= this.state.skipUntil) {
       this.state.skipUntil = null;
+    }
+    // With auto-skip on, nightfall (or resuming at night) starts the fast-forward.
+    if (
+      this.state.autoSkipNight &&
+      !this.state.paused &&
+      this.state.skipUntil === null &&
+      !calendarAt(this.state.tick, this.data).isDaylight
+    ) {
+      this.state.skipUntil = nextSunrise(this.state.tick, this.data);
     }
   }
 
@@ -280,7 +366,8 @@ export class Simulation {
     const clockChanged =
       clock.speed !== this.lastClock.speed ||
       clock.paused !== this.lastClock.paused ||
-      clock.skipping !== this.lastClock.skipping;
+      clock.skipping !== this.lastClock.skipping ||
+      clock.autoSkip !== this.lastClock.autoSkip;
     const tickChanged = this.state.tick !== this.lastDeltaTick;
     const economyChanged = this.state.economy.revision !== this.lastEconomyRevision;
     const buildingsChanged = this.state.buildings.revision !== this.lastBuildingsRevision;
@@ -288,6 +375,11 @@ export class Simulation {
     const survivorsChanged = this.changedSurvivors.size > 0;
     const departed = this.departedSurvivors.length > 0;
     const weatherChanged = this.state.weatherRevision !== this.lastWeatherRevision;
+    const packsChanged = this.state.wildlife.revision !== this.lastWildlifeRevision;
+    const raidsChanged = this.state.combat.revision !== this.lastCombatRevision;
+    const revealed = this.revealedTiles.length > 0;
+    const expeditionsChanged = this.state.expeditions.revision !== this.lastExpeditionsRevision;
+    const sitesChanged = this.state.discoveries.revision !== this.lastSitesRevision;
     if (
       !clockChanged &&
       !tickChanged &&
@@ -297,6 +389,11 @@ export class Simulation {
       !survivorsChanged &&
       !departed &&
       !weatherChanged &&
+      !packsChanged &&
+      !raidsChanged &&
+      !revealed &&
+      !expeditionsChanged &&
+      !sitesChanged &&
       this.pendingEvents.length === 0
     ) {
       return null;
@@ -310,6 +407,13 @@ export class Simulation {
       ...(survivorsChanged ? { survivors: this.survivors(this.changedSurvivors) } : {}),
       ...(departed ? { departed: this.departedSurvivors } : {}),
       ...(weatherChanged ? { weather: weatherView(this.state.weather) } : {}),
+      ...(packsChanged ? { packs: this.packs() } : {}),
+      ...(raidsChanged
+        ? { raids: this.raids(), assaults: this.assaults(), cleared: this.cleared() }
+        : {}),
+      ...(revealed ? { revealed: this.revealedTiles } : {}),
+      ...(expeditionsChanged ? { expeditions: this.expeditions() } : {}),
+      ...(sitesChanged ? { sites: siteViews(this.state, this.world, this.data) } : {}),
       events: this.pendingEvents,
     };
     this.pendingEvents = [];
@@ -318,9 +422,14 @@ export class Simulation {
     this.lastEconomyRevision = this.state.economy.revision;
     this.lastBuildingsRevision = this.state.buildings.revision;
     this.lastWeatherRevision = this.state.weatherRevision;
+    this.lastWildlifeRevision = this.state.wildlife.revision;
+    this.lastCombatRevision = this.state.combat.revision;
+    this.lastExpeditionsRevision = this.state.expeditions.revision;
+    this.lastSitesRevision = this.state.discoveries.revision;
     this.changedNodes = new Set();
     this.changedSurvivors = new Set();
     this.departedSurvivors = [];
+    this.revealedTiles = [];
     return delta;
   }
 
@@ -337,6 +446,13 @@ export class Simulation {
       buildings: this.buildings(),
       survivors: this.survivors(),
       weather: weatherView(this.state.weather),
+      packs: this.packs(),
+      raids: this.raids(),
+      assaults: this.assaults(),
+      cleared: this.cleared(),
+      explored: [...this.state.exploration.words],
+      expeditions: this.expeditions(),
+      sites: siteViews(this.state, this.world, this.data),
       nodes: this.nodeView(Object.keys(this.state.nodes).map(Number)),
     };
   }
@@ -346,6 +462,33 @@ export class Simulation {
     return this.state.survivors.list
       .filter((s) => !only || only.has(s.id))
       .map((s) => survivorView(s, this.data));
+  }
+
+  /** Parties away on expeditions, as clients see them. */
+  expeditions(): ExpeditionView[] {
+    return this.state.expeditions.list.map((e) => expeditionView(e, this.data));
+  }
+
+  /** Bands of raiders out of their camps, as clients see them. */
+  raids(): RaidView[] {
+    return this.state.combat.raids.map((r) => raidView(r, this.data));
+  }
+
+  /** Parties out to clear lairs, as clients see them. */
+  assaults(): AssaultView[] {
+    return this.state.combat.assaults.map((a) => assaultView(a, this.world, this.data));
+  }
+
+  /** Lairs (point of interest ids) cleared for good. */
+  cleared(): number[] {
+    return Object.keys(this.state.combat.cleared)
+      .map(Number)
+      .sort((a, b) => a - b);
+  }
+
+  /** Wolf packs out of their dens, as clients see them. */
+  packs(): PackView[] {
+    return this.state.wildlife.packs.map(packView);
   }
 
   /** Whether a building may be placed there now (the same check placement commands run). */
@@ -446,6 +589,7 @@ export class Simulation {
       speed: this.state.speed,
       paused: this.state.paused,
       skipping: this.state.skipUntil !== null,
+      autoSkip: this.state.autoSkipNight,
     };
   }
 }

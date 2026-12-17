@@ -2,10 +2,21 @@ import { RESOURCE_IDS, type GameData, type ResourceId } from '@frontier/game-dat
 
 import { housingCapacity } from '../buildings/operations.js';
 import { takeResource, toMilli, type EconomyState } from '../economy/economy.js';
-import { recordUnmet } from '../economy/ledger.js';
+import { recordUnmet, type FlowSource } from '../economy/ledger.js';
 import { temperatureAt, weatherKind } from '../weather/weather.js';
 import type { SimState } from '../state.js';
 import type { SystemContext } from '../systems/system.js';
+import {
+  bedridden,
+  careSites,
+  catchIllness,
+  conditionEffects,
+  dietMood,
+  hourOfCondition,
+  inCare,
+  sickContacts,
+  workAccident,
+} from './health.js';
 import {
   clampPoints,
   MAX_POINTS,
@@ -19,24 +30,37 @@ import {
 } from './survivors.js';
 
 /** Foods in the order survivors eat them: most perishable first, then by resource order. */
-const eatingOrder = (data: GameData): ResourceId[] =>
+export const eatingOrder = (data: GameData): ResourceId[] =>
   RESOURCE_IDS.filter((id) => data.resources[id].nutrition !== undefined).sort(
     (a, b) =>
       data.resources[b].spoilagePerDay - data.resources[a].spoilagePerDay ||
       RESOURCE_IDS.indexOf(a) - RESOURCE_IDS.indexOf(b),
   );
 
-/** Eats `nutrition` milli-nutrition from stored food. Returns the shortfall. */
-function eat(economy: EconomyState, data: GameData, nutrition: number): number {
+/**
+ * Eats `nutrition` milli-nutrition from stored food, as varied a meal as the stores allow:
+ * an equal share of every food in stock, then whatever is still missing in eating order.
+ * Returns the shortfall and the kinds of food eaten.
+ */
+export function eat(
+  economy: EconomyState,
+  data: GameData,
+  nutrition: number,
+  source: FlowSource = 'meals',
+): { missing: number; foods: ResourceId[] } {
+  const order = eatingOrder(data).filter((food) => economy.stock[food] > 0);
+  const foods = new Set<ResourceId>();
   let remaining = nutrition;
-  for (const food of eatingOrder(data)) {
-    if (remaining <= 0) break;
+  const take = (food: ResourceId, wanted: number) => {
     const perUnit = data.resources[food].nutrition as number;
-    const wanted = Math.ceil(remaining / perUnit);
-    const eaten = takeResource(economy, food, wanted, 'meals');
+    const eaten = takeResource(economy, food, Math.ceil(wanted / perUnit), source);
+    if (eaten > 0) foods.add(food);
     remaining -= eaten * perUnit;
-  }
-  return Math.max(0, remaining);
+  };
+  const share = order.length > 0 ? Math.floor(nutrition / order.length) : 0;
+  for (const food of order) if (remaining > 0 && share > 0) take(food, Math.min(share, remaining));
+  for (const food of order) if (remaining > 0) take(food, remaining);
+  return { missing: Math.max(0, remaining), foods: [...foods] };
 }
 
 function shortage(state: SimState, ctx: SystemContext, need: 'food' | 'water', missing: number) {
@@ -57,7 +81,9 @@ export function serveMeal(state: SimState, ctx: SystemContext, consumption: numb
   const { needs } = data.economy;
   const share = people.length / needs.mealHours.length;
   const nutrition = toMilli(share * needs.nutritionPerSurvivorPerDay * consumption);
-  const missingFood = eat(state.economy, data, nutrition);
+  const { missing: missingFood, foods } = eat(state.economy, data, nutrition);
+  const today = state.survivors.foodsToday;
+  for (const food of foods) if (!today.includes(food)) today.push(food);
   if (missingFood > 0) shortage(state, ctx, 'food', missingFood);
   const water = toMilli(share * needs.waterPerSurvivorPerDay * consumption);
   const missingWater = water - takeResource(state.economy, 'water', water, 'meals');
@@ -79,13 +105,19 @@ export function serveMeal(state: SimState, ctx: SystemContext, consumption: numb
 const atHome = (s: Survivor): boolean =>
   s.home !== null && s.route === null && s.goal?.purpose === 'home' && s.goal.building === s.home;
 
+/** In a bed: their own, or one in a healer's hut. */
+export const inBed = (s: Survivor): boolean => atHome(s) || inCare(s);
+
 /** Work-speed multiplier from morale, linear between the 0 and 100 morale speeds. */
 function moraleFactor(morale: number, data: GameData): number {
   const { workSpeedAtZeroMorale: low, workSpeedAtFullMorale: high } = data.survivors.mood;
   return low + ((high - low) * morale) / MAX_POINTS;
 }
 
-/** Recomputes how fast a survivor works, in permille, given the weather's work speed. */
+/**
+ * Recomputes how fast a survivor works, in permille, given the weather's work speed. Skill,
+ * morale, tiredness and illness all count.
+ */
 export function updateEfficiency(s: Survivor, data: GameData, weather = 1): void {
   const skill = data.professions[s.profession].skill;
   const level = skillLevel(skillHours(s.experience[skill], data), data);
@@ -94,6 +126,7 @@ export function updateEfficiency(s: Survivor, data: GameData, weather = 1): void
     skillFactor(level, data) *
     moraleFactor(s.morale, data) *
     (tired ? data.survivors.mood.tiredWorkSpeed : 1) *
+    (s.condition ? conditionEffects(s.condition, data).workSpeed : 1) *
     weather;
   s.efficiency = Math.max(1, Math.round(1000 * factor));
 }
@@ -103,10 +136,11 @@ const approach = (value: number, target: number, step: number): number =>
 
 /**
  * One hour of needs for everyone: hunger and thirst rise, energy follows what they were
- * doing, health suffers from starvation, thirst, unheated nights and bitter cold outdoors
- * (and slowly heals otherwise),
- * happiness drifts toward what their circumstances deserve and morale toward happiness
- * less the settlement's grief. Survivors whose health reaches zero die.
+ * doing, health suffers from starvation, thirst, unheated nights, bitter cold outdoors,
+ * illness and accidents at work (and slowly heals otherwise), illnesses run their course
+ * and new ones may be caught, happiness drifts toward what their circumstances deserve
+ * and morale toward happiness less the settlement's grief. Survivors whose health reaches
+ * zero die.
  */
 export function hourOfNeeds(state: SimState, ctx: SystemContext): void {
   const { data } = ctx;
@@ -117,12 +151,16 @@ export function hourOfNeeds(state: SimState, ctx: SystemContext): void {
   // Bitter cold harms anyone out in it, day or night, however well the homes are heated.
   const freezing =
     temperatureAt(state.tick, state.weather.kind, data) < data.economy.heating.exposureC;
+  const contacts = sickContacts(state);
+  const care = careSites(state, data);
+  const poorDiet = state.survivors.variety <= data.health.diet.poorAtMost;
+  const diet = dietMood(state, data);
   const dead: Survivor[] = [];
   for (const s of state.survivors.list) {
     s.hunger = clampPoints(s.hunger + toPoints(def.hungerPerHour));
     s.thirst = clampPoints(s.thirst + toPoints(def.thirstPerHour));
 
-    const inBed = atHome(s);
+    const bed = inBed(s);
     let energy = 0;
     switch (s.task) {
       case 'working':
@@ -133,7 +171,7 @@ export function hourOfNeeds(state: SimState, ctx: SystemContext): void {
         energy = -def.energyWalkPerHour;
         break;
       case 'sleeping':
-        energy = inBed ? def.energySleepInBedPerHour : def.energySleepOutsidePerHour;
+        energy = bed ? def.energySleepInBedPerHour : def.energySleepOutsidePerHour;
         break;
       case 'idle':
       case 'resting':
@@ -152,24 +190,49 @@ export function hourOfNeeds(state: SimState, ctx: SystemContext): void {
       damage += toPoints(def.dehydrationDamagePerHour);
       s.harm = 'dehydration';
     }
-    const outdoors = !inBed;
+    const outdoors = !bed;
     const exposed = freezing && outdoors;
     if (cold || exposed) {
-      const times = (cold && s.home === null ? 2 : 1) + (exposed && cold ? 1 : 0);
+      const sleepingRough = s.home === null && !inCare(s);
+      const times = (cold && sleepingRough ? 2 : 1) + (exposed && cold ? 1 : 0);
       damage += toPoints(def.coldDamagePerHour) * times;
       if (s.harm === null) s.harm = 'cold';
     }
+    const accident = workAccident(state, ctx, s, weather.workSpeed);
+    damage += accident;
+    const illness = s.condition?.kind;
+    const sickness = hourOfCondition(state, ctx, s, bed, care);
+    if (sickness > 0 && illness) {
+      damage += sickness;
+      s.harm = illness;
+    }
     if (damage > 0) s.health = clampPoints(s.health - damage);
     else if (s.hunger < toPoints(50) && s.thirst < toPoints(50)) {
-      s.health = clampPoints(s.health + toPoints(def.healPerHour) * (inBed ? 2 : 1));
-      if (s.health === MAX_POINTS) s.harm = null;
+      s.health = clampPoints(s.health + toPoints(def.healPerHour) * (bed ? 2 : 1));
+      if (s.health === MAX_POINTS && !s.condition) s.harm = null;
     }
     if (s.health <= 0) {
       dead.push(s);
       continue;
     }
 
-    if (s.energy < toPoints(def.exhausted) || s.health < toPoints(def.unwell)) s.recovering = true;
+    catchIllness(
+      state,
+      ctx,
+      s,
+      {
+        cold: cold || exposed,
+        hungry: s.hunger >= toPoints(50),
+        thirsty: s.thirst >= toPoints(50),
+        exhausted: s.energy < toPoints(def.exhausted * 2),
+        homeless: s.home === null,
+        poorDiet,
+      },
+      contacts,
+    );
+
+    if (bedridden(s, data) || s.energy < toPoints(def.exhausted) || s.health < toPoints(def.unwell))
+      s.recovering = true;
     else if (s.recovering && s.energy >= toPoints(def.rested)) s.recovering = false;
 
     let happiness = mood.baseHappiness;
@@ -181,6 +244,8 @@ export function hourOfNeeds(state: SimState, ctx: SystemContext): void {
     happiness += weather.mood;
     if (s.health < toPoints(50)) happiness += mood.unwell;
     if (s.job !== null || s.site !== null) happiness += mood.employed;
+    if (s.condition) happiness += conditionEffects(s.condition, data).mood;
+    happiness += diet;
     s.happiness = approach(
       s.happiness,
       clampPoints(toPoints(happiness)),
@@ -224,7 +289,7 @@ export function dayOfMourning(state: SimState, ctx: SystemContext): void {
 }
 
 /** Total milli-nutrition of stored food. */
-function storedNutrition(economy: EconomyState, data: GameData): number {
+export function storedNutrition(economy: EconomyState, data: GameData): number {
   let total = 0;
   for (const id of RESOURCE_IDS) total += economy.stock[id] * (data.resources[id].nutrition ?? 0);
   return total;
@@ -243,7 +308,9 @@ export function welcomeNewcomers(state: SimState, ctx: SystemContext, day: numbe
   const population = survivors.list.length;
   // A settlement that has died out attracts no one.
   if (population === 0) return;
-  const beds = housingCapacity(state, data) - population;
+  // People away on expeditions keep a claim on a bed.
+  const away = state.expeditions.list.reduce((n, e) => n + e.members.length, 0);
+  const beds = housingCapacity(state, data) - population - away;
   if (beds <= 0) return;
   const { needs } = data.economy;
   const days = rules.daysOfSupplies;

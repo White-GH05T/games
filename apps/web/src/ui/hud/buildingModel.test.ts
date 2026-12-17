@@ -10,6 +10,7 @@ import {
   STATUS_INFO,
   buildMenu,
   costLines,
+  countByType,
   describeLevel,
   describeProduction,
   formatCost,
@@ -68,6 +69,26 @@ describe('building HUD model', () => {
     expect(lines).toContain('Stores 300 stockpile');
   });
 
+  it('says how much land an outpost claims', () => {
+    const [first, second] = gameData.buildings.outpost.levels;
+    expect(describeLevel(gameData, first!)).toContain('Claims the land 12 tiles around');
+    expect(describeLevel(gameData, second!)).toContain('Claims the land 16 tiles around');
+  });
+
+  it('says what walls and watchtowers do against raiders', () => {
+    const [palisade, stone] = gameData.buildings.palisade.levels;
+    expect(describeLevel(gameData, palisade!)).toContain('Raiders must break through it');
+    expect(describeLevel(gameData, stone!)).toContain(
+      'Raiders must break through it · shrugs off 60% of their blows',
+    );
+    expect(describeLevel(gameData, gameData.buildings.watchtower.levels[0]!)).toContain(
+      'A crew of 2 shoots at raiders up to 9 tiles away',
+    );
+    const [guardhouse, barracks] = gameData.buildings.guardhouse.levels;
+    expect(describeLevel(gameData, guardhouse!).join(' ')).toContain('Guards drill here');
+    expect(describeLevel(gameData, barracks!)).toContain('4 jobs');
+  });
+
   it('counts workers, idle survivors and beds', () => {
     const buildings = [
       view({ id: 1, type: 'camp', level: 1, workers: 0, status: 'passive' }),
@@ -106,5 +127,19 @@ describe('building HUD model', () => {
       'passive',
     ];
     for (const status of statuses) expect(STATUS_INFO[status].label).toBeTruthy();
+  });
+});
+
+describe('countByType', () => {
+  it('counts standing buildings and first constructions separately', () => {
+    const counts = countByType([
+      view({ id: 1, type: 'camp', level: 1 }),
+      view({ id: 2, type: 'shelter', level: 1 }),
+      view({ id: 3, type: 'shelter', level: 2 }),
+      view({ id: 4, type: 'shelter', level: 0 }),
+    ]);
+    expect(counts.get('shelter')).toEqual({ built: 2, underway: 1 });
+    expect(counts.get('camp')).toEqual({ built: 1, underway: 0 });
+    expect(counts.get('farm' as never)).toBeUndefined();
   });
 });

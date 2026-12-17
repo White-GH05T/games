@@ -21,9 +21,9 @@ Prisma 7.10, PostgreSQL 16, Vitest 5, Playwright 1.66.
 | 3   | Core simulation ✅ | Calendar, resource definitions (all 14), stockpiles, capacity, production/consumption ledger, modifiers, HUD resource bar                                       | Ledger tests; HUD shows live sim values                          |
 | 4   | Construction ✅    | Placement with grid/collision/terrain validation, rotation, construction sites, costs, progress, upgrades, health, maintenance, demolition                      | Build → construct → operate loop playable                        |
 | 5   | Survivors ✅       | Survivor entities with full attribute set, needs, professions/skills/XP, job assignment, A*/flow-field navigation, animated characters, selection/inspect panel | 100 survivors self-organize; tick budget met                     |
-| 6   | Survival (6a–b ✅) | Agriculture (crops, irrigation, growth, harvest, husbandry, storage), seasons, weather affecting sim, health/disease/medicine, wildlife threats                 | Settlement can starve or thrive depending on choices             |
-| 7   | Exploration        | Fog of war, scouting, expeditions consuming supplies with risk outcomes, discoveries, territory expansion                                                       | Expedition loop playable and tested                              |
-| 8   | Combat             | Wildlife, bandits, factions, raids, walls/towers/guards/patrols, weapons, stat-based tactical resolution                                                        | Raids resolved purely by mechanics; balance tests                |
+| 6   | Survival ✅        | Agriculture (crops, irrigation, growth, harvest, husbandry, storage), seasons, weather affecting sim, health/disease/medicine, wildlife threats                 | Settlement can starve or thrive depending on choices             |
+| 7   | Exploration ✅     | Fog of war, scouting, expeditions consuming supplies with risk outcomes, discoveries, territory expansion                                                       | Expedition loop playable and tested                              |
+| 8   | Combat ✅          | Wildlife, bandits, factions, raids, walls/towers/guards/patrols, weapons, stat-based tactical resolution                                                        | Raids resolved purely by mechanics; balance tests                |
 | 9   | Progression        | Auth (JWT, guest), research tree (4 ages), difficulty, save/load (local ✅ + cloud), autosave ✅, migrations, achievements, campaign goals                      | Save round-trip and migration tests; full Age 1→4 path reachable |
 | 10  | Multiplayer        | Colyseus co-op rooms, lobby, invitations, roles/permissions, authoritative sim, delta sync, reconnection                                                        | 4-player co-op session over network; reconnection test           |
 | 11  | Advanced MP        | Competitive worlds, territories, trading, alliances, diplomacy, configurable PvP                                                                                | Competitive session playable end to end                          |
@@ -351,16 +351,16 @@ phases add gameplay instead of rewiring the foundation.
 
 ### Pending (moved to later phases)
 
-- Medicine, disease and injuries (Phase 6); food types and diet quality (Phase 6).
+- ~~Medicine, disease and injuries; food types and diet quality~~ (delivered in 6c).
 - Ageing, births and family ties (Phase 9 or later).
 - Manual job assignment of a named survivor, priorities between buildings (Phase 12 polish).
 - Hauling and carriers between storage buildings (later, if storage becomes local).
 - Tool wear for gathering buildings beyond their daily upkeep (Phase 6).
 
-## Phase 6 — Survival (in progress)
+## Phase 6 — Survival ✅ (complete)
 
 Built in four parts, each shipped when complete: **6a weather and seasons ✅**, **6b farming
-and husbandry ✅**, 6c health and medicine, 6d wildlife threats.
+and husbandry ✅**, **6c health and medicine ✅**, **6d wildlife threats ✅**.
 
 ### Delivered so far (6a — weather and seasons)
 
@@ -424,6 +424,405 @@ and husbandry ✅**, 6c health and medicine, 6d wildlife threats.
   so grain and vegetables now unlock in the primitive age; herds feed straight from shared
   storage, with no hauling.
 
+### Delivered so far (6c — health, disease and medicine)
+
+- **Data** (data version 10): three illnesses (chill, fever, flux), each with a daily chance,
+  seasonal multipliers, risk multipliers for cold, hunger, thirst, exhaustion, sleeping rough
+  and a poor diet, contagion per sick contact, a course in days, harm per hour, work speed
+  while ill (0 keeps the survivor in bed) and mood; work injuries per hour of risky work
+  (woodcutting, quarrying, building), more likely in weather that slows work; diet rules
+  (mood per extra kind of food, what counts as a poor diet); bed rest speed. A new Health
+  category with the **herbalist's hut** (collects medicine; upgrades to an apothecary) and
+  the **healer's hut** (beds for patients; upgrades to an infirmary); the medicine skill and
+  the herbalist and healer professions.
+- **Illness** is rolled hourly for every healthy survivor (its own RNG stream): the daily
+  chance spread over 24 hours, multiplied by the season and by every risk that applies,
+  plus contagion from each sick person sharing their home, workplace or building site.
+  Illness harms health every hour, stops healing, lowers mood and slows work (fever and
+  flux keep people in bed). It runs its course faster in bed; death names the illness.
+- **Injuries**: an hour of felling, quarrying or building carries a small chance of an
+  accident (×2.5 in storms and other bad weather): health lost at once and days in bed.
+- **Care**: survivors too ill or hurt to work get a bed in a healer's hut that has a healer
+  who is well. A healer cuts illness's harm to a quarter; with medicine (half a unit per
+  patient a day, ledger source "Treating the sick") patients recover twice as fast. Patients
+  stay in the hut day and night and return to work when well.
+- **Diet**: meals now take an equal share of every food in store, then the rest in eating
+  order. The kinds eaten in a day set the next day's diet: each kind beyond the first lifts
+  happiness, and a one-food diet raises the chance of illness.
+- **Save version 3** (migration: everyone well, medicine skill unpractised, diet reset);
+  **protocol 10**: survivor views carry their condition and healer's hut. Events: fell ill
+  (with whether it was caught), injured, recovered.
+- **Client**: the survivor panel shows the illness or injury, days left and what would help;
+  the population list counts the ill and injured and marks them; the healer's hut panel lists
+  patients and medicine; notifications for the first case of an illness each day, outbreaks
+  (three cases in a day), injuries and deaths by illness or injury; models for both huts.
+- **Tests**: illness striking and passing, the bedridden staying off work, risk multipliers,
+  contagion, death by illness, injuries at work, patients assigned and recovering faster
+  with less harm while using medicine, diet variety, the save migration; HUD model tests.
+- **Deviations**: medicine is available from the primitive age (research arrives in Phase 9);
+  care needs a healer employed at the hut but not physically present, so patients are looked
+  after through the night.
+
+### Delivered so far (6d — wildlife threats)
+
+- **Data** (data version 11): wolf rules — pack size, how near a den must be to the camp
+  to threaten it, how far from its den a pack hunts, the chance per hour that a den's pack
+  sets out (×4 at night; ×3 in winter, less in spring and summer), walking speed, rest after
+  a hunt, give-up time, strike range, and what a strike does (health lost and days in bed
+  for a survivor, animals taken from a pen). Buildings may have a **ward**: the tiles around
+  them wolves keep away from. The camp fire wards 6 tiles. New Defence category with the
+  **watchfire** (1×1, burns a unit of wood a day, wards 9 tiles; upgrades to a beacon, 14).
+- **Simulation** (`wildlife/wolves.ts`, `wildlifeSystem`, its own RNG stream): on the hour,
+  a den near the settlement whose pack is home and rested may send it out — only when there
+  is prey in its hunting grounds: someone out in the open (not in a bed or a healer's care,
+  and beyond every ward), else a pen with animals beyond every ward. The pack paths through
+  the same navigation grid as survivors, re-planning every ten game minutes to follow
+  people. Close enough, it strikes: a survivor is mauled (health lost, days in bed, sent
+  home at once; death is reported as killed by wolves) or animals are taken. It then goes
+  home and vanishes. Prey reaching safety, a pack straying into a ward or a hunt dragging
+  on sends it home empty-handed.
+- **Save version 5** (migration: no packs out); **protocol 12**: snapshots carry packs,
+  deltas carry them when any appears, changes course or leaves. Events: wolves sighted,
+  wolf attack (on a survivor or a herd), wolves driven off.
+- **Client**: wolves drawn as a trotting pack following its route (one thin-instanced mesh);
+  notifications when a pack sets out, strikes or is driven off, and for deaths; watchfire
+  and beacon models; ward reach in the building's description; the wolf den's description
+  explains the threat.
+- **Tests**: a pack hunting a stray survivor, mauling them and going home; a ward keeping
+  a pack from setting out; wolves raiding an unguarded pen; distant dens staying quiet; the
+  save migration.
+- **Deviations**: survivors do not see or flee from wolves, and nobody fights back — guards,
+  weapons and hunting wolves down belong to Phase 8 (combat). Watchfires ward as long as
+  they stand; unpaid wood wears them down like any other upkeep.
+
+### Phase 6 exit criteria
+
+A settlement can starve or thrive on its choices: food runs short without farms and stored
+food for winter; cold, hunger and a poor diet bring illness, and the sick need healers and
+medicine; work far from the fires invites wolves. Each part has simulation tests, and the
+whole loop runs in the browser.
+
+## Phase 7 — Exploration ✅ (complete)
+
+Built in four parts: 7a fog of war and scouting; 7b expeditions with supplies and risky
+outcomes; 7c discoveries at points of interest; 7d territory and outposts. All four are
+done.
+
+### Delivered so far (7a — fog of war and scouting)
+
+- **Data** (data version 12): an exploration block — the radius known around the camp at
+  founding (18 tiles), how far survivors see (6), how far scouts see (10), how far buildings
+  see by default (4 beyond their footprint), the search limit for scouts' paths and how
+  often sight is updated. Buildings may set their own **sight**: the camp sees 12, a
+  watchfire 10, a beacon 16.
+- **Simulation** (`exploration/fog.ts`, `explorationSystem` after survivors): the explored
+  tiles are a bitset in the state. Every few ticks the fog lifts around every survivor
+  (farther around scouts); when buildings are added, upgraded or removed, around every
+  building. Once seen, land stays explored. Points of interest coming out of the fog are
+  reported. Nothing may be built on unexplored land (a new placement rule, also shown in
+  the client's preview and overlay).
+- **Scouting**: the new `scout` command sends a survivor to any tile they can walk to
+  (open water and sheer rock are refused); `recallScout` calls them back. Scouts leave
+  their job or site, walk there day by day, camp wherever night finds them (sleeping rough,
+  out in the open, where wolves can reach them), look around on arrival and go back to
+  their usual day. Exhaustion, illness or injury makes them turn back, as does finding no
+  way there.
+- **Save version 6** (migration: the fog starts with the land about the camp, buildings and
+  survivors explored; nobody out scouting); **protocol 13**: snapshots carry the explored
+  bitset, deltas the tiles explored since the last one. Events: point of interest sighted,
+  scout arrived, scout turned back.
+- **Client**: unexplored land is drawn dark with a soft edge one tile wide; trees, rocks,
+  water and points of interest on it stay hidden, and so do wolves unless someone can see
+  them right now. The minimap is fogged the same way. The tile inspector says when land is
+  unexplored. The survivor panel has **Send scouting…** (then click a spot, even in the
+  dark) and **Call back**; a scout's task names the direction they went ("Scouting the land
+  to the north-east") or that they are camping out. Notifications for sightings, arrivals
+  and scouts turning back.
+- **Fixed on the way**: resource nodes were uploaded as a static GPU buffer, which ignores
+  later updates, so trees and rocks harvested out or built over during play stayed on
+  screen; the buffer is now updatable.
+- **Tests**: the starting fog, the unexplored placement rule, sight around survivors, a
+  scouting trip from order to arrival, camping overnight, recalling, refusing unreachable
+  spots, sightings of points of interest, saving mid-trip, the save migration; client fog
+  model, fog shading and scouting descriptions; an end-to-end test that scouts a spot in
+  the dark and finds it explored.
+- **Deviations**: sight ignores hills and forests (no line of sight yet). Scouts carry no
+  supplies of their own: they eat from the stores at mealtimes wherever they are.
+  Supplies, risk and rewards come with expeditions (7b) and discoveries (7c).
+
+### Delivered so far (7b — expeditions)
+
+- **Data** (data version 13): four lands beyond the valley — the river meadows (a day away,
+  safe: forage, vegetables, herbs), the old quarry (1½ days, risky: stone, iron, tools),
+  the far woods (2 days, risky: meat, fuel, clothing, herbs) and the empty town (2 days,
+  dangerous: tools, clothing, medicine, iron, steel). Each sets travel and search days, a
+  daily danger, the skill that helps there and what may be found. Shared rules: up to 5 in
+  a party and 2 parties away, 1–20 days of rations, how much each member carries home,
+  seasonal danger (winter doubles it), how much skill and numbers make the road safer,
+  weighted mishaps (injury, illness, lost rations, an attack, a delay), harm from going
+  hungry or thirsty, the health at which a party turns back, and the morale and practice a
+  journey gives.
+- **Simulation**: `launchExpedition` checks the party (fit, not everyone, not too many),
+  the rations (at least enough to get there and back) and the stores, packs a meal's mix
+  of foods and water, and takes the members out of the settlement. Once a day away the
+  party eats from its rations (short rations harm health), illnesses and injuries run
+  their course, something may go wrong, a searching party finds goods (more with a
+  skilled member, up to what they can carry), and anyone whose health runs out dies on the
+  road. The party turns back when someone is badly hurt or its rations would not last
+  another day's search and the way home; `recallExpedition` turns it back by hand. Coming
+  home, members rejoin the settlement with practice in the destination's skill (and
+  morale after a good journey); the haul and uneaten rations go into the stores. A party
+  whose members all die is lost.
+- **Save version 7** (migration: nobody away); **protocol 14**: snapshots and deltas carry
+  the expeditions. Events: departed, arrived, mishap, turned back, returned (with the
+  outcome — success, cut short or with losses — who was lost and the haul) and lost.
+  Survivors who die away report as `survivorDied` with the cause.
+- **Client**: an Expeditions panel (X, or from the resource bar, which shows how many are
+  away): parties away with where they are, when they are expected back, days of rations,
+  each member's health and condition, what they carry and a log of the journey, with
+  **Call back**; and a planner — destination cards with distance and danger, a party list
+  ordered by the destination's skill (the ill and injured cannot go), a rations stepper
+  with the food and water it costs and how much searching it allows, and **Set out**.
+  Notifications for setting out, arriving, mishaps, turning back, coming home and losses.
+  The ledger shows the `expeditions` flow.
+- **Tests**: a full journey (rations packed, members away, arrival, homecoming with finds
+  and practice), the launch rules, stores too low, calling back, turning back on short
+  rations and when hurt, a lost expedition, saving on the road, the save migration; the
+  client expedition model; an end-to-end test that plans a party, sees it leave and calls
+  it home.
+- **Deviations**: expeditions travel beyond the map, so they are not drawn on it. Danger
+  does not follow the valley's weather, only the season.
+
+### Delivered so far (7c — discoveries at sites)
+
+- **Data** (data version 14): site definitions per kind of point of interest (validation
+  refuses dangerous kinds, which Phase 8 deals with). Ruins take about 20 hours of one
+  person's work, train crafting, can hurt searchers (1% an hour) and hold one of seven
+  weighted findings: salvage (wood, stone), a toolmaker's chest (tools, iron), a sealed
+  seed store (grain, vegetables), an apothecary's cupboard (medicine, clothing), people
+  hiding there who join, an old map that shows the two nearest unexplored places, or
+  nothing.
+- **Simulation**: the `searchSite` command sends a survivor to a ruin that has been found
+  and not yet searched; they walk there like a scout, search through the daylight, camp
+  on the site at night and give up if hurt, ill or exhausted (`recallScout` calls them
+  off). Several people sent to one ruin share the work. When it is done the finding is
+  rolled: goods go into the stores (more with a skilled searcher), newcomers join at the
+  site and walk home, a map lifts the fog around other places. Each site is searched once.
+- **Save version 8** (migration: nothing searched, nobody searching); **protocol 15**:
+  snapshots and deltas carry the sites (progress and finding). Event: site searched, with
+  the finding, goods, who joined and the places a map showed.
+- **Client**: while sending a scout, clicking a ruin you have found sends them to search it
+  (the hint says so). The tile inspector shows a ruin's state — not yet searched and the
+  work it takes, the share done, or what it held. Searchers' tasks read "On the way to
+  search the abandoned settlement", "Searching …" and "Camping out for the night"; Call
+  back works for them. Searched ruins are faded on the minimap. A notification tells what
+  was found. The ledger shows the `discoveries` flow.
+- **Tests**: refusing unfound, dangerous and unknown places; a search from order to
+  finding and refusing a second search; progress and camping overnight; calling off; each
+  kind of finding (goods, people, a map); an injury ending a search; saving mid-search;
+  the save migration; the client site model and task descriptions. Checked in the browser
+  on a save with one ruin searched and one under way.
+- **Deviations**: no end-to-end test drives a search, because ruins lie in the fog far
+  from the camp and clicking one on the 3D map is not reliable in CI. The 3D ruin models do
+  not change once searched (the minimap marks them).
+
+### Delivered so far (7d — territory and outposts)
+
+- **Data** (data version 15): buildings may **claim** land, a radius from the centre of
+  their footprint. The camp claims 20 tiles (validation requires it to claim, and an
+  upgrade may not claim less). A new **Outpost** (Territory category: 30 wood, 10 stone, 16
+  builder-hours; upkeep half a wood a day) claims 12 tiles, sees 8, keeps wolves 5 tiles
+  away and stores 40 in its yard; upgraded to a **Stockade** (40 wood, 25 stone, 2 tools)
+  it claims 16, sees 12, keeps wolves 7 away and stores 80.
+- **Simulation**: the settlement's territory is the land its finished buildings claim.
+  Nothing new may be built outside it (a new placement rule, which moving exhausted
+  gatherers also obeys). An outpost claims nothing while going up; once finished, the
+  territory grows around it, so outposts at the edge carry it outwards step by step.
+  Taking one down gives the land up again (buildings already standing there stay). A
+  `territoryChanged` event reports each change. The territory is worked out from the
+  buildings, so **saves are unchanged** (still version 8); **protocol 16** for the new
+  building and event.
+- **Client**: a golden band marks the territory's border on the land, brighter while a
+  building is being placed; the minimap draws it too. Placement previews and the green
+  "fits here" tiles stop at the border, with the reason "This land is outside your
+  territory. Build an outpost near here to claim it." The tile inspector says whether a
+  tile is yours. Building details list the land a level claims. A lookout tower with a
+  banner and a fire stands for the outpost; the stockade raises it and rings it with
+  stakes. Notifications when the territory grows or shrinks.
+- **Tests**: the camp's starting land, refusing to build beyond it, an outpost claiming
+  land only once finished and the new land being buildable, a stockade claiming more,
+  demolition giving land up, territory after saving and loading (with no false report),
+  the border; validation of claims; the client agreeing with the simulation at the border,
+  claim descriptions and the border bands; end-to-end checks that land by the camp is
+  yours and that the build menu offers the outpost. Checked in the browser on a save with
+  a finished outpost.
+- **Deviations**: territory has no effect yet beyond where you may build and what outposts
+  see and guard. Competing claims between players come with Phase 11.
+
+### Phase 7 exit criteria
+
+Survivors push back the fog by scouting, parties travel beyond the valley on rations and
+come back with goods or losses, ruins give up what they hold, and outposts carry the
+settlement's land outwards. Each part has simulation tests, and the expedition loop runs
+in the browser end to end.
+
+## Phase 8 — Combat ✅ (complete)
+
+Built in four parts: 8a bandit raids and fighting; 8b walls and watchtowers; 8c guards
+and arms; 8d clearing threats. All four are done.
+
+### Delivered so far (8a — bandit raids)
+
+- **Data** (data version 16): a combat block. Raids: bandit camps within 140 tiles raid
+  from day 8 once the settlement has 10 people, with a 12% chance a day (twice as likely at
+  night) and 6 days' rest between raids; bands of 3–5, one more for every 5 survivors
+  beyond 10, scaled by the difficulty's threat strength; how fast they march, when they are
+  seen (26 tiles from the camp), how close they must get to loot (3), what each carries (20
+  units, food first, then tools, medicine, clothing and metal), when they give up, a
+  raider's health, aim and blows, and when the band breaks (half fallen). Fighting:
+  10-minute rounds, how close fighters must be, where defenders gather, who is fit to
+  fight (health 40 or more), defenders' aim and blows, and the wounds that take them out.
+- **Simulation** (`combat/raids.ts`, a combat system after wildlife): on the hour a rested
+  bandit camp may send a band, which marches on the camp. Once it is seen, everyone fit to
+  fight (not ill, wounded, worn out or in care; scouts and searchers away stay away) drops
+  what they are doing, day or night, and gathers between the band and the camp; when the
+  two meet, the band halts and they fight in rounds, everyone closing in. Blows are rolled
+  on the `combat` stream: defenders' blows weaken with their health, raiders fall one by
+  one, and a band that has lost half its number runs. Defenders who are hurt badly leave
+  the fight wounded for days; those killed are mourned. A band that reaches the camp
+  unopposed takes what it can carry (ledger source `raids`) and runs; one that marches too
+  long gives up.
+- **Save version 9** (migration: no band out, every camp rested); **protocol 17**:
+  snapshots and deltas carry the bands. Events: raiders sighted, raid ended (driven off,
+  looted or given up, with how many fell and what was taken); deaths report the raiders.
+- **Client**: raiders in dark red cloaks with spears march across the land (hidden in the
+  fog like wolves); defenders read "Standing against the raiders". Notifications when a
+  band is seen and when it is driven off or loots the stores (with what it took). The
+  ledger shows what raiders took.
+- **Tests**: bands setting out only from a settlement worth robbing; being seen, met and
+  beaten off with nothing taken and everyone back to their day; looting when no one can
+  fight, in the order raiders prize goods; a band too strong wounding and killing its
+  defenders; giving up a long march; saving mid-raid; the save migration; the defenders'
+  task text. Checked in the browser on a save with a fight under way.
+- **Deviations**: raiders do not yet attack buildings or people out working on their own;
+  they come for the stores. Defenders fight bare-handed until arms (8c).
+
+### Delivered so far (8b — walls and watchtowers)
+
+- **Data** (data version 17): three defence buildings. The **palisade** (one tile of
+  sharpened stakes, 3 wood; upgrades to a **stone wall** that shrugs off 60% of blows)
+  and the **gate** (8 wood; a **braced gate** shrugs off 50%) are barriers: survivors walk
+  round palisades and through gates, but raiders can cross neither. The **watchtower** (2×2,
+  35 wood and 10 stone; upgrades to a **stone tower**) sees 14 tiles and has a crew of 2
+  who shoot at raiders 9 tiles away (3 at 12 tiles for the stone tower). Raiders' blows on
+  walls, and how long a way round they will take before breaking through (20 tiles),
+  are in the combat block.
+- **Simulation**: bands plan their march over a "siege" view of the ground where walls
+  and gates cost as much to cross as a 20-tile detour and cannot be cut past diagonally;
+  their route stops at the first wall in the way and they hack at it each round (blows
+  less its armour) until it falls (`wallBreached`; the building is gone), then march on.
+  They plan again whenever walls go up or come down. A band is now also seen when it
+  comes within a watchtower's sight. While raiders are about, every finished tower keeps a
+  crew (the nearest fit survivors, kept until they are hurt or the band is gone) who climb
+  it instead of joining the fight below; each round each crew member shoots at the
+  nearest band in range. A band beaten by tower fire breaks and runs like any other.
+- **Save version 10** (migration: bands out make for no wall and plan again; no tower is
+  manned); **protocol 18**. Raiders have a new stage, `breaching`.
+- **Client**: models for the palisade (packed stakes that join into a wall), stone wall,
+  gate, braced gate, watchtower and stone tower. Walls and gates stay in placement mode
+  after each tile, so a wall goes up click by click; the hint says to close the ring.
+  Building cards say "Raiders must break through it" (with armour) and what a tower's crew
+  can reach. Tower crews read "Manning the watchtower". A notification when raiders break
+  through a wall or gate.
+- **Tests**: a band hacking through a walled ring (a wall comes down, it then loots, and
+  later than without walls); tower crews shooting a band at the walls until it runs, with
+  no wall lost and no one hurt, then coming down; the version 9 save migration; the wall
+  and tower descriptions; data checks (armour only on barriers, towers not walkable).
+  Checked in the browser on a save with a band at a ring of palisade and stone wall.
+- **Deviations**: raiders only break walls and gates, not other buildings in their way
+  (they walk round those). Tower crews are whoever is nearest and fit; trained guards
+  come in 8c.
+
+### Delivered so far (8c — guards and arms)
+
+- **Data** (data version 18): a **combat** skill and the **guard** trade; the
+  **guardhouse** (2×2, 30 wood and 15 stone, 2 guards; upgrades to **barracks** with 4),
+  whose work is a new production type, `drill`, that makes nothing but trains combat. The
+  combat block gains what each combat level adds (+2% to aim and +4% to blows per level
+  above the first), how much more a round of real fighting teaches than drill (3×), and a
+  list of **arms** taken from the stores, best first: steel blades, iron spears, then axes
+  and picks (one tool each). Each adds to aim and blows and has a small chance a round to
+  break. Validation: guards work exactly where they drill; no resource arms twice.
+- **Simulation**: each fighting round the defenders are handed the best arms the stores
+  can provide one each (no new resource; a weapon that breaks is used up, ledger source
+  `arms`); their aim and blows grow with their combat level, and every round fought
+  trains them. Tower crews' shots grow with skill too, and guards are posted to the
+  watchtowers before anyone else. Guards drill through their working hours, training
+  combat as other trades train theirs.
+- **Save version 11** (migration: no one has any combat practice); **protocol 19**.
+- **Client**: a guardhouse model (spear rack and straw target; the barracks is a longer
+  hall with a banner); building cards explain drill; the "raiders sighted" notification
+  says which arms the stores hold (or that there are none); the ledger shows arms broken
+  in fighting; the new skill and trade show wherever skills and trades are listed.
+- **Tests**: defenders arming themselves from the stores and losing blades that break,
+  and practising combat; armed, skilled defenders beating a band off sooner; guards
+  posted to the watchtowers first; guards training at their drill; the version 10 save
+  migration; the arms notification; the guardhouse descriptions and data checks. One
+  injury test now looks across three settlements, since the new skill changes how
+  survivors are rolled and a single seed's luck is not a test.
+- **Deviations**: arms are not made: they are what tools, iron and steel the stores
+  already hold. Guards do not patrol; they drill until raiders come.
+
+### Delivered so far (8d — clearing threats)
+
+- **Data** (data version 19): an assault block: the largest party (12), how close fighters
+  must get to a lair to fight (2.5 tiles), and for wolf dens and bandit camps who holds
+  them (4–6 wolves, 5–8 bandits, before the difficulty's threat strength), their health,
+  aim and blows, and the spoils found once cleared (meat and hides at a den; food, tools,
+  iron, medicine and clothing at a camp).
+- **Simulation** (`combat/assaults.ts`): a new command, `clearThreat`, sends up to the
+  chosen number of fighters to a wolf den or bandit camp that has been found and not
+  cleared: guards first, then the most practised in combat, all fit to fight and at home.
+  `recallAssault` calls a party back. The party marches on the lair day and night (task
+  `fighting` once there; a new `assault` goal); members too hurt to fight drop out and go
+  home. Holders are rolled when the party sets out and fight back in the same rounds as
+  raids (arms, skill and practice apply; wolves wound as wolves). Once half the holders
+  fall the rest scatter: the lair is **cleared for good** — no more raids or wolf packs
+  come from it (any pack out from a cleared den is gone) and the spoils go to the stores
+  (ledger source `spoils`). A party with no one left fit to fight is beaten; called back,
+  it simply goes home. Tower crews and the rally at home leave party members alone.
+- **Save version 12** (migration: no party out, nothing cleared); **protocol 20**
+  (commands `clearThreat`, `recallAssault`; snapshots and deltas carry parties and the
+  cleared lairs). Event `assaultEnded` (cleared, beaten or recalled, with how many set out,
+  how many were lost and what was carried home).
+- **Client**: the tile inspector on a wolf den or bandit camp shows who holds it and a
+  stepper to choose how many fighters to send ("Send to clear it"); while a party is out
+  it says whether they are marching or fighting and how many foes still stand, with "Call
+  them back". Cleared lairs vanish from the map, are drawn faded on the minimap and read
+  "Cleared: nothing comes from here any more". Party members read "Marching on the bandit
+  camp" / "Fighting at the wolf den". Notifications when a lair is cleared (with the
+  spoils), when an attack fails, and when a party comes home. The ledger shows spoils.
+- **Tests**: clearing a bandit camp (party marches, fights, clears it, brings home spoils,
+  goes back to its day, cannot clear it twice); no raids from cleared camps; clearing a
+  wolf den so no more packs come; a party beaten by a lair too strong for it; calling a
+  party back; refusing places that are not lairs or not yet found; saving mid-assault; the
+  version 11 migration; the lair status and notices; party task texts. Checked in the
+  browser: the attack controls on a found camp, and the camp gone and marked cleared
+  after a party cleared it.
+- **Deviations**: lairs do not regroup or come back once cleared, and a beaten attack
+  leaves the lair at full strength for the next. There are no rival factions, and guards
+  do not patrol; the roadmap's "factions" and "patrols" are left for a later phase.
+  Balance is covered by mechanic tests (stronger parties win sooner, too weak ones lose)
+  rather than a separate balance suite.
+
+### Phase 8 exit criteria
+
+Bandit bands raid a settlement worth robbing and are fought off, or loot it, purely by the
+mechanics: who is fit to fight, their arms and skill, walls that must be broken and towers
+that shoot. Guards train and lead the defence, and parties can carry the fight to the
+wolf dens and bandit camps and end those threats for good. Each part has simulation
+tests, and each was checked in the browser.
+
 ## Delivered early: local saving and skipping the night
 
 Requested by the player ahead of Phase 9; built between 6b and 6c.
@@ -441,6 +840,9 @@ Requested by the player ahead of Phase 9; built between 6b and 6c.
   two seconds. It is a simulation command, so the night is simulated in full (meals,
   heating, frost, births) — only faster — and works the same on the game server. Pausing
   stops it.
+- **Auto-skip** (added after 6c, save version 4, protocol 11): an "Every night" box beside
+  the clock skips every night from then on, until it is unticked. Pausing still stops the
+  current night's skip.
 - **Protocol 8, data version 8**: `skipNight` command, `clock.skipping`,
   `timing.nightSkipTicksPerSecond`.
 - **Tests**: save round-trip and continued play, refused saves, worker save/load messages,

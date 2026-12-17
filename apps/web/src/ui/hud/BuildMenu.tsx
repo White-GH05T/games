@@ -2,7 +2,8 @@ import { AGE_IDS, gameData, type BuildingId } from '@frontier/game-data';
 import { useHud } from '../../state/hudStore';
 import { useWorld } from '../../state/worldStore';
 import { formatAmount } from './economyModel';
-import { CATEGORY_LABELS, buildMenu, costLines, describeLevel } from './buildingModel';
+import { useMemo } from 'react';
+import { CATEGORY_LABELS, buildMenu, costLines, countByType, describeLevel } from './buildingModel';
 
 const GROUPS = buildMenu(gameData);
 
@@ -14,6 +15,8 @@ export function BuildMenu({ onChoose }: { onChoose: (type: BuildingId) => void }
   const age = useWorld((s) => s.age);
   const economy = useHud((s) => s.economy);
   const difficulty = useHud((s) => s.difficulty);
+  const buildings = useWorld((s) => s.buildings);
+  const counts = useMemo(() => countByType(buildings), [buildings]);
 
   return (
     <div className="pointer-events-none absolute inset-x-0 bottom-3 flex flex-col items-center gap-2 px-3">
@@ -34,6 +37,7 @@ export function BuildMenu({ onChoose }: { onChoose: (type: BuildingId) => void }
                   const cost = costLines(gameData, def, 1, difficulty, economy);
                   const affordable = cost.every((c) => c.affordable);
                   const locked = AGE_IDS.indexOf(def.unlockedInAge) > AGE_IDS.indexOf(age);
+                  const count = counts.get(def.id);
                   return (
                     <button
                       key={def.id}
@@ -53,7 +57,26 @@ export function BuildMenu({ onChoose }: { onChoose: (type: BuildingId) => void }
                       }`}
                     >
                       <div className="flex items-baseline justify-between gap-2">
-                        <span className="font-medium text-ink">{def.name}</span>
+                        <span className="flex items-baseline gap-1.5">
+                          <span className="font-medium text-ink">{def.name}</span>
+                          {count ? (
+                            <span
+                              className="rounded-full bg-ember/20 px-1.5 font-mono text-[10px] text-ember"
+                              title={[
+                                `${count.built} built`,
+                                ...(count.underway > 0 ? [`${count.underway} being built`] : []),
+                              ].join(', ')}
+                              data-testid={`build-count-${def.id}`}
+                            >
+                              {count.built > 0 ? count.built : null}
+                              {count.underway > 0 ? (
+                                <span className="text-ink-muted">
+                                  {count.built > 0 ? ' ' : ''}+{count.underway}
+                                </span>
+                              ) : null}
+                            </span>
+                          ) : null}
+                        </span>
                         <span className="text-[10px] text-ink-faint">
                           {def.footprint.width}×{def.footprint.depth}
                         </span>

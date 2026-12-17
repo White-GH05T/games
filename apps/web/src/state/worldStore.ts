@@ -1,10 +1,13 @@
 import type { AgeId, BuildingId } from '@frontier/game-data';
 import type {
   BuildingView,
+  ExpeditionView,
+  SiteView,
   PlacementResult,
   Rotation,
   SurvivorView,
   World,
+  AssaultView,
 } from '@frontier/simulation';
 import { create } from 'zustand';
 
@@ -42,8 +45,22 @@ interface WorldStore {
   /** Survivor the player clicked. */
   selectedSurvivor: number | null;
   placement: PlacementDraft | null;
+  /** Survivor about to be sent scouting: the next click on the map picks the spot. */
+  scouting: number | null;
+  /** Explored tiles (1 per explored tile), shared with the game client; see `fogRevision`. */
+  explored: Uint8Array | null;
+  /** Bumped when more of the map has been explored. */
+  fogRevision: number;
   buildMenuOpen: boolean;
   populationOpen: boolean;
+  /** Parties away on expeditions, as last sent by the simulation. */
+  expeditions: readonly ExpeditionView[];
+  expeditionsOpen: boolean;
+  /** Sites searched or being searched, as last sent by the simulation. */
+  sites: readonly SiteView[];
+  /** Parties out to clear lairs, and the lairs cleared for good. */
+  assaults: readonly AssaultView[];
+  cleared: readonly number[];
   /** Ground polygon visible on screen, in tile coordinates (for the minimap). */
   view: readonly ViewPoint[] | null;
   setWorld(world: World | null, age?: AgeId): void;
@@ -54,8 +71,14 @@ interface WorldStore {
   /** Selects a tile, a building or a survivor; selecting one clears the others. */
   setSelection(selection: Selection | null): void;
   setPlacement(placement: PlacementDraft | null): void;
+  setScouting(survivor: number | null): void;
+  setExplored(explored: Uint8Array, revision: number): void;
   toggleBuildMenu(open?: boolean): void;
   togglePopulation(open?: boolean): void;
+  setExpeditions(expeditions: readonly ExpeditionView[]): void;
+  toggleExpeditions(open?: boolean): void;
+  setSites(sites: readonly SiteView[]): void;
+  setAssaults(assaults: readonly AssaultView[], cleared: readonly number[]): void;
   setView(view: readonly ViewPoint[]): void;
 }
 
@@ -67,8 +90,16 @@ const empty = {
   selectedBuilding: null,
   selectedSurvivor: null,
   placement: null,
+  scouting: null as number | null,
+  explored: null as Uint8Array | null,
+  fogRevision: 0,
   buildMenuOpen: false,
   populationOpen: false,
+  expeditions: [] as readonly ExpeditionView[],
+  expeditionsOpen: false,
+  sites: [] as readonly SiteView[],
+  assaults: [] as readonly AssaultView[],
+  cleared: [] as readonly number[],
   view: null,
   buildings: [] as readonly BuildingView[],
   nodes: {} as Readonly<Record<number, number>>,
@@ -110,7 +141,13 @@ export const useWorld = create<WorldStore>()((set) => ({
       selectedSurvivor: selection && 'survivor' in selection ? selection.survivor : null,
     }),
   setPlacement: (placement) => set({ placement }),
+  setScouting: (scouting) => set({ scouting }),
+  setExplored: (explored, fogRevision) => set({ explored, fogRevision }),
   toggleBuildMenu: (open) => set((s) => ({ buildMenuOpen: open ?? !s.buildMenuOpen })),
   togglePopulation: (open) => set((s) => ({ populationOpen: open ?? !s.populationOpen })),
+  setExpeditions: (expeditions) => set({ expeditions }),
+  setSites: (sites) => set({ sites }),
+  setAssaults: (assaults, cleared) => set({ assaults, cleared }),
+  toggleExpeditions: (open) => set((s) => ({ expeditionsOpen: open ?? !s.expeditionsOpen })),
   setView: (view) => set({ view }),
 }));

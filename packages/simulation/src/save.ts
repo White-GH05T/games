@@ -7,7 +7,7 @@ import type { SimState } from './state.js';
  * migration from the previous version to `MIGRATIONS`, so older saves keep loading.
  * Balance changes to game data alone do not need a bump.
  */
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 12;
 
 /** A complete, restorable game: the authoritative state plus every RNG stream. */
 export interface SaveGame {
@@ -40,6 +40,163 @@ const MIGRATIONS: Readonly<Record<number, Migration>> = {
       relocateBlocked: null,
     }));
     return { ...save, state: { ...state, buildings: { ...state.buildings, list: buildings } } };
+  },
+  // 2 → 3: survivors gained health conditions and the medicine skill; meals track variety.
+  2: (save) => {
+    if (!isRecord(save.state)) return save;
+    const state = save.state as { survivors?: { list?: Record<string, unknown>[] } };
+    const list = state.survivors?.list;
+    if (!Array.isArray(list)) return save;
+    const survivors = list.map((s) => ({
+      ...s,
+      experience: { medicine: 0, ...(isRecord(s.experience) ? s.experience : {}) },
+      condition: null,
+      patientAt: null,
+    }));
+    return {
+      ...save,
+      state: {
+        ...state,
+        survivors: { ...state.survivors, list: survivors, foodsToday: [], variety: 1 },
+      },
+    };
+  },
+  // 3 → 4: the auto-skip-night setting.
+  3: (save) =>
+    isRecord(save.state) ? { ...save, state: { ...save.state, autoSkipNight: false } } : save,
+  // 4 → 5: wolf packs (none out yet).
+  4: (save) =>
+    isRecord(save.state)
+      ? {
+          ...save,
+          state: { ...save.state, wildlife: { packs: [], nextId: 1, revision: 0, rested: {} } },
+        }
+      : save,
+  // 5 → 6: the fog of war (revealed about the camp, buildings and survivors on loading)
+  // and scouting.
+  5: (save) => {
+    if (!isRecord(save.state) || !isRecord(save.state.survivors)) return save;
+    const list = Array.isArray(save.state.survivors.list) ? save.state.survivors.list : [];
+    return {
+      ...save,
+      state: {
+        ...save.state,
+        exploration: isRecord(save.state.exploration)
+          ? save.state.exploration
+          : { words: [], count: 0, layout: '' },
+        survivors: {
+          ...save.state.survivors,
+          list: list.map((s) => (isRecord(s) ? { ...s, scout: s.scout ?? null } : s)),
+        },
+      },
+    };
+  },
+  // 6 → 7: expeditions; nobody is away.
+  6: (save) => {
+    if (!isRecord(save.state)) return save;
+    return {
+      ...save,
+      state: {
+        ...save.state,
+        expeditions: isRecord(save.state.expeditions)
+          ? save.state.expeditions
+          : { list: [], nextId: 1, revision: 0 },
+      },
+    };
+  },
+  // 7 → 8: sites can be searched; none has been, and nobody is searching.
+  7: (save) => {
+    if (!isRecord(save.state)) return save;
+    const withSearch = (s: unknown) => (isRecord(s) ? { ...s, search: s.search ?? null } : s);
+    const survivors = isRecord(save.state.survivors) ? save.state.survivors : {};
+    const list = Array.isArray(survivors.list) ? survivors.list : [];
+    const expeditions = isRecord(save.state.expeditions) ? save.state.expeditions : {};
+    const parties = Array.isArray(expeditions.list) ? expeditions.list : [];
+    return {
+      ...save,
+      state: {
+        ...save.state,
+        survivors: { ...survivors, list: list.map(withSearch) },
+        expeditions: {
+          ...expeditions,
+          list: parties.map((e) =>
+            isRecord(e) && Array.isArray(e.members)
+              ? { ...e, members: e.members.map(withSearch) }
+              : e,
+          ),
+        },
+        discoveries: isRecord(save.state.discoveries)
+          ? save.state.discoveries
+          : { progress: {}, searched: {}, revision: 0 },
+      },
+    };
+  },
+  // 8 → 9: bandits raid; no band is out, and every camp is rested.
+  8: (save) => {
+    if (!isRecord(save.state)) return save;
+    return {
+      ...save,
+      state: {
+        ...save.state,
+        combat: isRecord(save.state.combat)
+          ? save.state.combat
+          : { raids: [], nextId: 1, revision: 0, rested: {} },
+      },
+    };
+  },
+  // 9 → 10: walls and watchtowers; bands out are making for no wall and plan their way
+  // again, and no tower is manned.
+  9: (save) => {
+    if (!isRecord(save.state) || !isRecord(save.state.combat)) return save;
+    const combat = save.state.combat;
+    const raids = Array.isArray(combat.raids) ? combat.raids : [];
+    return {
+      ...save,
+      state: {
+        ...save.state,
+        combat: {
+          ...combat,
+          raids: raids.map((r) => (isRecord(r) ? { breach: null, plan: '', ...r } : r)),
+          posts: isRecord(combat.posts) ? combat.posts : {},
+        },
+      },
+    };
+  },
+  // 10 → 11: survivors learn to fight; no one has any combat practice yet.
+  10: (save) => {
+    if (!isRecord(save.state) || !isRecord(save.state.survivors)) return save;
+    const survivors = save.state.survivors;
+    const list = Array.isArray(survivors.list) ? survivors.list : [];
+    return {
+      ...save,
+      state: {
+        ...save.state,
+        survivors: {
+          ...survivors,
+          list: list.map((s) =>
+            isRecord(s) && isRecord(s.experience)
+              ? { ...s, experience: { combat: 0, ...s.experience } }
+              : s,
+          ),
+        },
+      },
+    };
+  },
+  // 11 → 12: parties can clear lairs; none is out and nothing is cleared yet.
+  11: (save) => {
+    if (!isRecord(save.state) || !isRecord(save.state.combat)) return save;
+    const combat = save.state.combat;
+    return {
+      ...save,
+      state: {
+        ...save.state,
+        combat: {
+          ...combat,
+          assaults: Array.isArray(combat.assaults) ? combat.assaults : [],
+          cleared: isRecord(combat.cleared) ? combat.cleared : {},
+        },
+      },
+    };
   },
 };
 

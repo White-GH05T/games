@@ -59,12 +59,37 @@ export function buildTerrainChunk(
   };
 }
 
-/** Vertex colours for a chunk; recomputed when the season (palette) changes. */
+/** Colour of land no one has explored yet. */
+export const FOG_COLOR: Rgb = [0.085, 0.095, 0.115];
+
+/**
+ * How much of a tile corner is explored, 0–1: the share of the (up to four) tiles that
+ * meet there. Blending by corner gives the fog a soft edge one tile wide.
+ */
+export function cornerExplored(explored: Uint8Array, size: number, x: number, z: number): number {
+  let seen = 0;
+  let total = 0;
+  for (let tz = z - 1; tz <= z; tz++) {
+    if (tz < 0 || tz >= size) continue;
+    for (let tx = x - 1; tx <= x; tx++) {
+      if (tx < 0 || tx >= size) continue;
+      total++;
+      seen += explored[tz * size + tx] as number;
+    }
+  }
+  return total === 0 ? 0 : seen / total;
+}
+
+/**
+ * Vertex colours for a chunk; recomputed when the season (palette) changes or the fog
+ * of war lifts in or beside it. Without `explored`, everything is shown.
+ */
 export function terrainChunkColors(
   world: World,
   chunkX: number,
   chunkZ: number,
   palette: readonly Rgb[],
+  explored?: Uint8Array,
 ): Float32Array {
   const colors = new Float32Array(CHUNK_SIZE * CHUNK_SIZE * 16);
   const row = world.size + 1;
@@ -96,9 +121,13 @@ export function terrainChunkColors(
         ((world.elevation[i] as number) - 0.4) * 0.15 -
         Math.min(slope * 4, 0.25);
       for (let k = 0; k < 4; k++) {
-        colors[o++] = color[0] * shade;
-        colors[o++] = color[1] * shade;
-        colors[o++] = color[2] * shade;
+        // Vertices in the order the geometry lays them out: (x,z) (x+1,z) (x,z+1) (x+1,z+1).
+        const f = explored ? cornerExplored(explored, world.size, x + (k & 1), z + (k >> 1)) : 1;
+        const fog = 1 - f;
+        const dim = 0.9 + tileNoise(x, z) * 0.2;
+        colors[o++] = color[0] * shade * f + FOG_COLOR[0] * dim * fog;
+        colors[o++] = color[1] * shade * f + FOG_COLOR[1] * dim * fog;
+        colors[o++] = color[2] * shade * f + FOG_COLOR[2] * dim * fog;
         colors[o++] = 1;
       }
     }

@@ -4,18 +4,23 @@ import { nodeRemaining } from '../buildings/operations.js';
 import { calendarAt, type Calendar } from '../calendar.js';
 import { activeModifiers, factorFor } from '../economy/modifiers.js';
 import type { SimState } from '../state.js';
+import { assignPatients, bedridden, dayOfMeals } from '../survivors/health.js';
 import { assignHomes, assignJobs, harvestableNodes } from '../survivors/jobs.js';
-import { BASE_STEP, type GoalRect, type NavGrid } from '../survivors/navigation.js';
+import { timedRoute, type GoalRect, type NavGrid } from '../survivors/navigation.js';
 import { dayOfMourning, hourOfNeeds, serveMeal, welcomeNewcomers } from '../survivors/needs.js';
 import { positionAt, type Route } from '../survivors/routes.js';
 import type { Goal, Survivor, SurvivorTask } from '../survivors/survivors.js';
 import { temperatureAt, weatherKind } from '../weather/weather.js';
 import type { System, SystemContext } from './system.js';
+import { addSiteLabour, hourOfSearching } from '../exploration/sites.js';
+import { canFight, rallyTile } from '../combat/raids.js';
+import type { World } from '../world/world.js';
 
 /**
  * Survivors, every tick. Each decides where they should be from the time of day and their
  * condition (bed at night, work or the construction site during working hours, home or
- * the camp otherwise), asks for a path when that changes, and walks. Survivors at their
+ * the camp otherwise, a healer's hut while too ill to work), asks for a path when that
+ * changes, and walks. Survivors at their
  * workplace add their labour to it every tick; the building system turns that labour into
  * goods and construction on the hour. On the hour needs advance, meals are served, and
  * newcomers may arrive. Jobs and homes are reassigned whenever something changed.
@@ -39,9 +44,11 @@ export const survivorSystem: System = {
       const hour = calendar.hour;
       if (hour === 0) {
         dayOfMourning(state, ctx);
+        dayOfMeals(state);
         forgetUnreachable(state, ctx);
       }
       hourOfNeeds(state, ctx);
+      hourOfSearching(state, ctx);
       if (data.economy.needs.mealHours.includes(hour)) {
         const season = data.seasons[calendar.seasonIndex] as SeasonDef;
         const modifiers = activeModifiers(state.difficulty, season.id, data);
@@ -62,6 +69,7 @@ export const survivorSystem: System = {
       survivors.jobsDirty = false;
       assignHomes(state, ctx);
       assignJobs(state, ctx);
+      assignPatients(state, ctx);
     }
 
     const byId = new Map(state.buildings.list.map((b) => [b.id, b]));
@@ -70,8 +78,26 @@ export const survivorSystem: System = {
     // In bitter cold, anyone without work stays in.
     const freezing =
       temperatureAt(state.tick, state.weather.kind, data) < data.economy.heating.exposureC;
+    // Raiders in sight: everyone fit to fight gathers to meet them.
+    const rally = rallyTile(state);
+    // Parties out to clear lairs: member → the lair's tile.
+    const lairOf = new Map<number, number>();
+    for (const a of state.combat.assaults) {
+      const poi = ctx.world.pois[a.poi];
+      if (!poi) continue;
+      for (const id of a.members) lairOf.set(id, poi.z * ctx.world.size + poi.x);
+    }
     for (const s of survivors.list) {
-      const wanted = desiredGoal(s, calendar, data, camp, freezing);
+      // Exhaustion, illness or injury ends a scouting trip or a search.
+      if (
+        (s.scout || s.search !== null) &&
+        (s.recovering || s.patientAt !== null || bedridden(s, data))
+      ) {
+        turnBack(s, s.condition ? 'unwell' : 'exhausted', state.tick, ctx);
+      }
+      const post = rally !== null ? state.combat.posts[s.id] : undefined;
+      const lair = lairOf.get(s.id);
+      const wanted = desiredGoal(s, calendar, data, camp, freezing, ctx.world, rally, post, lair);
       if (!sameGoal(wanted, s.goal)) retarget(s, wanted, state.tick, ctx);
       if (s.route && state.tick >= s.route.arrive) {
         const { points } = s.route;
@@ -80,12 +106,16 @@ export const survivorSystem: System = {
         s.route = null;
         ctx.survivorChanged(s.id);
       }
+      if (s.scout && s.goal?.purpose === 'scout' && !s.route && !s.needsPath) {
+        scoutArrived(state, s, ctx);
+      }
       const task = currentTask(s, calendar, data);
       if (task !== s.task) {
         s.task = task;
         ctx.survivorChanged(s.id);
       }
       if (working && s.goal) addLabour(s, byId.get(s.goal.building), data);
+      if (s.task === 'searching') addSiteLabour(state, ctx, s);
     }
 
     planPaths(state, ctx, grid, byId);
@@ -106,13 +136,45 @@ function desiredGoal(
   data: GameData,
   camp: Building | undefined,
   freezing: boolean,
+  world: World,
+  rally: number | null = null,
+  /** The watchtower the survivor mans while raiders are about. */
+  post?: number,
+  /** The tile of the lair the survivor's party is out to clear. */
+  lair?: number,
 ): Goal | null {
+  const size = world.size;
   const home: Goal | null =
     s.home !== null
       ? { purpose: 'home', building: s.home, node: null }
       : camp
         ? { purpose: 'camp', building: camp.id, node: null }
         : null;
+  // Patients stay in the healer's hut, day and night, until they are well.
+  if (s.patientAt !== null) return { purpose: 'treatment', building: s.patientAt, node: null };
+  // A party out to clear a lair keeps going, day and night, until it is done.
+  if (lair !== undefined && canFight(s, data)) {
+    return { purpose: 'assault', building: -1, node: null, tile: lair };
+  }
+  // When raiders come, tower crews climb their towers and everyone else fit to fight at
+  // home goes to meet them, day or night.
+  if (post !== undefined && canFight(s, data)) {
+    return { purpose: 'defend', building: post, node: null };
+  }
+  if (rally !== null && !s.scout && s.search === null && canFight(s, data)) {
+    return { purpose: 'defend', building: -1, node: null, tile: rally };
+  }
+  // Scouts keep going until they get there, camping wherever night finds them.
+  if (s.scout) {
+    if (isNight(calendar, data)) return null;
+    return { purpose: 'scout', building: -1, node: null, tile: s.scout.z * size + s.scout.x };
+  }
+  // Searchers work through the daylight and camp on the site at night.
+  if (s.search !== null) {
+    const poi = world.pois[s.search];
+    if (!poi || isNight(calendar, data)) return null;
+    return { purpose: 'search', building: -1, node: null, tile: poi.z * size + poi.x };
+  }
   if (isNight(calendar, data) || s.recovering) return home;
   if (!isWorkTime(calendar, data)) return home;
   if (s.site !== null) return { purpose: 'build', building: s.site, node: null };
@@ -125,7 +187,52 @@ function desiredGoal(
 }
 
 const sameGoal = (a: Goal | null, b: Goal | null): boolean =>
-  a === b || (a !== null && b !== null && a.purpose === b.purpose && a.building === b.building);
+  a === b ||
+  (a !== null &&
+    b !== null &&
+    a.purpose === b.purpose &&
+    a.building === b.building &&
+    a.tile === b.tile);
+
+/**
+ * A scout reached their spot: they look around, then go back to their usual day — or, if
+ * they were sent to search a site no one has searched through yet, they start searching.
+ */
+function scoutArrived(state: SimState, s: Survivor, ctx: SystemContext): void {
+  const tick = state.tick;
+  const target = s.scout;
+  if (!target) return;
+  ctx.reveal(target.x + 0.5, target.z + 0.5, ctx.data.exploration.scoutSight);
+  s.scout = null;
+  s.goal = null;
+  if (target.poi !== undefined && !state.discoveries.searched[target.poi]) {
+    s.search = target.poi;
+    s.goal = {
+      purpose: 'search',
+      building: -1,
+      node: null,
+      tile: target.z * ctx.world.size + target.x,
+    };
+    ctx.survivorChanged(s.id);
+    return;
+  }
+  ctx.emit({ type: 'scoutArrived', tick, survivor: s.id, name: s.name, x: target.x, z: target.z });
+  ctx.survivorChanged(s.id);
+}
+
+/** A scout gives up and goes back to their usual day. */
+function turnBack(
+  s: Survivor,
+  reason: 'unreachable' | 'exhausted' | 'unwell',
+  tick: number,
+  ctx: SystemContext,
+): void {
+  s.scout = null;
+  s.search = null;
+  if (s.goal?.purpose === 'scout' || s.goal?.purpose === 'search') s.goal = null;
+  ctx.emit({ type: 'scoutTurnedBack', tick, survivor: s.id, name: s.name, reason });
+  ctx.survivorChanged(s.id);
+}
 
 function retarget(s: Survivor, goal: Goal | null, tick: number, ctx: SystemContext): void {
   if (s.route) {
@@ -140,6 +247,13 @@ function retarget(s: Survivor, goal: Goal | null, tick: number, ctx: SystemConte
 }
 
 function currentTask(s: Survivor, calendar: Calendar, data: GameData): SurvivorTask {
+  if (s.goal?.purpose === 'defend') return s.route || s.needsPath ? 'walking' : 'defending';
+  if (s.goal?.purpose === 'assault') return s.route || s.needsPath ? 'walking' : 'fighting';
+  if (s.scout) return isNight(calendar, data) ? 'sleeping' : 'scouting';
+  if (s.search !== null) {
+    if (isNight(calendar, data)) return 'sleeping';
+    return s.route || s.needsPath ? 'walking' : 'searching';
+  }
   if (s.route || s.needsPath) return 'walking';
   const goal = s.goal;
   if (!goal || sameGoal(goal, s.unreachable)) return 'idle';
@@ -152,7 +266,16 @@ function currentTask(s: Survivor, calendar: Calendar, data: GameData): SurvivorT
     case 'camp':
       return isWorkTime(calendar, data) && !s.recovering ? 'idle' : 'resting';
     case 'home':
+    case 'treatment':
       return 'resting';
+    case 'scout':
+      return 'scouting';
+    case 'search':
+      return 'searching';
+    case 'defend':
+      return 'defending';
+    case 'assault':
+      return 'fighting';
   }
 }
 
@@ -260,15 +383,41 @@ function planPaths(
     if (spent >= budget) break;
     s.needsPath = false;
     const goal = s.goal;
+    const n = grid.size;
+    const tx = Math.min(n - 1, Math.max(0, Math.floor(s.x / 1000)));
+    const tz = Math.min(n - 1, Math.max(0, Math.floor(s.z / 1000)));
+    if (
+      (goal?.purpose === 'scout' ||
+        goal?.purpose === 'search' ||
+        goal?.purpose === 'defend' ||
+        goal?.purpose === 'assault') &&
+      goal.tile !== undefined
+    ) {
+      const gx = goal.tile % n;
+      const gz = (goal.tile - gx) / n;
+      const found = ctx.pathfinder.find(
+        grid,
+        tz * n + tx,
+        grow({ x0: gx, z0: gz, x1: gx, z1: gz }, n, 1),
+        data.exploration.scoutSearchNodes,
+      );
+      spent += Math.max(1, found.expanded);
+      ctx.survivorChanged(s.id);
+      if (!found.path) {
+        if (goal.purpose === 'defend' || goal.purpose === 'assault') s.unreachable = goal;
+        else turnBack(s, 'unreachable', state.tick, ctx);
+        continue;
+      }
+      const pace = weatherKind(state.weather, data).walkSpeed;
+      s.route = makeRoute(s, found.path, null, grid, state.tick, pace, data);
+      continue;
+    }
     const building = goal ? byId.get(goal.building) : undefined;
     if (!goal || !building) {
       s.goal = null;
       ctx.survivorChanged(s.id);
       continue;
     }
-    const n = grid.size;
-    const tx = Math.min(n - 1, Math.max(0, Math.floor(s.x / 1000)));
-    const tz = Math.min(n - 1, Math.max(0, Math.floor(s.z / 1000)));
     const search = (rect: GoalRect) => {
       const found = ctx.pathfinder.find(grid, tz * n + tx, rect, data.survivors.maxSearchNodes);
       spent += Math.max(1, found.expanded);
@@ -297,11 +446,7 @@ function planPaths(
   }
 }
 
-/**
- * Turns a tile path into a timed route: through tile centres (straight runs over equal
- * ground merged), ending at the survivor's own spot. Each step takes longer on rough
- * ground, in proportion to the tile's walking cost, and longer in snow or fog.
- */
+/** A survivor's timed route along a tile path, at their walking pace. */
 function makeRoute(
   s: Survivor,
   path: readonly number[],
@@ -312,52 +457,21 @@ function makeRoute(
   pace: number,
   data: GameData,
 ): Route | null {
-  const n = grid.size;
-  const ticksPerHour = 3600 / data.timing.gameSecondsPerTick;
-  const speed = (data.survivors.walkTilesPerHour * pace * 1000) / ticksPerHour;
-  const points = [s.x, s.z];
-  const times = [0];
-  let lastDir = '';
-  let lastCost = -1;
-  const add = (x: number, z: number, cost: number, dir: string): void => {
-    const px = points[points.length - 2] as number;
-    const pz = points[points.length - 1] as number;
-    const dist = Math.sqrt((x - px) ** 2 + (z - pz) ** 2);
-    const dt = Math.round((dist * Math.max(cost, BASE_STEP) * 1000) / (BASE_STEP * speed));
-    const elapsed = (times[times.length - 1] as number) + dt;
-    if (dir !== '' && dir === lastDir && cost === lastCost && points.length > 2) {
-      points[points.length - 2] = x;
-      points[points.length - 1] = z;
-      times[times.length - 1] = elapsed;
-    } else {
-      points.push(x, z);
-      times.push(elapsed);
-    }
-    lastDir = dir;
-    lastCost = cost;
-  };
-  for (let i = 1; i < path.length; i++) {
-    const tile = path[i] as number;
-    const prev = path[i - 1] as number;
-    const x = tile % n;
-    const z = (tile - x) / n;
-    const dir = `${x - (prev % n)},${z - Math.floor(prev / n)}`;
-    add(x * 1000 + 500, z * 1000 + 500, grid.cost[tile] as number, dir);
+  const route = timedRoute(
+    { x: s.x, z: s.z },
+    path,
+    spot,
+    grid,
+    tick,
+    data.survivors.walkTilesPerHour * pace,
+    spread(s.id),
+    data,
+  );
+  if (!route.route) {
+    s.x = route.end.x;
+    s.z = route.end.z;
   }
-  const last = path[path.length - 1] as number;
-  const lastCostHere = grid.cost[last] as number;
-  const end = spot ?? {
-    x: (last % n) * 1000 + 500 + spread(s.id).dx,
-    z: Math.floor(last / n) * 1000 + 500 + spread(s.id).dz,
-  };
-  add(end.x, end.z, lastCostHere, '');
-  const total = times[times.length - 1] as number;
-  if (total === 0) {
-    s.x = end.x;
-    s.z = end.z;
-    return null;
-  }
-  return { start: tick, points, times, arrive: tick + Math.ceil(total / 1000) };
+  return route.route;
 }
 
 /** Clears every unreachable mark so paths are tried again (after the layout changed). */

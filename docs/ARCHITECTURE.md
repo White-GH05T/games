@@ -155,7 +155,10 @@ ledger roll, spoilage, heating, regrowth), `survivorSystem` (hourly needs, meals
 arrivals; job assignment when something changed; every tick each survivor's goal, arrival,
 task and labour, then budgeted path planning) and `buildingSystem` (hourly construction and
 production from the labour survivors delivered; upkeep at midnight). Weather, threats,
-research and exploration slot in with their phases.
+research slots in with its phase. `explorationSystem` (every few ticks: the fog lifts
+around survivors and, when the layout changes, buildings) runs after survivors, then
+`expeditionSystem` (parties away: a reckoning once a day and stage changes), then
+`wildlifeSystem`.
 
 ### 4.3 Commands, events, deltas
 
@@ -188,7 +191,9 @@ elapsed real time into whole ticks (capped catch-up, no spiral of death); every 
 them from its own clock. **Skipping the night** is a command too (`skipNight`, only after
 sunset): it sets `skipUntil` to the next sunrise and the runner then steps at
 `timing.nightSkipTicksPerSecond` until that tick, so the night plays out exactly as it
-would have, only faster. Pausing cancels it; clients see `clock.skipping`.
+would have, only faster. Pausing cancels it; clients see `clock.skipping`. With
+`setAutoSkipNight` on (saved with the game, `clock.autoSkip`), the simulation starts the
+skip itself at every nightfall, or on resuming at night.
 
 - `LocalWorkerHost` (`apps/web`) — offline single-player; simulation in a Web Worker so
   rendering stays smooth. The worker logic itself (`createWorkerRuntime`) lives in the
@@ -294,7 +299,8 @@ building 1, pre-placed on the world's start.
 
 `survivors/` holds the survivors (`survivors.ts`: attributes in milli-points, skills as
 milli-hours of practice, task, goal, route, job, home), routes (`routes.ts`), navigation
-(`navigation.ts`), job and home assignment (`jobs.ts`) and needs and mood (`needs.ts`).
+(`navigation.ts`), job and home assignment (`jobs.ts`), needs and mood (`needs.ts`) and
+health (`health.ts`: illness, injuries, patients and diet).
 
 - **Assignment** runs when something changed (a building finished, a target moved, someone
   died) and every hour. It is stable: survivors keep their jobs unless released (newest
@@ -319,12 +325,121 @@ milli-hours of practice, task, goal, route, job, home), routes (`routes.ts`), na
   (skill × morale × tiredness, in permille) to the building every tick; the building system
   spends it as worker-hours each hour.
 - **Needs** update hourly (hunger, thirst, energy by task, health from starvation,
-  dehydration and cold, healing); meals at set hours; happiness tends to a target and morale
-  to happiness less grief. Death removes the survivor and is sent as `departed` in the delta.
+  dehydration and cold, healing); meals at set hours, as varied as the stores allow;
+  happiness tends to a target and morale to happiness less grief. Death removes the survivor
+  and is sent as `departed` in the delta.
+- **Health** runs inside the hourly needs: work accidents for those working or building,
+  the hour of any illness or injury (harm, recovery at a pace set by bed, a healer and
+  medicine), then a roll for new illness from data-driven chances, risks and contagion
+  between people sharing a home or workplace (the `health` RNG stream). Survivors too ill
+  to work are recovering; when there is a staffed healer's hut with room they are assigned
+  to it as patients (with jobs and homes) and their goal becomes `treatment`.
 - **Immigration** at midday when there are free beds, enough supplies and good morale.
 
 Flow fields and hierarchical paths are deferred: the measured cost of A* with a shared
 budget is far inside the tick budget at 100+ survivors.
+
+**Wildlife** (`wildlife/wolves.ts`, `wildlifeSystem`, after survivors): wolf packs set out
+on the hour from dens near the camp when they have prey (a survivor outside any bed and
+ward, else a pen beyond every ward), walk routes planned on the survivors' navigation grid
+(`timedRoute` is shared), re-plan as people move, strike when within range and go home.
+Wards come from building data (`ward` tiles around the footprint). Packs are sent whole in
+deltas when the wildlife revision changes; clients interpolate their routes like survivors.
+
+**Exploration** (`exploration/fog.ts`, `explorationSystem`, after survivors): the fog of
+war is a bitset of 32-bit words in `SimState.exploration` (tile `i` is bit `i & 31` of word
+`i >> 5`), so it stays small in saves and snapshots. `ctx.reveal(x, z, r)` lifts it within a
+disc, records newly explored tiles for the next delta (`revealed`) and emits `poiSighted`
+for points of interest among them. Survivors reveal every few ticks; buildings when the
+layout key (ids and levels) changes. Placement takes an optional `explored` predicate, so
+the client's preview applies the same rule. Scouting is a survivor goal (`purpose:
+'scout'`, a target tile instead of a building) chosen before work while `survivor.scout` is
+set; at night the goal is dropped so the scout camps where they stand.
+
+**Expeditions** (`expeditions/expeditions.ts`, `expeditionSystem`): journeys beyond the
+map to destinations defined in data. Launching (a command) packs rations from the stores
+(ledger source `expeditions`) and moves the members' full survivor records out of
+`survivors.list` into the expedition, reported to clients as `departed`; every system that
+iterates survivors (meals, needs, jobs, wolves) therefore ignores them without special
+cases, and immigration counts them as holding a bed. Command handlers get `emit` and
+`survivorRemoved` in their context for this. Each expedition has a stage (`outbound`,
+`searching`, `returning`) with an end tick, and is reckoned once per day away from its
+departure tick on the `expeditions` RNG stream: rations eaten from what it carries,
+conditions running their course, a possible mishap, finds while searching, deaths, and
+turning back when someone is badly hurt or the rations would not cover the way home.
+On return the members rejoin the list (kept in id order) at the camp with the haul and
+any uneaten rations. Snapshots carry `expeditions`; deltas carry the full list when the
+expeditions revision changes.
+
+**Sites** (`exploration/sites.ts`): points of interest whose kind has a site definition in
+data (`data.sites`, so far ruins) can be searched once. The `searchSite` command reuses
+scouting: it sets `survivor.scout` with a `poi`, and on arrival the scout becomes a
+searcher (`survivor.search`, goal purpose `search`, task `searching`). Searchers work
+through the daylight and camp on the site at night; each tick of searching adds their
+efficiency to `discoveries.progress[poi]`, and on the hour they risk an injury. When the
+labour reaches the site's need, a finding is drawn by weight on the `discoveries` RNG
+stream: goods (ledger source `discoveries`, scaled by the best searcher's skill), people
+who join, an old map (`ctx.reveal` around the nearest unexplored points of interest, which
+reports them as sighted) or nothing; the site is recorded in `discoveries.searched` and
+everyone searching it goes back to their usual day. Snapshots carry `sites`; deltas carry
+them when progress moves a whole percent or a finding is made.
+
+**Territory** (`exploration/territory.ts`): the settlement's land is derived, not stored.
+Every finished building whose level has a `claim` (the camp, outposts) claims the tiles
+whose centres lie within that many tiles of its footprint's centre; `territoryOf` turns the
+claims into a mask, cached per world until the claims change (`claimsKey`). Placement takes
+it as `PlacementContext.claimed`, so new buildings, relocations and the client's preview
+all refuse unclaimed land (`outsideTerritory`). Sites still going up claim nothing, and an
+upgrade keeps its level's claim until it finishes. The simulation compares the territory
+after every tick with the last one it saw (held outside the state, and set again on load)
+and emits `territoryChanged` with the new size and the change. Clients compute the same
+mask from the buildings they hold, so neither saves nor the protocol carry it; the client
+draws its border (`borderTiles`, `TerritoryView`) on the terrain and the minimap.
+
+**Raids** (`combat/raids.ts`, `combatSystem` after wildlife): `state.combat` holds the
+bands out (`Raid`: bandit camp, raiders who set out, the band's remaining health, position
+and route like a wolf pack, stage `approaching` / `fighting` / `fleeing`, the rally tile
+and loot) and each camp's rest. On the hour a camp may send a band (`combat` RNG stream).
+Every tick bands march on the camp along the nav grid; once within the alarm range they
+set a rally tile and the survivor system gives everyone fit to fight (`canFight`) a
+`defend` tile goal. Defenders within the engage range halt the band (the rally moves onto
+it); blows are exchanged once per round. Raiders standing = remaining health ÷ a raider's
+health; the band flees at its break share. Unopposed within the loot range it takes stores
+(`takeResource`, source `raids`). Snapshots carry `raids`; deltas carry them when the
+combat revision changes.
+
+**Walls and watchtowers**: buildings with `barrier` (palisade, gate) block raiders even
+when survivors may walk through them (gates). Bands plan on a siege grid derived from the
+walking grid (cached per grid in a `WeakMap`): barrier tiles cost `wallDetour` steps and
+are marked `solid`, which the pathfinder treats as blocking diagonal corner-cutting. The
+route is cut at the first barrier tile, stored as `raid.breach`; at it the band is
+`breaching` and each round deals `wallDamage` per raider less the level's `armour`, and
+removes the building when its health runs out. `raid.plan` records the layout key the
+route was planned on, so bands re-plan when the layout changes. Levels with `tower`
+shoot once a round per crew member at the nearest band in range; `state.combat.posts`
+(survivor → tower) is filled while a rally exists, and the survivor system gives posted
+survivors a `defend` goal at their tower (a building goal, so they are not counted among
+the defenders fighting below).
+
+**Guards and arms**: `armsFor` pairs the `combat.arms` defs (best first) with how many
+fighters the stock can equip one each; in each round the defenders, in order, take them,
+and a weapon that breaks costs `perFighter` of its resource (ledger source `arms`). A
+fighter's combat level (from `experience.combat`, like other skills) adds
+`skill.hitPerLevel` to aim and `skill.damagePerLevel` to blows; each round fought adds
+`practiceFactor` rounds of practice. Guards are survivors whose job is at a building with
+the `guard` profession (production `drill`, which produces nothing); `manTowers` posts
+them before anyone else.
+
+**Clearing lairs** (`combat/assaults.ts`, also run by `combatSystem`):
+`state.combat.assaults` holds parties (`Assault`: lair, member ids, how many set out and
+were lost, stage `marching` / `fighting`, and the lair's holders as a `Foe`, rolled on the
+`combat` stream on the first tick). The survivor system gives members an `assault` tile
+goal at the lair ahead of everything but care. Members at the lair (no route, within
+`engageRange`) fight `fightRound` against the lair's `ThreatDef` — the same round as
+raids, generalised over any foe. At the break share the lair is added to
+`state.combat.cleared`, which `raidsSetOut` and `packsSetOut` skip; spoils are added with
+ledger source `spoils`. Snapshots carry `assaults` and `cleared`; deltas carry them with
+`raids` whenever the combat revision changes.
 
 ### 4.9 Saves and migrations
 

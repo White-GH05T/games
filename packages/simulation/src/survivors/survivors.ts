@@ -1,4 +1,11 @@
-import { SKILL_IDS, type GameData, type ProfessionId, type SkillId } from '@frontier/game-data';
+import {
+  SKILL_IDS,
+  type DiseaseId,
+  type GameData,
+  type ProfessionId,
+  type ResourceId,
+  type SkillId,
+} from '@frontier/game-data';
 import type { Rng } from '../rng.js';
 import type { Route } from './routes.js';
 
@@ -11,23 +18,48 @@ export const MAX_POINTS = 100 * POINTS;
  * - `walking`: on the way somewhere (see `goal`).
  * - `working` / `building`: at their job or construction site during working hours.
  * - `idle`: awake with nothing to do, waiting at the camp.
- * - `resting`: at home outside working hours, or recovering from exhaustion or illness.
- * - `sleeping`: at night; in a bed if they have a home.
+ * - `resting`: at home outside working hours, recovering from exhaustion or illness, or
+ *   in a healer's care.
+ * - `sleeping`: at night; in a bed if they have a home (a scout camps where they are).
+ * - `scouting`: out exploring, on the way to the spot they were sent to.
+ * - `searching`: searching a ruin they were sent to.
+ * - `defending`: standing with the others against raiders.
  */
-export type SurvivorTask = 'idle' | 'walking' | 'working' | 'building' | 'resting' | 'sleeping';
+export type SurvivorTask =
+  | 'idle'
+  | 'walking'
+  | 'working'
+  | 'building'
+  | 'resting'
+  | 'sleeping'
+  | 'scouting'
+  | 'searching'
+  | 'defending'
+  | 'fighting';
 
 /** Why a survivor heads somewhere; decides what they do on arrival. */
-export type GoalPurpose = 'work' | 'build' | 'home' | 'camp';
+export type GoalPurpose =
+  'work' | 'build' | 'home' | 'camp' | 'treatment' | 'scout' | 'search' | 'defend' | 'assault';
 
 export interface Goal {
   readonly purpose: GoalPurpose;
-  /** The building the goal belongs to (workplace, site, home or camp). */
+  /** The building the goal belongs to (workplace, site, home or camp); -1 for tile goals. */
   readonly building: number;
   /** For gatherers: the resource node they work at, if any. */
   readonly node: number | null;
+  /** For scouts, searchers and defenders: the tile index they head for. */
+  readonly tile?: number;
 }
 
-export type DeathCause = 'starvation' | 'dehydration' | 'cold';
+export type DeathCause =
+  'starvation' | 'dehydration' | 'cold' | 'injury' | 'wolves' | 'raiders' | DiseaseId;
+
+/** An illness or injury a survivor is recovering from. */
+export interface Condition {
+  readonly kind: DiseaseId | 'injury';
+  /** Milli-hours of recovery still needed; rest and treatment shorten it. */
+  left: number;
+}
 
 export interface Survivor {
   readonly id: number;
@@ -66,6 +98,17 @@ export interface Survivor {
   efficiency: number;
   /** What last harmed the survivor's health, reported if they die. */
   harm: DeathCause | null;
+  /** Illness or injury, if any. */
+  condition: Condition | null;
+  /** Healer's hut the survivor is a patient at. */
+  patientAt: number | null;
+  /**
+   * The tile the survivor was sent to, until they reach it or turn back; with `poi`, a
+   * site they are to search once there.
+   */
+  scout: { x: number; z: number; poi?: number } | null;
+  /** The point of interest the survivor is searching, once there. */
+  search: number | null;
 }
 
 export interface SurvivorsState {
@@ -81,6 +124,10 @@ export interface SurvivorsState {
   lastArrivalDay: number;
   /** Building layout the unreachable flags were judged against. */
   layout: string;
+  /** Kinds of food served today. */
+  foodsToday: ResourceId[];
+  /** Kinds of food served yesterday: the diet everyone's mood and health follow. */
+  variety: number;
 }
 
 /** What clients receive about a survivor. */
@@ -107,6 +154,12 @@ export interface SurvivorView {
   readonly z: number;
   readonly route: Route | null;
   readonly efficiency: number;
+  readonly condition: { readonly kind: DiseaseId | 'injury'; readonly left: number } | null;
+  readonly patientAt: number | null;
+  /** The tile the survivor is out scouting toward. */
+  readonly scout: { readonly x: number; readonly z: number; readonly poi?: number } | null;
+  /** The point of interest the survivor is searching. */
+  readonly search: number | null;
 }
 
 export const toPoints = (value: number): number => Math.round(value * POINTS);
@@ -136,6 +189,8 @@ export function createSurvivorsState(): SurvivorsState {
     cold: false,
     lastArrivalDay: 0,
     layout: '',
+    foodsToday: [],
+    variety: 1,
   };
 }
 
@@ -187,6 +242,10 @@ export function spawnSurvivor(
     recovering: false,
     efficiency: 1000,
     harm: null,
+    condition: null,
+    patientAt: null,
+    scout: null,
+    search: null,
   };
   state.list.push(survivor);
   state.jobsDirty = true;
@@ -213,10 +272,14 @@ export function survivorView(survivor: Survivor, data: GameData): SurvivorView {
     site: survivor.site,
     home: survivor.home,
     task: survivor.task,
-    destination: survivor.goal?.building ?? null,
+    destination: survivor.goal && survivor.goal.building >= 0 ? survivor.goal.building : null,
     x: survivor.x,
     z: survivor.z,
     route: survivor.route,
     efficiency: survivor.efficiency,
+    condition: survivor.condition ? { ...survivor.condition } : null,
+    patientAt: survivor.patientAt,
+    scout: survivor.scout ? { ...survivor.scout } : null,
+    search: survivor.search,
   };
 }

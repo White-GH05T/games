@@ -34,10 +34,16 @@ export const SOURCE_LABELS: Record<FlowSource, string> = {
   meals: 'Meals',
   heating: 'Heating',
   livestock: 'Livestock feed',
+  treatment: 'Treating the sick',
   spoilage: 'Spoilage',
   construction: 'Construction',
   maintenance: 'Maintenance',
   demolition: 'Demolition refunds',
+  expeditions: 'Expeditions',
+  discoveries: 'Searched ruins',
+  raids: 'Taken by raiders',
+  arms: 'Arms broken in fighting',
+  spoils: 'Spoils of cleared lairs',
   overflow: 'No storage room',
 };
 

@@ -87,7 +87,11 @@ describe('fields', () => {
         let sum = 0;
         for (let dz = 0; dz < 4; dz++)
           for (let dx = 0; dx < 4; dx++) sum += fertility(x + dx, z + dz);
-        if (sum / 16 < gameData.farming.minFertility && sim.checkPlacement('shelter', x, z, 0).ok) {
+        // Shelters (2×2) fit in all four quarters: the ground is buildable and explored.
+        const fits = [0, 2].every((dz) =>
+          [0, 2].every((dx) => sim.checkPlacement('shelter', x + dx, z + dz, 0).ok),
+        );
+        if (sum / 16 < gameData.farming.minFertility && fits) {
           poor = { x, z };
         }
       }

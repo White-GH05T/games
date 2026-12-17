@@ -11,7 +11,7 @@ import {
 
 const amount = z.number().positive().max(10_000);
 /** Whole (or fractional) units of resources, e.g. a construction cost. */
-const ResourceAmountsSchema = z.partialRecord(z.enum(RESOURCE_IDS), amount);
+export const ResourceAmountsSchema = z.partialRecord(z.enum(RESOURCE_IDS), amount);
 export type ResourceAmounts = z.infer<typeof ResourceAmountsSchema>;
 
 /** Harvests resource nodes (trees, rocks, bushes, fish) within a radius. Nodes run out. */
@@ -78,12 +78,38 @@ const HusbandryProductionSchema = z.strictObject({
   slaughter: ResourceAmountsSchema,
 });
 
+/**
+ * Treats the sick and those too ill or hurt to work: patients rest here, suffer less while
+ * a healer looks after them, and recover faster when there is medicine.
+ */
+const CareProductionSchema = z.strictObject({
+  type: z.literal('care'),
+  /** Beds for patients. */
+  patients: z.number().int().min(1).max(50),
+  /** Recovery speed for a patient given medicine (1 = on one's feet). */
+  recoveryFactor: z.number().min(1).max(10),
+  /** Share of an illness's harm a patient in a healer's care still suffers. */
+  harmFactor: z.number().min(0).max(1),
+  /** Medicine each treated patient uses per day. */
+  medicinePerPatientPerDay: z.number().min(0).max(10),
+});
+
+/**
+ * Guards drill: their work trains them for fighting (nothing is produced), and when
+ * raiders come they are first up the watchtowers.
+ */
+const DrillProductionSchema = z.strictObject({
+  type: z.literal('drill'),
+});
+
 export const ProductionDefSchema = z.discriminatedUnion('type', [
   GatherProductionSchema,
   CollectProductionSchema,
   CraftProductionSchema,
   FarmProductionSchema,
   HusbandryProductionSchema,
+  CareProductionSchema,
+  DrillProductionSchema,
 ]);
 export type ProductionDef = z.infer<typeof ProductionDefSchema>;
 
@@ -108,6 +134,32 @@ export const BuildingLevelSchema = z.strictObject({
   /** Consumed every midnight; unpaid maintenance wears the building down. */
   maintenancePerDay: ResourceAmountsSchema,
   production: ProductionDefSchema.optional(),
+  /** Tiles around the building that wild animals keep away from (a fire, light, noise). */
+  ward: z.number().int().min(1).max(30).optional(),
+  /** How far (tiles, from the footprint's edge) the building sees through the fog of war. */
+  sight: z.number().int().min(0).max(40).optional(),
+  /**
+   * Land the finished building claims for the settlement: every tile whose centre lies
+   * within this many tiles of the footprint's centre. New buildings may only go up on
+   * claimed land.
+   */
+  claim: z.number().int().min(1).max(256).optional(),
+  /** Barriers: share of each raider's blow the finished building shrugs off. */
+  armour: z.number().min(0).max(0.95).optional(),
+  /** A watchtower: its crew shoot at raiders within range once a fighting round. */
+  tower: z
+    .strictObject({
+      /** Survivors who climb it when raiders come. */
+      crew: z.number().int().min(1).max(10),
+      /** Tiles from the footprint's centre. */
+      range: z.number().int().min(1).max(30),
+      /** Chance per round that a shot finds a raider. */
+      hitChance: z.number().min(0).max(1),
+      damage: z
+        .strictObject({ min: z.number().min(0).max(200), max: z.number().min(0).max(200) })
+        .refine((r) => r.min <= r.max, { message: 'min must not exceed max' }),
+    })
+    .optional(),
 });
 export type BuildingLevel = z.infer<typeof BuildingLevelSchema>;
 
@@ -129,6 +181,11 @@ export const BuildingDefSchema = z.strictObject({
   profession: z.enum(PROFESSION_IDS).optional(),
   /** Survivors may walk across the footprint (open camps and yards). */
   walkable: z.boolean().optional(),
+  /**
+   * Raiders cannot cross it (even a gate survivors walk through): they must break it down
+   * or go round.
+   */
+  barrier: z.boolean().optional(),
   placement: z.strictObject({
     /** Requires a water tile within this many tiles of the footprint. */
     nearWater: z.number().int().min(1).max(20).optional(),

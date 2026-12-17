@@ -76,13 +76,18 @@ pnpm --filter @frontier/web dev
 | Pause / resume     | Space                                      |
 | Speed 1× / 2× / 4× | 1 / 2 / 3                                  |
 | Skip the night     | N, or "Skip night" beside the clock        |
+| Skip every night   | Tick "Every night" beside the clock        |
 | Inspect            | Click a survivor, tile or building         |
+| Send a scout       | Select a survivor, "Send scouting…", click |
+| Search a ruin      | The same, then click a ruin you have found |
 | Ledger             | L                                          |
 | Population list    | P                                          |
+| Expeditions        | X, or "Expeditions" in the resource bar    |
 | Build menu         | B                                          |
+| Claim more land    | Build an Outpost near the golden border    |
 | Rotate building    | R (while placing)                          |
 | Place building     | Click; Shift+click to place several        |
-| Cancel placement   | Esc or right-click                         |
+| Cancel placement   | Esc or right-click (also cancels scouting) |
 | Menu (save, exit)  | Esc                                        |
 
 Single-player games save to this browser: from the menu, on exit and automatically every

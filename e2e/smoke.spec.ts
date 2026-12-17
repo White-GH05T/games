@@ -72,9 +72,31 @@ test('world: tiles can be inspected and the minimap moves the camera', async ({ 
 
   const canvas = page.getByTestId('game-canvas');
   const box = (await canvas.boundingBox())!;
-  // The camera starts centred on the survivor camp: clicking it shows the building.
-  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  // The camera starts centred on the survivor camp: clicking it shows the building. Idle
+  // survivors wait around the camp fire and a click on one selects them instead, so this
+  // tries a few points on the camp's footprint until one lands on the camp itself.
   const panel = page.getByTestId('building-panel');
+  const cx = box.x + box.width / 2;
+  const cy = box.y + box.height / 2;
+  const spots = [
+    [0, 0],
+    [-30, 0],
+    [30, 0],
+    [0, -12],
+    [0, 12],
+  ] as const;
+  let selected = false;
+  for (const [dx, dy] of spots) {
+    await page.mouse.click(cx + dx, cy + dy);
+    selected = await panel.waitFor({ timeout: 1_500 }).then(
+      () => true,
+      () => false,
+    );
+    if (selected) break;
+    // Clear whatever was selected (a survivor) before the next try.
+    await page.keyboard.press('Escape');
+  }
+  expect(selected).toBe(true);
   await expect(panel).toContainText('Survivor camp');
   await page.keyboard.press('Escape');
   await expect(panel).toBeHidden();
@@ -84,6 +106,27 @@ test('world: tiles can be inspected and the minimap moves the camera', async ({ 
   const inspector = page.getByTestId('tile-inspector');
   await expect(inspector).toBeVisible();
   await expect(inspector).toContainText('Tile');
+  await page.keyboard.press('Escape');
+
+  // Land near the camp is the settlement's own (a click may land on a survivor instead).
+  const territory = inspector.getByTestId('tile-territory');
+  let inspected = false;
+  for (const [dx, dy] of [
+    [-0.18, 0.12],
+    [0.18, -0.12],
+    [-0.15, -0.15],
+    [0.15, 0.15],
+  ] as const) {
+    await page.mouse.click(cx + box.width * dx, cy + box.height * dy);
+    inspected = await territory.waitFor({ timeout: 1_500 }).then(
+      () => true,
+      () => false,
+    );
+    if (inspected) break;
+    await page.keyboard.press('Escape');
+  }
+  expect(inspected).toBe(true);
+  await expect(territory).toHaveText('Yours');
 
   // Escape clears the selection before it opens the menu.
   await page.keyboard.press('Escape');
@@ -179,6 +222,10 @@ test('construction: place a building, watch it built, then put it to work', asyn
 
   await page.keyboard.press('KeyB');
   await expect(page.getByTestId('build-menu')).toBeVisible();
+  // The menu counts what is already built; there is no woodcutter's hut yet.
+  await expect(page.getByTestId('build-count-woodcutter')).toHaveCount(0);
+  // Outposts claim more land to build on.
+  await expect(page.getByTestId('build-outpost')).toContainText('Outpost');
   await page.getByTestId('build-woodcutter').click();
   const hint = page.getByTestId('placement-hint');
   await expect(hint).toBeVisible();
@@ -213,6 +260,10 @@ test('construction: place a building, watch it built, then put it to work', asyn
   const panel = page.getByTestId('building-panel');
   await expect(panel).toContainText("Woodcutter's hut");
   await expect(page.getByTestId('building-construction')).toBeVisible();
+  // The menu now shows one woodcutter's hut going up.
+  await page.keyboard.press('KeyB');
+  await expect(page.getByTestId('build-count-woodcutter')).toHaveText('+1');
+  await page.keyboard.press('KeyB');
 
   // Idle survivors build it during working hours; on completion it takes on workers.
   await page.getByRole('button', { name: '4×' }).click();
@@ -252,10 +303,84 @@ test('survivors: list the population and inspect one', async ({ page }) => {
   await expect(page.getByTestId('survivor-name')).toHaveText(name);
   await expect(page.getByTestId('survivor-profession')).toHaveText('Labourer');
   await expect(page.getByTestId('survivor-needs').locator('li')).toHaveCount(6);
-  await expect(page.getByTestId('survivor-skills').locator('li')).toHaveCount(9);
+  await expect(page.getByTestId('survivor-skills').locator('li')).toHaveCount(11);
 
   await page.keyboard.press('Escape'); // closes the list
   await expect(population).toBeHidden();
   await page.keyboard.press('Escape'); // then the selection
   await expect(panel).toBeHidden();
+});
+
+test('exploration: the fog of war hides the land until a scout explores it', async ({ page }) => {
+  test.setTimeout(120_000);
+  await startGame(page, { seed: 'fog-demo' });
+  await page.getByTestId('pause-button').click();
+  const box = (await page.getByTestId('game-canvas').boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  for (let i = 0; i < 3; i++) {
+    await page.mouse.wheel(0, 300);
+    await page.waitForTimeout(150);
+  }
+  const far = { x: box.x + box.width * 0.3, y: box.y + box.height * 0.6 };
+
+  // Land beyond the camp's surroundings is unexplored.
+  await page.mouse.click(far.x, far.y);
+  await expect(page.getByTestId('tile-unexplored')).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  // Send a survivor scouting there.
+  await page.keyboard.press('KeyP');
+  await page.getByTestId('population-row').first().click();
+  await page.keyboard.press('KeyP');
+  await page.getByTestId('survivor-scout').click();
+  await expect(page.getByTestId('scout-hint')).toBeVisible();
+  await page.mouse.click(far.x, far.y);
+  await expect(page.getByTestId('scout-hint')).toBeHidden();
+  await page.getByRole('button', { name: '1×' }).click();
+  await expect(page.getByTestId('survivor-task')).toContainText('Scouting the land to the');
+  await expect(page.getByTestId('survivor-recall')).toBeVisible();
+
+  // Once there, the spot is explored and the scout goes back to their day.
+  await page.getByRole('button', { name: '4×' }).click();
+  await expect(page.getByTestId('survivor-scout')).toBeVisible({ timeout: 60_000 });
+  await page.getByTestId('pause-button').click();
+  await page.mouse.click(far.x, far.y);
+  await expect(page.getByTestId('tile-inspector')).toBeVisible();
+  await expect(page.getByTestId('tile-unexplored')).toHaveCount(0);
+});
+
+test('expeditions: plan a party, watch it leave, call it back home', async ({ page }) => {
+  await startGame(page, { seed: 'e2e-expedition' });
+  const survivors = Number(
+    await page.getByTestId('survivors').locator('span').last().textContent(),
+  );
+
+  await page.keyboard.press('KeyX');
+  const panel = page.getByTestId('expeditions-panel');
+  await expect(panel).toBeVisible();
+  await panel.getByTestId('destination-riverMeadows').click();
+  await expect(panel.getByTestId('expedition-days')).toHaveText('4 days');
+  await expect(panel.getByTestId('expedition-problem')).toHaveText('Choose who is to go.');
+  await expect(panel.getByTestId('expedition-launch')).toBeDisabled();
+
+  const boxes = panel.getByTestId('expedition-candidates').locator('input:not([disabled])');
+  await boxes.nth(0).check();
+  await boxes.nth(1).check();
+  await expect(panel.getByTestId('expedition-launch')).toBeEnabled();
+  await panel.getByTestId('expedition-launch').click();
+
+  // The party leaves the settlement and shows as away.
+  await expect(panel.getByTestId('expedition-phase')).toHaveText(
+    'On the road to the river meadows',
+  );
+  await expect(page.getByTestId('expeditions-away')).toHaveText('2 away');
+  await expect(page.getByTestId('survivors').locator('span').last()).toHaveText(
+    String(survivors - 2),
+  );
+
+  // Called back, they come home within the hour and the settlement is whole again.
+  await panel.getByTestId('expedition-recall').click();
+  await expect(page.getByText('The party came home early')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('expeditions-away')).toHaveCount(0);
+  await expect(page.getByTestId('survivors').locator('span').last()).toHaveText(String(survivors));
 });

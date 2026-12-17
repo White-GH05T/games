@@ -1,6 +1,8 @@
-import { gameData, type BuildingId, type SeasonDef } from '@frontier/game-data';
+import { assaultNotice, sightedText } from '../ui/hud/combatModel';
+import { gameData, type BuildingId, type DiseaseId, type SeasonDef } from '@frontier/game-data';
 import { PROTOCOL_VERSION, type Command, type SimSpeed } from '@frontier/shared';
 import {
+  buildingSight,
   calendarAt,
   gameSecondsAt,
   generateWorld,
@@ -14,6 +16,7 @@ import {
   type Unsubscribe,
   type WeatherView,
   type World,
+  type AssaultView,
 } from '@frontier/simulation';
 import { config } from '../config';
 import { computeDaylight } from '../render/daylight';
@@ -23,10 +26,13 @@ import { useHud } from '../state/hudStore';
 import { useSettings } from '../state/settingsStore';
 import { useWorld } from '../state/worldStore';
 import { ClockModel } from './clockModel';
+import { FogModel } from './fogModel';
 import { anchorAt, nextRotation, SettlementModel } from './placementModel';
 import { LocalWorkerHost } from './hosts/LocalWorkerHost';
 import { listSaves, readSave, writeSave } from './saves';
 import { RemoteHost } from './hosts/RemoteHost';
+import { haulText, mishapNotice, returnNotice } from '../ui/hud/expeditionModel';
+import { searchableSiteAt, searchNotice } from '../ui/hud/siteModel';
 
 /** HUD refresh interval. The HUD shows minutes; it never needs per-frame updates. */
 const HUD_INTERVAL_MS = 250;
@@ -38,6 +44,12 @@ const SUITABILITY_STEP = 6;
 
 const seasonName = (id: string): string => gameData.seasons.find((s) => s.id === id)?.name ?? id;
 const buildingName = (type: BuildingId): string => gameData.buildings[type].name;
+const lowerFirst = (text: string): string => text.charAt(0).toLowerCase() + text.slice(1);
+/** "Ada", "Ada and Bram", "Ada, Bram and Cora". */
+const listNames = (names: readonly string[]): string =>
+  names.length <= 1
+    ? (names[0] ?? 'No one')
+    : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 
 const sameCheck = (a: PlacementResult | null, b: PlacementResult): boolean =>
   a !== null && a.ok === b.ok && (a.ok || (!b.ok && a.reason === b.reason));
@@ -80,6 +92,8 @@ export class GameClient {
   private disposed = false;
   /** Day on which each shortage was last announced; one warning per need per day. */
   private readonly shortageNotified = new Map<NeedId, number>();
+  /** Cases of each illness on the current day, to announce outbreaks once. */
+  private readonly illnessToday = new Map<DiseaseId, { day: number; count: number }>();
   private difficulty: SimSnapshot['difficulty'] = 'normal';
   private settlement: SettlementModel | null = null;
   private world: World | null = null;
@@ -94,6 +108,11 @@ export class GameClient {
   private settlementRevision = 0;
   /** What the placement overlay currently shows ('' when hidden). */
   private suitabilityKey = '';
+  private fog: FogModel | null = null;
+  /** Revision of the fog last handed to the HUD (the minimap). */
+  private fogShown = -1;
+  /** What each building sees through the fog, for showing wolves only where seen. */
+  private buildingSights: { x: number; z: number; r: number }[] = [];
 
   private constructor(private readonly host: SimulationHost) {}
 
@@ -153,6 +172,12 @@ export class GameClient {
     this.world = world;
     useWorld.getState().setWorld(world, snapshot.age);
     this.settlement = new SettlementModel(world, gameData, snapshot.age);
+    const fog = new FogModel(world.size);
+    fog.load(snapshot.explored);
+    this.fog = fog;
+    this.settlement.setExplored(fog.explored);
+    useWorld.getState().setExplored(fog.explored, fog.revision);
+    this.fogShown = fog.revision;
 
     hud.setLoading('Building terrain…');
     await nextFrame();
@@ -168,9 +193,15 @@ export class GameClient {
       onClick: (click) => this.handleClick(click),
     });
     if (this.disposed) return;
+    this.renderer.worldView.setExplored(fog.explored, null);
     this.applyBuildings(snapshot.buildings);
     this.applyNodes(snapshot.nodes);
     this.applySurvivors(snapshot.survivors, []);
+    this.renderer.wolvesView.sync(snapshot.packs);
+    this.renderer.raidersView.sync(snapshot.raids);
+    useWorld.getState().setExpeditions(snapshot.expeditions);
+    useWorld.getState().setSites(snapshot.sites);
+    this.applyAssaults(snapshot.assaults, snapshot.cleared);
 
     const clock = new ClockModel(
       snapshot,
@@ -192,6 +223,12 @@ export class GameClient {
         if (delta.buildings) this.applyBuildings(delta.buildings);
         if (delta.nodes) this.applyNodes(delta.nodes);
         if (delta.weather) this.applyWeather(delta.weather);
+        if (delta.packs) this.renderer?.wolvesView.sync(delta.packs);
+        if (delta.raids) this.renderer?.raidersView.sync(delta.raids);
+        if (delta.revealed) this.applyRevealed(delta.revealed);
+        if (delta.expeditions) useWorld.getState().setExpeditions(delta.expeditions);
+        if (delta.sites) useWorld.getState().setSites(delta.sites);
+        if (delta.assaults && delta.cleared) this.applyAssaults(delta.assaults, delta.cleared);
         if (delta.survivors || delta.departed) {
           this.applySurvivors(delta.survivors ?? [], delta.departed ?? []);
         }
@@ -217,6 +254,8 @@ export class GameClient {
       renderer.applyDaylight(computeDaylight(hour, season));
       renderer.setSeason(season.id);
       renderer.survivorsView.update(tick, dt);
+      renderer.wolvesView.update(tick, dt, (x, z) => this.seen(x, z));
+      renderer.raidersView.update(tick, dt, (x, z) => this.seen(x, z));
 
       if (now - lastHud >= HUD_INTERVAL_MS) {
         lastHud = now;
@@ -227,6 +266,10 @@ export class GameClient {
         useHud.getState().setTime(clock.current, calendar);
         useWorld.getState().setView(renderer.viewFootprint());
         this.refreshSuitability();
+        if (this.fog && this.fog.revision !== this.fogShown) {
+          this.fogShown = this.fog.revision;
+          useWorld.getState().setExplored(this.fog.explored, this.fog.revision);
+        }
       }
       if (useSettings.getState().showFps && now - lastFps >= FPS_INTERVAL_MS) {
         lastFps = now;
@@ -234,6 +277,12 @@ export class GameClient {
       }
     });
     useHud.getState().setRunning(renderer.backendName);
+  }
+
+  /** Parties out to clear lairs, and lairs cleared for good (no longer drawn). */
+  private applyAssaults(assaults: readonly AssaultView[], cleared: readonly number[]): void {
+    useWorld.getState().setAssaults(assaults, cleared);
+    this.renderer?.worldView.setCleared(new Set(cleared));
   }
 
   send(command: Command): void {
@@ -290,9 +339,28 @@ export class GameClient {
     this.selectSurvivor(id);
   }
 
+  /** Enters scouting mode: the next click on the map sends the survivor there. */
+  startScouting(survivor: number): void {
+    const world = useWorld.getState();
+    if (world.placement) this.cancelPlacement();
+    world.toggleBuildMenu(false);
+    world.setScouting(survivor);
+    this.refreshPointer();
+  }
+
+  cancelScouting(): void {
+    useWorld.getState().setScouting(null);
+    this.refreshPointer();
+  }
+
+  recallScout(survivor: number): void {
+    this.send({ type: 'recallScout', survivor });
+  }
+
   /** Enters placement mode: the building follows the pointer until placed or cancelled. */
   startPlacement(type: BuildingId): void {
     const world = useWorld.getState();
+    world.setScouting(null);
     world.setSelection(null);
     world.setPlacement({ type, rotation: world.placement?.rotation ?? 0, at: null, check: null });
     this.refreshPointer();
@@ -335,6 +403,11 @@ export class GameClient {
   }
 
   /** Fast-forwards to sunrise (only at night). */
+  /** Skips every night automatically (and the current one, if it is night). */
+  setAutoSkipNight(enabled: boolean): void {
+    this.send({ type: 'setAutoSkipNight', enabled });
+  }
+
   skipNight(): void {
     this.send({ type: 'skipNight' });
   }
@@ -441,18 +514,216 @@ export class GameClient {
         break;
       }
       case 'survivorDied': {
-        const causes = {
+        const causes: Record<string, string> = {
           starvation: 'starved',
           dehydration: 'died of thirst',
           cold: 'died of cold',
-        } as const;
+          injury: 'died of their injuries',
+          wolves: 'was killed by wolves',
+          raiders: 'was killed by raiders',
+        };
+        const cause =
+          causes[event.cause] ??
+          `died of ${gameData.diseases[event.cause as DiseaseId].name.toLowerCase()}`;
         notify({
           tone: 'warning',
-          title: `${event.name} ${causes[event.cause]}`,
+          title: `${event.name} ${cause}`,
           body: 'The settlement mourns. Morale has fallen.',
         });
         break;
       }
+      case 'fellIll': {
+        // One notice for the first case of the day, and one when it becomes an outbreak.
+        const disease = gameData.diseases[event.disease];
+        const { day } = calendarAt(event.tick, gameData);
+        const seen = this.illnessToday.get(event.disease);
+        const count = seen?.day === day ? seen.count + 1 : 1;
+        this.illnessToday.set(event.disease, { day, count });
+        if (count === 1) {
+          notify({
+            tone: 'warning',
+            title: `${event.name} has ${disease.name.toLowerCase()}`,
+            body: event.caught
+              ? `Caught from someone they live or work with. ${disease.description}`
+              : disease.description,
+          });
+        } else if (count === 3) {
+          notify({
+            tone: 'warning',
+            title: `${disease.name} is spreading`,
+            body: "Several have fallen ill today. Keep everyone warm, fed and housed, and the sick in a healer's care.",
+          });
+        }
+        break;
+      }
+      case 'injured':
+        notify({
+          tone: 'warning',
+          title: `${event.name} was hurt at work`,
+          body: "They must rest for a few days. A healer's hut with medicine speeds recovery.",
+        });
+        break;
+      case 'poiSighted': {
+        const kind = gameData.poiKinds[event.kind];
+        notify({
+          tone: kind.dangerous ? 'warning' : 'highlight',
+          title: `${kind.name} found`,
+          body: kind.dangerous
+            ? `${kind.description} Keep people away from it.`
+            : `${kind.description} There may be something to find there.`,
+        });
+        break;
+      }
+      case 'scoutArrived':
+        notify({
+          tone: 'info',
+          title: `${event.name} has scouted the land`,
+          body: 'They are heading back to their work.',
+        });
+        break;
+      case 'scoutTurnedBack':
+        notify({
+          tone: 'warning',
+          title: `${event.name} turned back`,
+          body:
+            event.reason === 'unreachable'
+              ? 'There is no way to walk there.'
+              : event.reason === 'exhausted'
+                ? 'Too tired to go on, they are going home to rest.'
+                : 'They are unwell and are coming home.',
+        });
+        break;
+      case 'siteSearched':
+        notify(searchNotice(gameData, event));
+        break;
+      case 'expeditionDeparted': {
+        const place = gameData.expeditions.destinations[event.destination].name;
+        notify({
+          tone: 'info',
+          title: `The party sets out for ${lowerFirst(place)}`,
+          body: `${listNames(event.names)} will be away for days. Track them in Expeditions (X).`,
+        });
+        break;
+      }
+      case 'expeditionArrived':
+        notify({
+          tone: 'info',
+          title: `The party reached ${lowerFirst(gameData.expeditions.destinations[event.destination].name)}`,
+          body: 'They have begun searching.',
+        });
+        break;
+      case 'expeditionMishap':
+        if (event.mishap !== 'delay') {
+          notify({
+            tone: 'warning',
+            title: 'Trouble on the expedition',
+            body: `${mishapNotice(event)}.`,
+          });
+        }
+        break;
+      case 'expeditionTurnedBack':
+        if (event.reason !== 'recalled') {
+          notify({
+            tone: 'warning',
+            title: 'The party has turned back',
+            body:
+              event.reason === 'supplies'
+                ? 'Their rations are running short.'
+                : 'Someone is badly hurt.',
+          });
+        }
+        break;
+      case 'expeditionReturned':
+        notify(returnNotice(gameData, event));
+        break;
+      case 'expeditionLost':
+        notify({
+          tone: 'warning',
+          title: 'An expedition was lost',
+          body: `${listNames(event.names)} never came back from ${lowerFirst(gameData.expeditions.destinations[event.destination].name)}.`,
+        });
+        break;
+      case 'wolvesSighted':
+        notify({
+          tone: 'warning',
+          title: 'Wolves are hunting',
+          body:
+            event.prey === 'herd'
+              ? `A pack of ${event.size} is after the animals in an unguarded pen. A watchfire nearby keeps wolves away.`
+              : `A pack of ${event.size} is after someone out in the open. Wolves will not come near the camp fire or a watchfire.`,
+        });
+        break;
+      case 'wolfAttack':
+        if (event.prey === 'herd') {
+          notify({
+            tone: 'warning',
+            title: `Wolves took ${event.animals === 1 ? 'an animal' : `${event.animals} animals`}`,
+            body: 'Build a watchfire beside the pen to guard it.',
+          });
+        } else if (!event.killed) {
+          notify({
+            tone: 'warning',
+            title: `${event.name} was attacked by wolves`,
+            body: 'Badly hurt, they must rest for days. Watchfires make work far from the camp safer.',
+          });
+        }
+        break;
+      case 'raidersSighted':
+        notify({
+          tone: 'warning',
+          title: `Raiders! A band of ${event.size} is coming`,
+          body: sightedText(gameData, useHud.getState().economy?.stock),
+        });
+        break;
+      case 'raidEnded': {
+        const fell = event.fallen === 0 ? '' : ` ${event.fallen} of them fell.`;
+        if (event.outcome === 'repelled') {
+          notify({
+            tone: 'highlight',
+            title: 'The raiders were driven off',
+            body: `They ran without taking anything.${fell}`,
+          });
+        } else if (event.outcome === 'looted') {
+          const goods = haulText(gameData, event.goods);
+          notify({
+            tone: 'warning',
+            title: 'Raiders looted the stores',
+            body: `${goods ? `They made off with ${goods}.` : 'They found nothing worth taking.'}${fell} With more people fit to fight, they can be stopped.`,
+          });
+        }
+        break;
+      }
+      case 'assaultEnded':
+        notify(assaultNotice(gameData, event));
+        break;
+      case 'wallBreached':
+        notify({
+          tone: 'warning',
+          title: `Raiders broke through the ${gameData.buildings[event.buildingType].name.toLowerCase()}`,
+          body: 'The way in is open. Rebuild it once they are gone; stone walls and braced gates hold out longer, and watchtowers shoot at bands hacking at the walls.',
+        });
+        break;
+      case 'territoryChanged':
+        notify(
+          event.change > 0
+            ? {
+                tone: 'highlight',
+                title: 'Your territory grows',
+                body: `${event.change} more tiles are yours to build on (${event.tiles} in all). The golden line marks the border.`,
+              }
+            : {
+                tone: 'warning',
+                title: 'Your territory shrinks',
+                body: `${-event.change} tiles are no longer claimed. Buildings there stay, but nothing new can go up.`,
+              },
+        );
+        break;
+      case 'wolvesDrivenOff':
+        notify({ tone: 'info', title: 'Wolves driven off', body: 'The fires kept them at bay.' });
+        break;
+      case 'recovered':
+        // Visible on the survivor; recoveries are good news but not worth a notice each.
+        break;
       case 'survivorsArrived': {
         const names = event.names;
         const who =
@@ -533,10 +804,41 @@ export class GameClient {
     );
   }
 
+  /** Newly explored tiles: lifts the fog on the map and in placement checks. */
+  private applyRevealed(tiles: readonly number[]): void {
+    const fog = this.fog;
+    if (!fog) return;
+    const fresh = fog.reveal(tiles);
+    if (fresh.length === 0) return;
+    this.renderer?.worldView.setExplored(fog.explored, fresh);
+    this.settlementRevision++;
+    this.refreshPointer();
+  }
+
+  /**
+   * Whether someone can see a spot (tile coordinates) right now: near a survivor (farther
+   * for scouts) or within a building's sight.
+   */
+  private seen(x: number, z: number): boolean {
+    for (const b of this.buildingSights) {
+      if ((b.x - x) ** 2 + (b.z - z) ** 2 <= b.r * b.r) return true;
+    }
+    const renderer = this.renderer;
+    if (!renderer) return false;
+    const { survivorSight, scoutSight } = gameData.exploration;
+    for (const s of renderer.survivorsView.positions()) {
+      const r = this.survivors.get(s.id)?.scout ? scoutSight : survivorSight;
+      if ((s.x - x) ** 2 + (s.z - z) ** 2 <= r * r) return true;
+    }
+    return false;
+  }
+
   private applyBuildings(buildings: readonly BuildingView[]): void {
     const settlement = this.settlement;
     if (!settlement) return;
+    this.buildingSights = buildings.map((b) => buildingSight(b, gameData));
     settlement.setBuildings(buildings);
+    this.renderer?.setTerritory(settlement.territory.mask, settlement.territory.key);
     this.settlementRevision++;
     useWorld.getState().setBuildings(buildings);
     this.renderer?.buildingsView.sync(buildings);
@@ -581,6 +883,31 @@ export class GameClient {
       else this.place(click.shift);
       return;
     }
+    if (world.scouting !== null) {
+      if (!click.secondary && click.tile !== null && settlement) {
+        const size = settlement.world.size;
+        // A click on a ruin that has been found sends them to search it.
+        const site = searchableSiteAt(
+          settlement.world,
+          gameData,
+          click.tile,
+          world.explored,
+          world.sites,
+        );
+        if (site) {
+          this.send({ type: 'searchSite', survivor: world.scouting, poi: site.id });
+        } else {
+          this.send({
+            type: 'scout',
+            survivor: world.scouting,
+            x: click.tile % size,
+            z: Math.floor(click.tile / size),
+          });
+        }
+      }
+      this.cancelScouting();
+      return;
+    }
     if (click.survivor !== null && !click.secondary) {
       this.selectSurvivor(world.selectedSurvivor === click.survivor ? null : click.survivor);
       return;
@@ -613,7 +940,8 @@ export class GameClient {
       z: placement.at.z,
       rotation: placement.rotation,
     });
-    if (!keepPlacing) this.cancelPlacement();
+    // Walls and gates go up a tile at a time, so placing them carries on until cancelled.
+    if (!keepPlacing && !gameData.buildings[placement.type].barrier) this.cancelPlacement();
   }
 
   /** Updates the placement preview, or the hover/selection outline, after any change. */

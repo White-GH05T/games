@@ -1,6 +1,7 @@
 import { BIOME_IDS, type GameData } from '@frontier/game-data';
 import { footprintSize, type Placed } from '../buildings/buildings.js';
 import type { World } from '../world/world.js';
+import type { Route } from './routes.js';
 
 /** Cost of an orthogonal step onto flat grass; a diagonal step costs 1.4 times as much. */
 export const BASE_STEP = 10;
@@ -14,11 +15,17 @@ export class NavGrid {
   readonly size: number;
   readonly cost: Uint8Array;
   readonly layout: string;
+  /**
+   * Tiles that are walkable at a price but still block diagonal steps past their corners
+   * (walls raiders may break through); absent for ordinary grids.
+   */
+  readonly solid: Uint8Array | null;
 
-  constructor(base: Uint8Array, size: number, layout: string) {
+  constructor(base: Uint8Array, size: number, layout: string, solid: Uint8Array | null = null) {
     this.size = size;
     this.cost = base;
     this.layout = layout;
+    this.solid = solid;
   }
 
   passable(index: number): boolean {
@@ -185,7 +192,8 @@ export class Pathfinder {
     this.ensure(grid.size);
     this.stamp++;
     const n = grid.size;
-    const { cost } = grid;
+    const { cost, solid } = grid;
+    const blocks = (i: number): boolean => cost[i] === 0 || (solid !== null && solid[i] === 1);
     const { seen, closed, g, parent, open } = this;
     const stamp = this.stamp;
     const heuristic = (index: number): number => {
@@ -226,7 +234,7 @@ export class Pathfinder {
         const c = cost[next] as number;
         if (c === 0 || closed[next] === stamp) continue;
         const diagonal = dx !== 0 && dz !== 0;
-        if (diagonal && (cost[cz * n + nx] === 0 || cost[nz * n + cx] === 0)) continue;
+        if (diagonal && (blocks(cz * n + nx) || blocks(nz * n + cx))) continue;
         const tentative = (g[current] as number) + (diagonal ? c * 1.4 : c);
         if (seen[next] === stamp && tentative >= (g[next] as number)) continue;
         seen[next] = stamp;
@@ -237,4 +245,67 @@ export class Pathfinder {
     }
     return { path: null, expanded };
   }
+}
+
+/**
+ * Turns a tile path into a timed route from `from` (milli-tiles): through tile centres
+ * (straight runs over equal ground merged), ending at `spot`, or at the last tile's centre
+ * shifted by `offset`. Each step takes longer on rough ground, in proportion to the tile's
+ * walking cost. Returns no route when the walk takes no time, with where it ends.
+ */
+export function timedRoute(
+  from: { x: number; z: number },
+  path: readonly number[],
+  spot: { x: number; z: number } | null,
+  grid: NavGrid,
+  tick: number,
+  tilesPerHour: number,
+  offset: { dx: number; dz: number },
+  data: GameData,
+): { route: Route | null; end: { x: number; z: number } } {
+  const n = grid.size;
+  const ticksPerHour = 3600 / data.timing.gameSecondsPerTick;
+  const speed = (tilesPerHour * 1000) / ticksPerHour;
+  const points = [from.x, from.z];
+  const times = [0];
+  let lastDir = '';
+  let lastCost = -1;
+  const add = (x: number, z: number, cost: number, dir: string): void => {
+    const px = points[points.length - 2] as number;
+    const pz = points[points.length - 1] as number;
+    const dist = Math.sqrt((x - px) ** 2 + (z - pz) ** 2);
+    const dt = Math.round((dist * Math.max(cost, BASE_STEP) * 1000) / (BASE_STEP * speed));
+    const elapsed = (times[times.length - 1] as number) + dt;
+    if (dir !== '' && dir === lastDir && cost === lastCost && points.length > 2) {
+      points[points.length - 2] = x;
+      points[points.length - 1] = z;
+      times[times.length - 1] = elapsed;
+    } else {
+      points.push(x, z);
+      times.push(elapsed);
+    }
+    lastDir = dir;
+    lastCost = cost;
+  };
+  for (let i = 1; i < path.length; i++) {
+    const tile = path[i] as number;
+    const prev = path[i - 1] as number;
+    const x = tile % n;
+    const z = (tile - x) / n;
+    const dir = `${x - (prev % n)},${z - Math.floor(prev / n)}`;
+    add(x * 1000 + 500, z * 1000 + 500, grid.cost[tile] as number, dir);
+  }
+  const last = path[path.length - 1] as number;
+  const lastCostHere = grid.cost[last] as number;
+  const end = spot ?? {
+    x: (last % n) * 1000 + 500 + offset.dx,
+    z: Math.floor(last / n) * 1000 + 500 + offset.dz,
+  };
+  add(end.x, end.z, lastCostHere, '');
+  const total = times[times.length - 1] as number;
+  if (total === 0) return { route: null, end };
+  return {
+    route: { start: tick, points, times, arrive: tick + Math.ceil(total / 1000) },
+    end,
+  };
 }

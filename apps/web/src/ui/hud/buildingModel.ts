@@ -4,6 +4,7 @@ import {
   STORAGE_KIND_IDS,
   type BuildingCategoryId,
   type BuildingDef,
+  type BuildingId,
   type BuildingLevel,
   type DifficultyId,
   type GameData,
@@ -23,6 +24,9 @@ export const CATEGORY_LABELS: Record<BuildingCategoryId, string> = {
   housing: 'Housing',
   gathering: 'Gathering',
   farming: 'Farming',
+  health: 'Health',
+  defence: 'Defence',
+  territory: 'Territory',
   workshop: 'Workshops',
   storage: 'Storage',
 };
@@ -136,6 +140,25 @@ const amounts = (data: GameData, values: Partial<Record<ResourceId, number>>): s
     .join(' + ');
 
 /** One line on what a level produces, per worker. */
+/** How many of a kind of building the settlement has: standing, and still going up. */
+export interface BuildingCount {
+  readonly built: number;
+  readonly underway: number;
+}
+
+/** Buildings by type: those finished at least once, and first constructions underway. */
+export function countByType(buildings: readonly BuildingView[]): Map<BuildingId, BuildingCount> {
+  const counts = new Map<BuildingId, BuildingCount>();
+  for (const b of buildings) {
+    const c = counts.get(b.type) ?? { built: 0, underway: 0 };
+    counts.set(
+      b.type,
+      b.level >= 1 ? { ...c, built: c.built + 1 } : { ...c, underway: c.underway + 1 },
+    );
+  }
+  return counts;
+}
+
 export function describeProduction(data: GameData, production: ProductionDef): string {
   switch (production.type) {
     case 'gather': {
@@ -153,6 +176,10 @@ export function describeProduction(data: GameData, production: ProductionDef): s
       return `Grows crops · irrigated by water within ${production.irrigationRadius} tiles (+${Math.round((production.irrigatedGrowth - 1) * 100)}% growth) · tending adds up to +${Math.round(production.tendedGrowth * 100)}%`;
     case 'husbandry':
       return `Keeps up to ${production.capacity} ${production.animal.toLowerCase()} · ${amounts(data, production.productsPerAnimalPerDay)} each per day · surplus gives ${amounts(data, production.slaughter)}`;
+    case 'care':
+      return `Beds for ${production.patients} patients · a healer cuts illness's harm to ${Math.round(production.harmFactor * 100)}% · with ${production.medicinePerPatientPerDay} medicine per patient a day they recover ${production.recoveryFactor}× as fast`;
+    case 'drill':
+      return 'Guards drill here and grow skilled at fighting · they are first up the watchtowers when raiders come';
   }
 }
 
@@ -165,6 +192,20 @@ export function describeLevel(data: GameData, level: BuildingLevel): string[] {
   );
   if (storage.length) lines.push(`Stores ${storage.join(', ')}`);
   if (level.production) lines.push(describeProduction(data, level.production));
+  if (level.claim) lines.push(`Claims the land ${level.claim} tiles around`);
+  if (level.ward) lines.push(`Keeps wolves ${level.ward} tiles away`);
+  if (level.armour !== undefined) {
+    lines.push(
+      level.armour > 0
+        ? `Raiders must break through it · shrugs off ${Math.round(level.armour * 100)}% of their blows`
+        : 'Raiders must break through it',
+    );
+  }
+  if (level.tower) {
+    lines.push(
+      `A crew of ${level.tower.crew} shoots at raiders up to ${level.tower.range} tiles away`,
+    );
+  }
   if (level.workers > 0) lines.push(`${level.workers} job${level.workers === 1 ? '' : 's'}`);
   const upkeep = amounts(data, level.maintenancePerDay);
   if (upkeep) lines.push(`Upkeep ${upkeep} a day`);

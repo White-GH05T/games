@@ -16,6 +16,11 @@ export interface SystemContext {
   survivorChanged(id: number): void;
   /** Records that a survivor is gone, for the next delta. */
   survivorRemoved(id: number): void;
+  /**
+   * Lifts the fog of war within `radius` tiles of (x, z) (tile coordinates), recording
+   * newly explored tiles for the next delta and reporting points of interest found.
+   */
+  reveal(x: number, z: number, radius: number): void;
   /** Walking costs per tile from terrain alone (0 = impassable). */
   terrain(): Uint8Array;
   /** Walking costs for the current building layout, rebuilt when buildings come or go. */

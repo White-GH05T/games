@@ -95,16 +95,19 @@ describe('modifiers', () => {
 });
 
 describe('settlement upkeep', () => {
-  it('feeds survivors at meal times, most perishable food first', () => {
+  it('feeds survivors at meal times, an equal share of every food in store', () => {
     const sim = newSim('normal', withStart({ meat: 10, food: 100, water: 100 }));
     run(sim, ticksUntil(12));
     const economy = sim.economy();
-    // 8 survivors × 6 nutrition ÷ 3 meals = 16 nutrition; meat has 6 per unit.
-    expect(economy.stock.meat).toBe(10_000 - Math.ceil(16_000 / 6));
-    expect(economy.stock.food).toBe(100_000);
+    // 8 survivors × 6 nutrition ÷ 3 meals = 16 nutrition, half from each food; meat has 6
+    // per unit.
+    const perFood = gameData.resources.food.nutrition as number;
+    expect(economy.stock.meat).toBe(10_000 - Math.ceil(8_000 / 6));
+    const fromMeat = Math.ceil(8_000 / 6) * 6;
+    expect(economy.stock.food).toBe(100_000 - Math.ceil((16_000 - fromMeat) / perFood));
     // 8 survivors × 2 water ÷ 3 meals.
     expect(economy.stock.water).toBe(100_000 - toMilli(16 / 3));
-    expect(economy.today.flows.meat?.meals).toBe(-Math.ceil(16_000 / 6));
+    expect(economy.today.flows.meat?.meals).toBe(-Math.ceil(8_000 / 6));
   });
 
   it('applies the difficulty consumption modifier', () => {

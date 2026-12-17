@@ -6,7 +6,7 @@ import { err, ok, type Result } from './result.js';
  * Bumped whenever the wire format of commands, snapshots or deltas changes incompatibly.
  * Clients and servers with different protocol versions refuse to talk to each other.
  */
-export const PROTOCOL_VERSION = 9;
+export const PROTOCOL_VERSION = 20;
 
 export const SIM_SPEEDS = [1, 2, 4] as const;
 export type SimSpeed = (typeof SIM_SPEEDS)[number];
@@ -29,6 +29,44 @@ export const CommandSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('setSpeed'), speed: SimSpeedSchema }),
   /** Fast-forwards to sunrise. Only at night; pausing cancels it. */
   z.strictObject({ type: z.literal('skipNight') }),
+  /** Skips every night from now on (or stops doing so). */
+  z.strictObject({ type: z.literal('setAutoSkipNight'), enabled: z.boolean() }),
+  z.strictObject({
+    /** Sends a survivor to explore the land about a tile; they then return to work. */
+    type: z.literal('scout'),
+    survivor: z.number().int().positive(),
+    x: TileCoordSchema,
+    z: TileCoordSchema,
+  }),
+  /** Calls a scout back before they get there. */
+  z.strictObject({ type: z.literal('recallScout'), survivor: z.number().int().positive() }),
+  /** Sends a survivor to search a point of interest; the simulation checks it can be. */
+  z.strictObject({
+    type: z.literal('searchSite'),
+    survivor: z.number().int().positive(),
+    poi: z.number().int().min(0).max(10_000),
+  }),
+  /**
+   * Sends fighters (guards and the most practised first) to clear a wolf den or bandit
+   * camp for good; the simulation picks who goes and checks the place can be attacked.
+   */
+  z.strictObject({
+    type: z.literal('clearThreat'),
+    poi: z.number().int().min(0).max(10_000),
+    fighters: z.number().int().min(1).max(30),
+  }),
+  /** Calls a party back from a threat before it is cleared. */
+  z.strictObject({ type: z.literal('recallAssault'), assault: EntityIdSchema }),
+  /** Sends a party beyond the valley with rations for a number of days. */
+  z.strictObject({
+    type: z.literal('launchExpedition'),
+    /** Destination definition id; the simulation checks it exists. */
+    destination: z.string().min(1).max(32),
+    members: z.array(z.number().int().positive()).min(1).max(12),
+    supplyDays: z.number().int().min(1).max(60),
+  }),
+  /** Turns an expedition for home. */
+  z.strictObject({ type: z.literal('recallExpedition'), expedition: EntityIdSchema }),
   z.strictObject({
     type: z.literal('placeBuilding'),
     /** Building definition id; the simulation checks it exists and may be built. */

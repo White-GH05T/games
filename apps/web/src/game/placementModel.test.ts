@@ -36,6 +36,34 @@ function settledSim() {
 }
 
 describe('client settlement model', () => {
+  it('knows the territory and refuses land outside it, as the simulation does', () => {
+    const fresh = new Simulation({
+      seed: 'client-territory',
+      difficulty: 'easy',
+      worldSize: 'small',
+    });
+    const save = fresh.save();
+    const words = save.state.exploration.words.map(() => -1);
+    const sim = Simulation.load({
+      ...save,
+      state: { ...save.state, exploration: { ...save.state.exploration, words } },
+    });
+    const model = new SettlementModel(sim.world, gameData, 'primitive');
+    model.setExplored(new Uint8Array(sim.world.size * sim.world.size).fill(1));
+    model.setBuildings(sim.buildings());
+    model.updateNodes(sim.nodes());
+    const { start } = sim.world;
+    const claim = gameData.buildings.camp.levels[0]!.claim!;
+    expect(model.territory.mask[start.z * sim.world.size + start.x]).toBe(1);
+    const outside = model.check('watchfire', start.x + claim + 4, start.z, 0);
+    expect(outside).toMatchObject({ ok: false, problem: 'outsideTerritory' });
+    for (let x = start.x + claim - 4; x <= start.x + claim + 4; x++) {
+      expect(model.check('watchfire', x, start.z, 0)).toEqual(
+        sim.checkPlacement('watchfire', x, start.z, 0),
+      );
+    }
+  });
+
   it('agrees with the simulation on every placement it previews', () => {
     const sim = settledSim();
     const model = new SettlementModel(sim.world, gameData, 'primitive');

@@ -240,6 +240,13 @@ function produce(
       addResource(economy, data, production.resource, amount, 'production');
       return 'operating';
     }
+    case 'care':
+      // Healers look after patients through the survivors' hourly needs; without
+      // medicine they can only ease suffering.
+      return economy.stock.medicine > 0 ? 'operating' : 'missingInputs';
+    case 'drill':
+      // Guards train through their working hours (see the survivor system).
+      return 'operating';
     case 'farm':
     case 'husbandry':
       // Fields and pens are worked through `farmWork` and `herdWork`.

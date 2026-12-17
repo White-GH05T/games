@@ -14,6 +14,8 @@ export type PlacementProblem =
   | 'notBuildable'
   | 'locked'
   | 'outOfBounds'
+  | 'unexplored'
+  | 'outsideTerritory'
   | 'terrain'
   | 'uneven'
   | 'occupied'
@@ -35,6 +37,10 @@ export interface PlacementContext {
   readonly occupancy: Int32Array;
   /** Milli-units left in a resource node. */
   readonly nodeRemaining: (nodeId: number) => number;
+  /** Whether a tile has been explored; everything counts as explored when absent. */
+  readonly explored?: (tile: number) => boolean;
+  /** Whether a tile is the settlement's land; everything counts as claimed when absent. */
+  readonly claimed?: (tile: number) => boolean;
 }
 
 /**
@@ -149,6 +155,15 @@ export function checkPlacement(
   for (let tz = z; tz < z + d; tz++) {
     for (let tx = x; tx < x + w; tx++) {
       const i = tz * world.size + tx;
+      if (ctx.explored && !ctx.explored(i)) {
+        return fail('unexplored', 'No one has explored this land yet.');
+      }
+      if (ctx.claimed && !ctx.claimed(i)) {
+        return fail(
+          'outsideTerritory',
+          'This land is outside your territory. Build an outpost near here to claim it.',
+        );
+      }
       if (ctx.occupancy[i] !== 0) return fail('occupied', 'Another building is in the way.');
       if (world.buildable[i] !== 1) {
         const biome = data.biomes[biomeAt(world, tx, tz)];

@@ -95,6 +95,14 @@ export const BUILDING_IDS = [
   'storehouse',
   'field',
   'pen',
+  'herbalist',
+  'healer',
+  'watchfire',
+  'outpost',
+  'palisade',
+  'gate',
+  'watchtower',
+  'guardhouse',
 ] as const;
 export type BuildingId = (typeof BUILDING_IDS)[number];
 
@@ -103,6 +111,9 @@ export const BUILDING_CATEGORY_IDS = [
   'housing',
   'gathering',
   'farming',
+  'health',
+  'defence',
+  'territory',
   'workshop',
   'storage',
 ] as const;
@@ -121,7 +132,9 @@ export const SKILL_IDS = [
   'crafting',
   'farming',
   'herding',
+  'medicine',
   'labour',
+  'combat',
 ] as const;
 export type SkillId = (typeof SKILL_IDS)[number];
 
@@ -141,9 +154,24 @@ export const PROFESSION_IDS = [
   'toolmaker',
   'farmer',
   'herder',
+  'herbalist',
+  'healer',
+  'guard',
 ] as const;
 export type ProfessionId = (typeof PROFESSION_IDS)[number];
 
 /** Crops a field can grow. */
 export const CROP_IDS = ['wheat', 'vegetables'] as const;
 export type CropId = (typeof CROP_IDS)[number];
+
+/** Illnesses survivors can catch. */
+export const DISEASE_IDS = ['chill', 'fever', 'flux'] as const;
+export type DiseaseId = (typeof DISEASE_IDS)[number];
+
+/** Lands beyond the valley that expeditions can travel to. */
+export const DESTINATION_IDS = ['riverMeadows', 'oldQuarry', 'farWoods', 'emptyTown'] as const;
+export type DestinationId = (typeof DESTINATION_IDS)[number];
+
+/** What can go wrong on an expedition. */
+export const MISHAP_IDS = ['injury', 'illness', 'lostSupplies', 'attack', 'delay'] as const;
+export type MishapId = (typeof MISHAP_IDS)[number];

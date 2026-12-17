@@ -16,9 +16,11 @@ import { IsoCameraController, type CameraInputSettings } from './IsoCameraContro
 import { pickTile, surfaceHeightAt, type Vec3 } from './world/terrainPick';
 import { BuildingsView, type GhostSpec } from './world/BuildingsView';
 import { SuitabilityOverlay } from './world/SuitabilityOverlay';
+import { TerritoryView } from './world/TerritoryView';
 import type { SuitableTile } from '../game/placementModel';
 import { FootprintMarker, type TileRect } from './world/FootprintMarker';
 import { FIGURE_HEIGHT, SurvivorsView } from './world/SurvivorsView';
+import { RAIDER_LOOK, WolvesView } from './world/WolvesView';
 import { WeatherView } from './world/WeatherView';
 import { WorldView } from './world/WorldView';
 
@@ -67,6 +69,8 @@ export class GameRenderer {
   readonly worldView: WorldView;
   readonly buildingsView: BuildingsView;
   readonly survivorsView: SurvivorsView;
+  readonly wolvesView: WolvesView;
+  readonly raidersView: WolvesView;
   private readonly weatherView: WeatherView;
   private dayFactor = 1;
   /** Hover and selection outline. */
@@ -74,6 +78,7 @@ export class GameRenderer {
   /** Footprint of a building being placed. */
   private readonly placementMarker: FootprintMarker;
   private readonly suitability: SuitabilityOverlay;
+  private readonly territory: TerritoryView;
   private readonly sun: DirectionalLight;
   private readonly ambient: HemisphericLight;
   private shadows: ShadowGenerator | null = null;
@@ -107,10 +112,13 @@ export class GameRenderer {
     this.worldView = new WorldView(scene, world, data);
     this.buildingsView = new BuildingsView(scene, world, data);
     this.survivorsView = new SurvivorsView(scene, world, data);
+    this.wolvesView = new WolvesView(scene, world);
+    this.raidersView = new WolvesView(scene, world, RAIDER_LOOK);
     this.weatherView = new WeatherView(scene);
     this.marker = new FootprintMarker(scene, world, 'marker');
     this.placementMarker = new FootprintMarker(scene, world, 'placement-marker');
     this.suitability = new SuitabilityOverlay(scene, world);
+    this.territory = new TerritoryView(scene, world);
     this.setQuality(options.quality);
     window.addEventListener('resize', this.onResize);
     this.bindPointer();
@@ -194,6 +202,7 @@ export class GameRenderer {
   /** Shows where a building would go, and whether it may (null hides the preview). */
   setPlacementPreview(preview: GhostSpec | null): void {
     this.buildingsView.setGhost(preview);
+    this.territory.setEmphasis(preview !== null);
     if (!preview) {
       this.placementMarker.show(null);
       return;
@@ -208,6 +217,11 @@ export class GameRenderer {
   /** Tints the tiles where the building being placed fits (null hides them). */
   setSuitability(tiles: readonly SuitableTile[] | null): void {
     this.suitability.show(tiles);
+  }
+
+  /** Draws the border of the settlement's territory (`key` identifies it, see `territoryOf`). */
+  setTerritory(mask: Uint8Array, key: string): void {
+    this.territory.setTerritory(mask, key);
   }
 
   /** The tile the camera looks at. */
@@ -255,6 +269,8 @@ export class GameRenderer {
     }
     this.buildingsView.setShadowGenerator(this.shadows);
     this.survivorsView.setShadowGenerator(this.shadows);
+    this.wolvesView.setShadowGenerator(this.shadows);
+    this.raidersView.setShadowGenerator(this.shadows);
     this.sun.shadowEnabled = shadowMapSize !== null;
     this.weatherView.setQuality(quality);
     this.sun.specular = Color3.Black();
@@ -271,8 +287,11 @@ export class GameRenderer {
     this.marker.dispose();
     this.placementMarker.dispose();
     this.suitability.dispose();
+    this.territory.dispose();
     this.buildingsView.dispose();
     this.survivorsView.dispose();
+    this.wolvesView.dispose();
+    this.raidersView.dispose();
     this.weatherView.dispose();
     this.worldView.dispose();
     this.scene.dispose();

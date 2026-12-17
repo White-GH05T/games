@@ -6,6 +6,12 @@ import { ProfessionDefSchema, SkillDefSchema, SurvivorDefSchema } from './surviv
 import { SEASON_IDS, STORAGE_KIND_IDS } from './ids.js';
 import { WeatherDefSchema } from './weather-schemas.js';
 import { CropDefSchema, FarmingDefSchema } from './farm-schemas.js';
+import { DiseaseDefSchema, HealthDefSchema } from './health-schemas.js';
+import { WildlifeDefSchema } from './wildlife-schemas.js';
+import { ExplorationDefSchema } from './exploration-schemas.js';
+import { ExpeditionsDefSchema } from './expedition-schemas.js';
+import { CombatDefSchema } from './combat-schemas.js';
+import { SiteDefSchema } from './discovery-schemas.js';
 import {
   BiomeDefSchema,
   NodeKindDefSchema,
@@ -153,11 +159,24 @@ export function validateGameData(data: GameData): string[] {
         if (Object.keys(production.outputs).length === 0)
           issues.push(`${where}: craft needs outputs`);
       }
+      if ((production?.type === 'drill') !== (def.profession === 'guard')) {
+        issues.push(`${where}: guards work exactly where they drill`);
+      }
+      if (level.armour !== undefined && !def.barrier) {
+        issues.push(`${where}: only walls and gates have armour`);
+      }
+      if (level.tower && def.walkable) {
+        issues.push(`${where}: a watchtower cannot be walked through`);
+      }
       if (level.workers > 0 && !def.profession) {
         issues.push(`${where}: buildings with jobs must name the profession of their workers`);
       }
-      if (production?.type === 'collect' && def.placement.nearWater === undefined) {
-        issues.push(`${where}: collecting buildings must be placed near water`);
+      if (
+        production?.type === 'collect' &&
+        production.resource === 'water' &&
+        def.placement.nearWater === undefined
+      ) {
+        issues.push(`${where}: water collectors must be placed near water`);
       }
     });
   }
@@ -194,6 +213,52 @@ export function validateGameData(data: GameData): string[] {
 
   keyed('crops', data.crops, CropDefSchema);
   check('farming', FarmingDefSchema, data.farming);
+  keyed('diseases', data.diseases, DiseaseDefSchema);
+  check('health', HealthDefSchema, data.health);
+  check('wildlife', WildlifeDefSchema, data.wildlife);
+  check('exploration', ExplorationDefSchema, data.exploration);
+  check('expeditions', ExpeditionsDefSchema, data.expeditions);
+  check('combat', CombatDefSchema, data.combat);
+  if (data.combat.fight.woundedHealth > data.combat.fight.minHealth) {
+    issues.push('combat.fight: woundedHealth must not exceed minHealth');
+  }
+  const armed = new Set<string>();
+  for (const arms of data.combat.arms) {
+    if (armed.has(arms.resource)) issues.push(`combat.arms: ${arms.resource} arms twice`);
+    armed.add(arms.resource);
+  }
+  for (const id of data.combat.raids.loot) {
+    if (id === 'water') issues.push('combat.raids.loot: raiders cannot carry off water');
+  }
+  for (const [key, def] of Object.entries(data.expeditions.destinations)) {
+    if (def.id !== key)
+      issues.push(`expeditions.destinations.${key}: id "${def.id}" does not match its key`);
+    if (def.travelDays * 2 > data.expeditions.maxSupplyDays) {
+      issues.push(
+        `expeditions.destinations.${key}: too far to reach on the most rations a party carries`,
+      );
+    }
+  }
+  for (const [key, def] of Object.entries(data.expeditions.mishaps)) {
+    if (def.id !== key)
+      issues.push(`expeditions.mishaps.${key}: id "${def.id}" does not match its key`);
+  }
+  for (const [key, site] of Object.entries(data.sites)) {
+    if (!site) continue;
+    check(`sites.${key}`, SiteDefSchema, site);
+    if (site.kind !== key) issues.push(`sites.${key}: kind "${site.kind}" does not match its key`);
+    if (data.poiKinds[site.kind]?.dangerous) {
+      issues.push(`sites.${key}: dangerous places cannot be searched (yet)`);
+    }
+    if (site.findings.every((f) => f.weight === 0)) {
+      issues.push(`sites.${key}: at least one finding must have weight`);
+    }
+    const ids = new Set(site.findings.map((f) => f.id));
+    if (ids.size !== site.findings.length) issues.push(`sites.${key}: duplicate finding ids`);
+  }
+  if (Object.values(data.expeditions.mishaps).every((m) => m.weight === 0)) {
+    issues.push('expeditions.mishaps: at least one mishap must have weight');
+  }
   for (const [key, crop] of Object.entries(data.crops)) {
     if (data.resources[crop.resource]?.category !== 'food') {
       issues.push(`crops.${key}: must yield a food resource`);
@@ -225,6 +290,16 @@ export function validateGameData(data: GameData): string[] {
   const camp = data.buildings.camp;
   if (camp && (camp.footprint.width > 5 || camp.footprint.depth > 5)) {
     issues.push('buildings.camp: footprint must fit the 5×5 flat area world generation clears');
+  }
+  // Nothing can be built without claimed land, which starts as the camp's.
+  if (camp && !camp.levels.every((l) => (l.claim ?? 0) > 0)) {
+    issues.push('buildings.camp: every level must claim land');
+  }
+  for (const [key, def] of Object.entries(data.buildings)) {
+    const claims = def.levels.map((l) => l.claim ?? 0);
+    if (claims.some((c, i) => i > 0 && c < (claims[i - 1] as number))) {
+      issues.push(`buildings.${key}: an upgrade must not claim less land`);
+    }
   }
 
   return issues;

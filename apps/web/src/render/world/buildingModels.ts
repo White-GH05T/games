@@ -37,6 +37,10 @@ const FISH: Rgb = [0.75, 0.82, 0.86];
 const IRON: Rgb = [0.3, 0.3, 0.32];
 const WARNING: Rgb = [1, 0.7, 0.2];
 const DANGER: Rgb = [0.95, 0.3, 0.25];
+const HERB: Rgb = [0.36, 0.55, 0.3];
+const EMBER: Rgb = [1, 0.55, 0.15];
+const LINEN: Rgb = [0.92, 0.9, 0.84];
+const BANNER: Rgb = [0.95, 0.72, 0.3];
 
 /** Visual stage of a construction site, from its progress. */
 export type SiteStage = 0 | 1 | 2;
@@ -490,6 +494,197 @@ function structure(add: Add, type: BuildingId, level: number, w: number, d: numb
       post(add, hx - 0.1, -hz + shed * 0.8, 0.65, 0.05);
       post(add, hx - shed, -hz + shed * 0.8, 0.65, 0.05);
       add(box(0.5, 0.12, 0.2), PLANK, [-hx + 0.4, 0.06, hz - 0.3]); // feeding trough
+      break;
+    }
+    case 'watchfire': {
+      // A ring of stones around a fire on a raised hearth; the beacon adds a tall tripod.
+      add(cylinder(0.2, 0.42, 0.45, 8), STONE, [0, 0.1, 0]);
+      for (let i = 0; i < 4; i++) {
+        const a = (i / 4) * Math.PI * 2;
+        add(box(0.06, 0.06, 0.4), WOOD, [Math.cos(a) * 0.08, 0.26, Math.sin(a) * 0.08], {
+          rotation: [0, a, 0.4],
+        });
+      }
+      add(ico(0.13, 0), EMBER, [0, 0.33, 0], { scale: [1, 1.6, 1] });
+      if (level >= 2) {
+        for (let i = 0; i < 3; i++) {
+          const a = (i / 3) * Math.PI * 2;
+          post(add, Math.cos(a) * 0.32, Math.sin(a) * 0.32, 1.2, 0.04);
+        }
+        add(cylinder(0.15, 0.2, 0.15, 6), DARK_STONE, [0, 1.2, 0]);
+        add(ico(0.1, 0), EMBER, [0, 1.35, 0], { scale: [1, 1.5, 1] });
+      }
+      break;
+    }
+    case 'outpost': {
+      // A lookout platform on four poles with a banner and a small fire; the stockade
+      // rings it with pointed stakes and raises the lookout.
+      const tall = level >= 2 ? 1.9 : 1.35;
+      const at = level >= 2 ? 0 : -0.25;
+      for (const [x, z] of [
+        [at - 0.3, at - 0.3],
+        [at + 0.3, at - 0.3],
+        [at - 0.3, at + 0.3],
+        [at + 0.3, at + 0.3],
+      ] as const) {
+        post(add, x, z, tall, 0.06);
+      }
+      add(box(0.8, 0.07, 0.8), PLANK, [at, tall, at]);
+      pyramidRoof(add, 0.75, 0.75, [at, tall + 0.4, at], 0.3, DARK_THATCH);
+      post(add, at - 0.3, at - 0.3, tall + 0.4, 0.05);
+      post(add, at + 0.3, at + 0.3, tall + 0.4, 0.05);
+      post(add, at - 0.3, at + 0.3, tall + 0.4, 0.05);
+      post(add, at + 0.3, at - 0.3, tall + 0.4, 0.05);
+      // A banner on a pole, in the border's gold.
+      post(add, 0.7, -0.7, tall + 0.9, 0.035);
+      add(box(0.04, 0.32, 0.5), BANNER, [0.7, tall + 0.7, -0.45]);
+      // A fire ring.
+      add(cylinder(0.1, 0.25, 0.28, 7), STONE, [0.55, 0.05, 0.55]);
+      add(ico(0.1, 0), EMBER, [0.55, 0.16, 0.55], { scale: [1, 1.5, 1] });
+      if (level >= 2) {
+        const edge = w / 2 - 0.08;
+        for (let i = 0; i < 9; i++) {
+          const t = -edge + (2 * edge * i) / 8;
+          for (const [x, z] of [
+            [t, -edge],
+            [t, edge],
+            [-edge, t],
+            [edge, t],
+          ] as const) {
+            if (Math.abs(x) < 0.2 && z === edge) continue; // the gate
+            add(cylinder(0.75, 0, 0.09, 5), BARK, [x, 0.8, z]);
+            add(cylinder(0.6, 0.09, 0.09, 5), BARK, [x, 0.3, z]);
+          }
+        }
+      } else {
+        crate(add, -0.6, 0.6, 0.3);
+      }
+      break;
+    }
+    case 'palisade':
+      if (level >= 2) {
+        // A block of dressed stone with a crenellated top.
+        add(box(0.98, 0.85, 0.98), STONE, [0, 0.425, 0]);
+        for (const [x, z] of [
+          [-0.33, -0.33],
+          [0.33, -0.33],
+          [-0.33, 0.33],
+          [0.33, 0.33],
+        ] as const) {
+          add(box(0.28, 0.2, 0.28), DARK_STONE, [x, 0.95, z]);
+        }
+      } else {
+        // Sharpened stakes packed across the whole tile, so neighbours join into a wall.
+        for (const x of [-0.33, 0, 0.33]) {
+          for (const z of [-0.33, 0, 0.33]) {
+            const h = 0.75 + ((x + z) * 7 + 3) * 0.015;
+            add(cylinder(h, 0.12, 0.12, 5), BARK, [x, h / 2, z]);
+            add(cylinder(0.22, 0, 0.12, 5), BARK, [x, h + 0.11, z]);
+          }
+        }
+        add(box(0.98, 0.06, 0.06), ROPE, [0, 0.45, 0]);
+      }
+      break;
+    case 'gate': {
+      // Two heavy posts and a lintel framing a pair of plank doors (across x).
+      post(add, -0.42, 0, 1.15, 0.16, BARK);
+      post(add, 0.42, 0, 1.15, 0.16, BARK);
+      add(box(1.0, 0.12, 0.18), WOOD, [0, 1.1, 0]);
+      for (const x of [-0.19, 0.19]) add(box(0.36, 0.85, 0.07), PLANK, [x, 0.47, 0]);
+      if (level >= 2) {
+        for (const y of [0.2, 0.47, 0.74]) add(box(0.8, 0.06, 0.1), IRON, [0, y, 0]);
+      } else {
+        add(box(0.75, 0.06, 0.09), WOOD, [0, 0.47, 0], { rotation: [0, 0, 0.75] });
+      }
+      break;
+    }
+    case 'watchtower': {
+      // A lookout on four tall legs with a railing and a roof; the stone tower stands on
+      // a stone base and rises higher.
+      const base = level >= 2 ? 1.1 : 0;
+      const top = level >= 2 ? 3.1 : 2.4;
+      if (level >= 2) add(box(1.5, base, 1.5), STONE, [0, base / 2, 0]);
+      for (const [x, z] of [
+        [-0.6, -0.6],
+        [0.6, -0.6],
+        [-0.6, 0.6],
+        [0.6, 0.6],
+      ] as const) {
+        post(add, x, z, top + 0.9, 0.12, BARK);
+      }
+      if (level < 2) {
+        add(box(1.25, 0.06, 0.06), WOOD, [0, 0.9, -0.6], { rotation: [0, 0, 0.9] });
+        add(box(1.25, 0.06, 0.06), WOOD, [0, 0.9, 0.6], { rotation: [0, 0, -0.9] });
+      }
+      add(box(1.5, 0.1, 1.5), PLANK, [0, top, 0]);
+      for (const [x, z, sw, sd] of [
+        [0, -0.72, 1.5, 0.06],
+        [0, 0.72, 1.5, 0.06],
+        [-0.72, 0, 0.06, 1.5],
+        [0.72, 0, 0.06, 1.5],
+      ] as const) {
+        add(box(sw, 0.35, sd), LIGHT_PLANK, [x, top + 0.22, z]);
+      }
+      pyramidRoof(add, 1.5, 1.5, [0, top + 0.9, 0], 0.5, DARK_THATCH);
+      // A ladder up one side.
+      add(box(0.35, top, 0.05), WOOD, [0, top / 2, 0.8], { rotation: [-0.12, 0, 0] });
+      break;
+    }
+    case 'guardhouse': {
+      // A plank hut with a rack of spears and a straw target to drill against; the
+      // barracks is a longer hall with a banner.
+      if (level >= 2)
+        hut(add, 1.9, 1.2, 0.85, 0.7, PLANK, DARK_THATCH, { gable: true, at: [0, -0.35] });
+      else hut(add, 1.2, 1.0, 0.75, 0.6, PLANK, DARK_THATCH, { at: [-0.35, -0.4] });
+      // Spear rack.
+      add(box(0.6, 0.06, 0.06), WOOD, [0.55, 0.45, -0.55]);
+      for (const x of [0.35, 0.5, 0.65, 0.8]) {
+        add(cylinder(0.9, 0.03, 0.03, 4), WOOD, [x, 0.45, -0.5], { rotation: [0.15, 0, 0] });
+        add(cylinder(0.1, 0, 0.05, 4), IRON, [x, 0.95, -0.43]);
+      }
+      // Straw target on a post.
+      post(add, -0.45, 0.55, 0.55, 0.06);
+      add(cylinder(0.08, 0.36, 0.36, 10), THATCH, [-0.45, 0.6, 0.55], {
+        rotation: [Math.PI / 2, 0, 0],
+      });
+      add(cylinder(0.09, 0.12, 0.12, 8), DANGER, [-0.45, 0.6, 0.55], {
+        rotation: [Math.PI / 2, 0, 0],
+      });
+      if (level >= 2) {
+        post(add, 0.8, 0.8, 1.5, 0.04);
+        add(box(0.04, 0.3, 0.45), DANGER, [0.8, 1.3, 0.6]);
+      }
+      break;
+    }
+    case 'herbalist':
+      // A small hut with bundles of herbs drying under the eaves and a bed of plants.
+      hut(add, 1.1, 1.0, 0.65, 0.6, PLANK, THATCH, { at: [-0.3, -0.3] });
+      for (const x of [-0.6, -0.35, -0.1]) {
+        add(box(0.08, 0.22, 0.08), HERB, [x, 0.55, 0.25]);
+      }
+      add(box(0.9, 0.08, 0.5), SOIL, [0.3, 0.04, 0.6]);
+      for (const [x, z] of [
+        [0.0, 0.5],
+        [0.3, 0.7],
+        [0.6, 0.5],
+        [0.45, 0.45],
+      ] as const) {
+        add(ico(0.1, 0), HERB, [x, 0.14, z]);
+      }
+      if (level >= 2) {
+        barrel(add, 0.6, -0.55, 0.35);
+        crate(add, 0.25, -0.6, 0.25);
+      }
+      break;
+    case 'healer': {
+      // A long hall of clay and thatch with a white cloth over the door; the infirmary
+      // adds a wing.
+      hut(add, 2.0, 1.5, 0.8, 0.75, CLAY, THATCH, { gable: true, at: [0, -0.3] });
+      add(box(0.5, 0.55, 0.04), LINEN, [0, 0.3, 0.47]);
+      add(cylinder(0.08, 0.35, 0.35, 8), DARK_STONE, [0.9, 0.04, 0.95]);
+      add(cylinder(0.35, 0.04, 0.04, 4), WOOD, [0.9, 0.2, 0.95]);
+      if (level >= 2) hut(add, 1.0, 1.0, 0.7, 0.55, CLAY, DARK_THATCH, { at: [-0.9, 0.85] });
+      else crate(add, -0.9, 0.9, 0.3);
       break;
     }
   }

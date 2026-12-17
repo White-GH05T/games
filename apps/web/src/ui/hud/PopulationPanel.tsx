@@ -35,6 +35,15 @@ export function PopulationPanel({ onSelect }: { onSelect(id: number): void }) {
             {summary.inDanger > 0 ? (
               <span className="text-danger"> · {summary.inDanger} in danger</span>
             ) : null}
+            {summary.sick > 0 ? (
+              <span className="text-ember" data-testid="population-sick">
+                {' '}
+                · {summary.sick} ill
+              </span>
+            ) : null}
+            {summary.injured > 0 ? (
+              <span className="text-ember"> · {summary.injured} injured</span>
+            ) : null}
           </div>
         </div>
         <button
@@ -77,7 +86,17 @@ export function PopulationPanel({ onSelect }: { onSelect(id: number): void }) {
                     />
                     {gameData.professions[s.profession].name}
                   </td>
-                  <td className="text-ink-muted">{TASK_LABELS[s.task]}</td>
+                  <td className="text-ink-muted">
+                    {s.condition ? (
+                      <span className="text-ember">
+                        {s.condition.kind === 'injury'
+                          ? 'Injured'
+                          : gameData.diseases[s.condition.kind].name}
+                        {' · '}
+                      </span>
+                    ) : null}
+                    {TASK_LABELS[s.task]}
+                  </td>
                   <td className="text-right font-mono tabular-nums">{points(s.health)}</td>
                   <td className="text-right font-mono tabular-nums">{points(s.morale)}</td>
                 </tr>

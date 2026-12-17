@@ -1,6 +1,10 @@
+import { useState } from 'react';
 import { gameData } from '@frontier/game-data';
+import { territoryOf } from '@frontier/simulation';
 import { useWorld } from '../../state/worldStore';
-import { describeTile } from './tileInfo';
+import { describeTile, poiAt } from './tileInfo';
+import { siteStatus } from './siteModel';
+import { lairStatus } from './combatModel';
 
 function Row({ label, value }: { label: string; value: React.ReactNode }) {
   return (
@@ -11,12 +15,125 @@ function Row({ label, value }: { label: string; value: React.ReactNode }) {
   );
 }
 
+/** Choosing how many fighters to send, and sending them; or calling a party back. */
+function LairControls({
+  poi,
+  partyId,
+  onClear,
+  onRecall,
+}: {
+  poi: number;
+  partyId: number | null;
+  onClear(poi: number, fighters: number): void;
+  onRecall(assault: number): void;
+}) {
+  const max = gameData.combat.assault.maxParty;
+  const [fighters, setFighters] = useState(4);
+  const button =
+    'rounded border border-edge px-2 py-1 text-ink hover:border-ember/60 disabled:opacity-40';
+  if (partyId !== null) {
+    return (
+      <button
+        type="button"
+        className={`mt-1.5 ${button}`}
+        onClick={() => onRecall(partyId)}
+        data-testid="lair-recall"
+      >
+        Call them back
+      </button>
+    );
+  }
+  return (
+    <div className="mt-1.5 flex items-center gap-1.5">
+      <button
+        type="button"
+        className={button}
+        aria-label="Fewer fighters"
+        disabled={fighters <= 1}
+        onClick={() => setFighters((f) => Math.max(1, f - 1))}
+      >
+        −
+      </button>
+      <span className="w-5 text-center font-mono text-ink" data-testid="lair-fighters">
+        {fighters}
+      </span>
+      <button
+        type="button"
+        className={button}
+        aria-label="More fighters"
+        disabled={fighters >= max}
+        onClick={() => setFighters((f) => Math.min(max, f + 1))}
+      >
+        +
+      </button>
+      <button
+        type="button"
+        className={`ml-1 flex-1 ${button}`}
+        onClick={() => onClear(poi, fighters)}
+        data-testid="lair-attack"
+      >
+        Send to clear it
+      </button>
+    </div>
+  );
+}
+
 /** Details of the tile the player clicked. */
-export function TileInspector({ onClose }: { onClose: () => void }) {
+export function TileInspector({
+  onClose,
+  onClearThreat = () => {},
+  onRecallAssault = () => {},
+}: {
+  onClose: () => void;
+  onClearThreat?(poi: number, fighters: number): void;
+  onRecallAssault?(assault: number): void;
+}) {
   const world = useWorld((s) => s.world);
   const selected = useWorld((s) => s.selected);
+  const sites = useWorld((s) => s.sites);
+  const buildings = useWorld((s) => s.buildings);
+  const assaults = useWorld((s) => s.assaults);
+  const cleared = useWorld((s) => s.cleared);
+  // Re-read when the fog lifts: the tile may have just been explored.
+  const unexplored = useWorld((s) =>
+    s.selected !== null && s.explored ? s.explored[s.selected] !== 1 : false,
+  );
   if (!world || selected === null) return null;
   const info = describeTile(world, gameData, selected);
+  const sitePoi = poiAt(world, selected % world.size, Math.floor(selected / world.size));
+  const site = sitePoi ? siteStatus(gameData, sitePoi, sites) : null;
+  const lair = sitePoi ? lairStatus(gameData, sitePoi, assaults, cleared) : null;
+  const claimed = territoryOf(world, gameData, buildings).mask[selected] === 1;
+  if (unexplored) {
+    return (
+      <aside
+        className="panel pointer-events-auto absolute right-3 bottom-3 w-64 p-4 text-xs"
+        aria-label="Tile details"
+        data-testid="tile-inspector"
+      >
+        <div className="mb-2 flex items-start justify-between gap-2">
+          <div>
+            <h2 className="font-display text-lg leading-tight">Unexplored land</h2>
+            <div className="text-ink-faint">
+              Tile {info.x}, {info.z}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded px-1.5 text-base text-ink-muted hover:text-ink"
+            aria-label="Close tile details"
+          >
+            ×
+          </button>
+        </div>
+        <p className="leading-relaxed text-ink-muted" data-testid="tile-unexplored">
+          No one has been here yet. Select a survivor and send them scouting to find out what lies
+          here.
+        </p>
+      </aside>
+    );
+  }
 
   return (
     <aside
@@ -61,6 +178,18 @@ export function TileInspector({ onClose }: { onClose: () => void }) {
             )
           }
         />
+        <Row
+          label="Territory"
+          value={
+            <span data-testid="tile-territory">
+              {claimed ? (
+                <span className="text-moss">Yours</span>
+              ) : (
+                <span className="text-ink-muted">Not claimed · build an outpost near it</span>
+              )}
+            </span>
+          }
+        />
         {info.node ? (
           <Row
             label={info.node.name}
@@ -74,6 +203,41 @@ export function TileInspector({ onClose }: { onClose: () => void }) {
         >
           <div className="font-medium">{info.poi.name}</div>
           <p className="mt-0.5 leading-relaxed text-ink-muted">{info.poi.description}</p>
+          {lair && sitePoi ? (
+            <div className="mt-1.5" data-testid="lair-status">
+              <div className={lair.cleared ? 'text-moss' : 'text-ember'}>{lair.text}</div>
+              {lair.cleared ? null : (
+                <>
+                  {lair.assault ? null : (
+                    <p className="mt-0.5 text-ink-faint">
+                      Guards and the most practised go first, with whatever arms the stores hold.
+                      The {lair.foes} will fight back.
+                    </p>
+                  )}
+                  <LairControls
+                    poi={sitePoi.id}
+                    partyId={lair.assault?.id ?? null}
+                    onClear={onClearThreat}
+                    onRecall={onRecallAssault}
+                  />
+                </>
+              )}
+            </div>
+          ) : null}
+          {site ? (
+            <div className="mt-1.5" data-testid="site-status">
+              <div className={site.finding ? 'text-ink' : 'text-ember'}>{site.text}</div>
+              {site.finding ? (
+                <p className="mt-0.5 text-ink-muted">
+                  {site.finding.name}: {site.finding.description}
+                </p>
+              ) : (
+                <p className="mt-0.5 text-ink-faint">
+                  Select a survivor, choose Send scouting… and click here to have them search it.
+                </p>
+              )}
+            </div>
+          ) : null}
         </div>
       ) : null}
     </aside>

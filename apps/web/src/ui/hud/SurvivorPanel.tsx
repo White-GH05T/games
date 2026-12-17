@@ -2,6 +2,7 @@ import { gameData } from '@frontier/game-data';
 import { useWorld } from '../../state/worldStore';
 import {
   TASK_LABELS,
+  conditionInfo,
   describeTask,
   needLines,
   skillLines,
@@ -13,6 +14,9 @@ export interface SurvivorActions {
   close(): void;
   /** Shows a building (the survivor's job, site or home). */
   showBuilding(id: number): void;
+  /** Lets the player pick a spot on the map to send the survivor scouting. */
+  scout(id: number): void;
+  recall(id: number): void;
 }
 
 const barTone: Record<Tone, string> = {
@@ -32,9 +36,12 @@ const textTone: Record<Tone, string> = {
 export function SurvivorPanel({ actions }: { actions: SurvivorActions }) {
   const survivor = useWorld((s) => s.survivors.find((v) => v.id === s.selectedSurvivor));
   const buildings = useWorld((s) => s.buildings);
+  const world = useWorld((s) => s.world);
+  const assaults = useWorld((s) => s.assaults);
   if (!survivor) return null;
 
   const profession = gameData.professions[survivor.profession];
+  const condition = conditionInfo(gameData, survivor);
   const name = (id: number | null) => {
     const b = id === null ? undefined : buildings.find((o) => o.id === id);
     return b ? gameData.buildings[b.type].name : null;
@@ -43,6 +50,7 @@ export function SurvivorPanel({ actions }: { actions: SurvivorActions }) {
     { label: 'Job', id: survivor.job },
     { label: 'Building', id: survivor.site },
     { label: 'Home', id: survivor.home },
+    { label: 'Patient at', id: survivor.patientAt },
   ].filter((p) => p.id !== null);
 
   return (
@@ -75,9 +83,55 @@ export function SurvivorPanel({ actions }: { actions: SurvivorActions }) {
       </div>
 
       <div className="font-medium" data-testid="survivor-task" title={TASK_LABELS[survivor.task]}>
-        {describeTask(gameData, buildings, survivor)}
+        {describeTask(
+          gameData,
+          buildings,
+          survivor,
+          world,
+          assaults.find((p) => p.members.includes(survivor.id))?.poi ?? null,
+        )}
       </div>
       <div className="text-ink-faint">Works at {workSpeed(survivor)}% speed</div>
+      <div className="mt-2">
+        {survivor.scout || survivor.search !== null ? (
+          <button
+            type="button"
+            onClick={() => actions.recall(survivor.id)}
+            className="rounded border border-edge px-2 py-1 text-ink hover:border-ember/60"
+            data-testid="survivor-recall"
+          >
+            Call back
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => actions.scout(survivor.id)}
+            disabled={survivor.patientAt !== null || survivor.condition !== null}
+            title="Send them to explore the land around a spot you pick. They stop work until they get there, camping out at night."
+            className="rounded border border-edge px-2 py-1 text-ink hover:border-ember/60 disabled:cursor-not-allowed disabled:opacity-50"
+            data-testid="survivor-scout"
+          >
+            Send scouting…
+          </button>
+        )}
+      </div>
+
+      {condition ? (
+        <div
+          className="mt-2 rounded border border-edge bg-white/5 p-2"
+          data-testid="survivor-condition"
+        >
+          <div className="flex justify-between">
+            <span className={`font-medium ${textTone[condition.tone]}`}>{condition.name}</span>
+            <span className="text-ink-faint">
+              about {condition.daysLeft < 1 ? 'a day' : `${Math.ceil(condition.daysLeft)} days`}{' '}
+              left
+            </span>
+          </div>
+          <p className="text-ink-faint">{condition.description}</p>
+          <p className="mt-0.5">{condition.advice}</p>
+        </div>
+      ) : null}
 
       <ul className="mt-3 space-y-1.5" data-testid="survivor-needs">
         {needLines(survivor).map((line) => (
