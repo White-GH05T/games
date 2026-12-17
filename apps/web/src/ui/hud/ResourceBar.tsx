@@ -1,4 +1,5 @@
 import { gameData, type SeasonDef } from '@frontier/game-data';
+import { RESOURCE_ICONS } from './buildingIcons';
 import { useHud } from '../../state/hudStore';
 import { useWorld } from '../../state/worldStore';
 import { labour } from './buildingModel';
@@ -139,6 +140,9 @@ export function ResourceBar() {
             data-testid={`resource-${id}`}
             aria-label={`${def.name}: ${formatAmount(economy.stock[id])}`}
           >
+            <span aria-hidden className="self-center text-[13px] leading-none">
+              {RESOURCE_ICONS[id]}
+            </span>
             <span className="text-ink-muted">{def.name}</span>
             <span className="font-mono tabular-nums" data-testid={`resource-${id}-amount`}>
               {formatAmount(economy.stock[id])}

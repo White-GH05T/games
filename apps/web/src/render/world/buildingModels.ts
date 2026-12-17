@@ -41,6 +41,21 @@ const HERB: Rgb = [0.36, 0.55, 0.3];
 const EMBER: Rgb = [1, 0.55, 0.15];
 const LINEN: Rgb = [0.92, 0.9, 0.84];
 const BANNER: Rgb = [0.95, 0.72, 0.3];
+/** Roofs and walls that give each kind of building its own look from afar. */
+const LOG: Rgb = [0.36, 0.24, 0.15];
+const MOSS_ROOF: Rgb = [0.34, 0.42, 0.24];
+const SLATE: Rgb = [0.36, 0.4, 0.46];
+const FIELDSTONE: Rgb = [0.6, 0.58, 0.54];
+const WICKER: Rgb = [0.66, 0.54, 0.34];
+const LEAF_ROOF: Rgb = [0.38, 0.52, 0.26];
+const WEATHERED: Rgb = [0.5, 0.5, 0.48];
+const TAR_ROOF: Rgb = [0.24, 0.24, 0.26];
+const TERRACOTTA: Rgb = [0.72, 0.36, 0.22];
+const RED_TILE: Rgb = [0.6, 0.24, 0.18];
+const BARN_RED: Rgb = [0.55, 0.2, 0.16];
+const WHITEWASH: Rgb = [0.86, 0.84, 0.78];
+const SAGE_ROOF: Rgb = [0.45, 0.55, 0.4];
+const BLUE_ROOF: Rgb = [0.26, 0.34, 0.46];
 
 /** Visual stage of a construction site, from its progress. */
 export type SiteStage = 0 | 1 | 2;
@@ -178,7 +193,19 @@ function hut(
 ) {
   const [x, z] = options.at ?? [0, 0];
   const lift = options.lift ?? 0;
-  add(box(w, wallHeight, d), walls, [x, lift + wallHeight / 2, z]);
+  add(box(w, wallHeight, d), walls, [x, lift + wallHeight / 2, z], { shade: 0.3 });
+  // Timber corner posts and a sill frame the walls.
+  for (const [cx, cz] of [
+    [-w / 2, -d / 2],
+    [w / 2, -d / 2],
+    [-w / 2, d / 2],
+    [w / 2, d / 2],
+  ] as const) {
+    add(box(0.07, wallHeight, 0.07), LOG, [x + cx, lift + wallHeight / 2, z + cz]);
+  }
+  add(box(w + 0.06, 0.06, d + 0.06), LOG, [x, lift + 0.03, z]);
+  // A small window on the side.
+  add(box(0.04, 0.16, 0.2), [0.16, 0.13, 0.1], [x + w / 2 + 0.01, lift + wallHeight * 0.6, z]);
   add(
     box(0.28, wallHeight * 0.65, 0.04),
     [0.2, 0.14, 0.1],
@@ -286,14 +313,14 @@ function structure(add: Add, type: BuildingId, level: number, w: number, d: numb
       }
       break;
     case 'woodcutter':
-      hut(add, 1.1, 1.0, 0.7, 0.6, PLANK, DARK_THATCH, { at: [-0.35, -0.35] });
+      hut(add, 1.1, 1.0, 0.7, 0.6, LOG, MOSS_ROOF, { at: [-0.35, -0.35], gable: true });
       logPile(add, 0.45, 0.45, 0.9, level >= 2 ? 3 : 2);
       add(cylinder(0.3, 0.36, 0.4, 7), BARK, [-0.5, 0.15, 0.6]);
       add(box(0.05, 0.4, 0.05), WOOD, [-0.45, 0.45, 0.6], { rotation: [0, 0, 0.5] });
       if (level >= 2) logPile(add, 0.55, -0.55, 0.7, 2);
       break;
     case 'quarry':
-      hut(add, 0.9, 0.8, 0.6, 0.5, PLANK, DARK_THATCH, { at: [-0.45, -0.5] });
+      hut(add, 0.9, 0.8, 0.6, 0.5, FIELDSTONE, SLATE, { at: [-0.45, -0.5] });
       for (const [x, z, s] of [
         [0.4, 0.4, 0.35],
         [0.7, 0.1, 0.28],
@@ -318,7 +345,7 @@ function structure(add: Add, type: BuildingId, level: number, w: number, d: numb
       if (level >= 2) add(box(0.5, 0.45, 0.5), DARK_STONE, [-0.55, 0.22, 0.55]);
       break;
     case 'forager':
-      hut(add, 1.0, 1.0, 0.6, 0.7, PLANK, THATCH, { at: [-0.4, -0.35] });
+      hut(add, 1.0, 1.0, 0.6, 0.7, WICKER, LEAF_ROOF, { at: [-0.4, -0.35] });
       for (const [x, z] of [
         [0.45, 0.5],
         [0.75, 0.2],
@@ -334,7 +361,7 @@ function structure(add: Add, type: BuildingId, level: number, w: number, d: numb
       if (level >= 2) hut(add, 0.7, 0.6, 0.45, 0.45, PLANK, THATCH, { at: [0.55, -0.25] });
       break;
     case 'fishingHut':
-      hut(add, 1.1, 1.0, 0.6, 0.6, PLANK, DARK_THATCH, {
+      hut(add, 1.1, 1.0, 0.6, 0.6, WEATHERED, TAR_ROOF, {
         at: [-0.3, -0.3],
         lift: 0.25,
         gable: true,
@@ -376,7 +403,7 @@ function structure(add: Add, type: BuildingId, level: number, w: number, d: numb
     case 'clayDigger':
       add(disc(0.55, 9), [0.32, 0.22, 0.15], [0.3, 0.06, 0.3], { rotation: [Math.PI / 2, 0, 0] });
       add(ico(0.35, 0), CLAY, [-0.45, 0.12, 0.45], { scale: [1, 0.5, 1] });
-      hut(add, 0.8, 0.7, 0.55, 0.45, PLANK, DARK_THATCH, { at: [-0.45, -0.5] });
+      hut(add, 0.8, 0.7, 0.55, 0.45, CLAY, TERRACOTTA, { at: [-0.45, -0.5] });
       for (let k = 0; k < 4; k++) {
         add(box(0.22, 0.12, 0.16), CLAY, [
           0.35 + (k % 2) * 0.25,
@@ -387,7 +414,7 @@ function structure(add: Add, type: BuildingId, level: number, w: number, d: numb
       add(box(0.05, 0.6, 0.05), WOOD, [0.65, 0.3, 0.75], { rotation: [0.3, 0, 0.2] });
       break;
     case 'toolWorkshop':
-      hut(add, 1.4, 1.0, 0.75, 0.6, PLANK, DARK_THATCH, { at: [0, -0.35], gable: true });
+      hut(add, 1.4, 1.0, 0.75, 0.6, FIELDSTONE, RED_TILE, { at: [0, -0.35], gable: true });
       add(box(0.35, 0.9, 0.35), STONE, [0.5, 1.2, -0.45]);
       add(box(0.7, 0.08, 0.35), LIGHT_PLANK, [-0.3, 0.45, 0.6]);
       post(add, -0.6, 0.5, 0.45, 0.05);
@@ -459,7 +486,9 @@ function structure(add: Add, type: BuildingId, level: number, w: number, d: numb
       add(cylinder(0.5, 0.12, 0.12, 6), WOOD, [0.75, 1.0, 0.4], { rotation: [0.6, 0, 0] });
       break;
     case 'storehouse':
-      hut(add, 1.7, 1.3, 0.85, 0.7, PLANK, DARK_THATCH, { gable: true });
+      hut(add, 1.7, 1.3, 0.85, 0.7, BARN_RED, TAR_ROOF, { gable: true });
+      // Big double doors on the front.
+      add(box(0.6, 0.6, 0.04), WHITEWASH, [0, 0.3, 0.67]);
       crate(add, 0.85, 0.82, 0.25);
       barrel(add, -0.75, 0.8, 0.35);
       break;
@@ -634,8 +663,8 @@ function structure(add: Add, type: BuildingId, level: number, w: number, d: numb
       // A plank hut with a rack of spears and a straw target to drill against; the
       // barracks is a longer hall with a banner.
       if (level >= 2)
-        hut(add, 1.9, 1.2, 0.85, 0.7, PLANK, DARK_THATCH, { gable: true, at: [0, -0.35] });
-      else hut(add, 1.2, 1.0, 0.75, 0.6, PLANK, DARK_THATCH, { at: [-0.35, -0.4] });
+        hut(add, 1.9, 1.2, 0.85, 0.7, FIELDSTONE, BLUE_ROOF, { gable: true, at: [0, -0.35] });
+      else hut(add, 1.2, 1.0, 0.75, 0.6, LOG, BLUE_ROOF, { at: [-0.35, -0.4] });
       // Spear rack.
       add(box(0.6, 0.06, 0.06), WOOD, [0.55, 0.45, -0.55]);
       for (const x of [0.35, 0.5, 0.65, 0.8]) {
@@ -658,7 +687,7 @@ function structure(add: Add, type: BuildingId, level: number, w: number, d: numb
     }
     case 'herbalist':
       // A small hut with bundles of herbs drying under the eaves and a bed of plants.
-      hut(add, 1.1, 1.0, 0.65, 0.6, PLANK, THATCH, { at: [-0.3, -0.3] });
+      hut(add, 1.1, 1.0, 0.65, 0.6, WICKER, SAGE_ROOF, { at: [-0.3, -0.3] });
       for (const x of [-0.6, -0.35, -0.1]) {
         add(box(0.08, 0.22, 0.08), HERB, [x, 0.55, 0.25]);
       }
@@ -679,7 +708,7 @@ function structure(add: Add, type: BuildingId, level: number, w: number, d: numb
     case 'healer': {
       // A long hall of clay and thatch with a white cloth over the door; the infirmary
       // adds a wing.
-      hut(add, 2.0, 1.5, 0.8, 0.75, CLAY, THATCH, { gable: true, at: [0, -0.3] });
+      hut(add, 2.0, 1.5, 0.8, 0.75, WHITEWASH, SAGE_ROOF, { gable: true, at: [0, -0.3] });
       add(box(0.5, 0.55, 0.04), LINEN, [0, 0.3, 0.47]);
       add(cylinder(0.08, 0.35, 0.35, 8), DARK_STONE, [0.9, 0.04, 0.95]);
       add(cylinder(0.35, 0.04, 0.04, 4), WOOD, [0.9, 0.2, 0.95]);

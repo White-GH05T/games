@@ -6,6 +6,7 @@ import { HemisphericLight } from '@babylonjs/core/Lights/hemisphericLight';
 import { ShadowGenerator } from '@babylonjs/core/Lights/Shadows/shadowGenerator';
 import { Color3, Color4 } from '@babylonjs/core/Maths/math.color';
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector';
+import { ImageProcessingConfiguration } from '@babylonjs/core/Materials/imageProcessingConfiguration';
 import { Scene } from '@babylonjs/core/scene';
 import type { GameData, SeasonId, WeatherKindDef } from '@frontier/game-data';
 import { footprintSize, type World } from '@frontier/simulation';
@@ -134,6 +135,17 @@ export class GameRenderer {
     const scene = new Scene(created.engine);
     scene.skipPointerMovePicking = true;
     scene.clearColor = new Color4(0.06, 0.08, 0.1, 1);
+    // Filmic tone mapping: softer highlights and richer mid-tones than raw vertex colours.
+    const look = scene.imageProcessingConfiguration;
+    look.toneMappingEnabled = true;
+    look.toneMappingType = ImageProcessingConfiguration.TONEMAPPING_ACES;
+    look.exposure = 1.35;
+    look.contrast = 1.12;
+    look.vignetteEnabled = true;
+    look.vignetteWeight = 1.6;
+    look.vignetteStretch = 0.4;
+    look.vignetteColor = new Color4(0.02, 0.03, 0.05, 0);
+    look.vignetteBlendMode = ImageProcessingConfiguration.VIGNETTEMODE_MULTIPLY;
     return new GameRenderer(created, scene, canvas, world, data, options);
   }
 
@@ -174,15 +186,16 @@ export class GameRenderer {
     const grey = (c: number) => c + (lum - c) * clouds * 0.85;
     this.ambient.diffuse.set(grey(r), grey(g), grey(b));
     this.ambient.groundColor.set(...light.groundColor);
-    const sky = new Color4(grey(r) * 0.55, grey(g) * 0.55, grey(b) * 0.6, 1);
+    const sky = new Color4(grey(r) * 0.62, grey(g) * 0.66, grey(b) * 0.72, 1);
     this.scene.clearColor = sky;
-    if (fog > 0.01) {
-      this.scene.fogMode = Scene.FOGMODE_EXP2;
-      this.scene.fogDensity = 0.022 * fog;
-      this.scene.fogColor.set(sky.r * 1.3, sky.g * 1.3, sky.b * 1.3);
-    } else {
-      this.scene.fogMode = Scene.FOGMODE_NONE;
-    }
+    // A light haze always softens the distance (aerial perspective); fog thickens it.
+    this.scene.fogMode = Scene.FOGMODE_EXP2;
+    this.scene.fogDensity = 0.0045 + 0.022 * fog;
+    this.scene.fogColor.set(
+      Math.min(1, sky.r * 1.35),
+      Math.min(1, sky.g * 1.35),
+      Math.min(1, sky.b * 1.35),
+    );
   }
 
   /** Shows the weather (purely visual). */
@@ -262,6 +275,10 @@ export class GameRenderer {
     if (shadowMapSize) {
       const shadows = new ShadowGenerator(shadowMapSize, this.sun);
       shadows.usePercentageCloserFiltering = true;
+      shadows.filteringQuality =
+        quality === 'high' ? ShadowGenerator.QUALITY_HIGH : ShadowGenerator.QUALITY_MEDIUM;
+      // Shadows lit a little by the sky, as outdoors, rather than black.
+      shadows.setDarkness(0.32);
       shadows.bias = 0.004;
       shadows.normalBias = 0.02;
       for (const mesh of this.worldView.casters) shadows.addShadowCaster(mesh, false);
@@ -326,6 +343,36 @@ export class GameRenderer {
       this.camera.camera.getProjectionMatrix(),
     );
     return { origin: ray.origin, direction: ray.direction };
+  }
+
+  /**
+   * Projects world points (tile coordinates, y up) to CSS pixels over the canvas. Points
+   * behind the camera come back with `front` false. Call once per frame and reuse.
+   */
+  projector(): (x: number, y: number, z: number) => { x: number; y: number; front: boolean } {
+    const width = this.engine.getRenderWidth();
+    const height = this.engine.getRenderHeight();
+    const scaleX = width / Math.max(1, this.canvas.clientWidth);
+    const scaleY = height / Math.max(1, this.canvas.clientHeight);
+    const transform = this.scene.getTransformMatrix();
+    const viewport = this.camera.camera.viewport.toGlobal(width, height);
+    const v = new Vector3();
+    const out = new Vector3();
+    return (x, y, z) => {
+      v.set(x, y, z);
+      Vector3.ProjectToRef(v, Matrix.IdentityReadOnly, transform, viewport, out);
+      return { x: out.x / scaleX, y: out.y / scaleY, front: out.z >= 0 && out.z <= 1 };
+    };
+  }
+
+  /** Size of the canvas in CSS pixels. */
+  viewSize(): { width: number; height: number } {
+    return { width: this.canvas.clientWidth, height: this.canvas.clientHeight };
+  }
+
+  /** Ground height at a point (tile coordinates), including water and buildings' slabs. */
+  heightAt(x: number, z: number): number {
+    return surfaceHeightAt(this.world, x, z);
   }
 
   /** The survivor drawn nearest a screen point (CSS pixels), within a small radius. */

@@ -19,12 +19,31 @@ export interface Part {
   scale?: [number, number, number];
   rotation?: [number, number, number];
   at?: [number, number, number];
+  /**
+   * Darkens the part towards its bottom by this share (0–1), a cheap stand-in for ambient
+   * occlusion: canopies get shaded undersides, walls darken where they meet the ground.
+   */
+  shade?: number;
 }
 
-const colorize = (data: VertexData, color: Rgb): VertexData => {
-  const count = (data.positions?.length ?? 0) / 3;
+const colorize = (data: VertexData, color: Rgb, shade = 0): VertexData => {
+  const positions = data.positions ?? [];
+  const count = positions.length / 3;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  if (shade > 0) {
+    for (let i = 0; i < count; i++) {
+      const y = positions[i * 3 + 1] as number;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+  }
+  const span = maxY - minY || 1;
   const colors = new Float32Array(count * 4);
-  for (let i = 0; i < count; i++) colors.set([color[0], color[1], color[2], 1], i * 4);
+  for (let i = 0; i < count; i++) {
+    const k = shade > 0 ? 1 - shade * (1 - ((positions[i * 3 + 1] as number) - minY) / span) : 1;
+    colors.set([color[0] * k, color[1] * k, color[2] * k, 1], i * 4);
+  }
   data.colors = colors;
   return data;
 };
@@ -42,7 +61,7 @@ export function mergeParts(parts: readonly Part[]): VertexData {
     );
     // Drop UVs: models are vertex-coloured, and merge() needs matching attributes.
     part.data.uvs = null;
-    return colorize(part.data, part.color).transform(matrix);
+    return colorize(part.data, part.color, part.shade).transform(matrix);
   });
   const [first, ...rest] = prepared;
   if (!first) throw new Error('mergeParts needs at least one part');
@@ -51,8 +70,8 @@ export function mergeParts(parts: readonly Part[]): VertexData {
 
 export const cylinder = (height: number, top: number, bottom: number, tessellation = 6) =>
   CreateCylinderVertexData({ height, diameterTop: top, diameterBottom: bottom, tessellation });
-export const ico = (radius: number, subdivisions = 1) =>
-  CreateIcoSphereVertexData({ radius, subdivisions, flat: true });
+export const ico = (radius: number, subdivisions = 1, smooth = false) =>
+  CreateIcoSphereVertexData({ radius, subdivisions, flat: !smooth });
 export const box = (width: number, height: number, depth: number) =>
   CreateBoxVertexData({ width, height, depth });
 export const disc = (radius: number, tessellation = 8) =>
@@ -69,28 +88,71 @@ export const WOOD: Rgb = [0.48, 0.33, 0.2];
 export function nodeModel(kind: NodeKindId): VertexData {
   switch (kind) {
     case 'oak':
+      // A trunk with a branch and a full, clumped crown, shaded darker underneath.
       return mergeParts([
-        { data: cylinder(0.8, 0.12, 0.18), color: BARK, at: [0, 0.4, 0] },
-        { data: ico(0.5), color: LEAF, at: [0, 1.05, 0], scale: [1, 0.85, 1] },
-        { data: ico(0.32), color: [0.31, 0.55, 0.25], at: [0.22, 1.35, -0.1] },
+        { data: cylinder(0.85, 0.1, 0.2, 7), color: BARK, at: [0, 0.42, 0], shade: 0.35 },
+        {
+          data: cylinder(0.4, 0.04, 0.08, 5),
+          color: BARK,
+          at: [0.12, 0.82, 0.02],
+          rotation: [0, 0, -0.7],
+        },
+        {
+          data: ico(0.48, 1, true),
+          color: LEAF,
+          at: [0, 1.08, 0],
+          scale: [1, 0.82, 1],
+          shade: 0.45,
+        },
+        {
+          data: ico(0.33, 1, true),
+          color: [0.31, 0.55, 0.25],
+          at: [0.26, 1.32, -0.12],
+          shade: 0.4,
+        },
+        { data: ico(0.3, 1, true), color: [0.24, 0.46, 0.2], at: [-0.24, 1.18, 0.18], shade: 0.4 },
       ]);
     case 'pine':
+      // Three tiers of drooping boughs on a straight trunk.
       return mergeParts([
-        { data: cylinder(0.45, 0.1, 0.14), color: BARK, at: [0, 0.22, 0] },
-        { data: cylinder(0.85, 0, 0.9), color: NEEDLE, at: [0, 0.8, 0] },
-        { data: cylinder(0.7, 0, 0.62), color: [0.17, 0.38, 0.27], at: [0, 1.3, 0] },
+        { data: cylinder(0.5, 0.08, 0.14, 7), color: BARK, at: [0, 0.25, 0], shade: 0.35 },
+        { data: cylinder(0.7, 0.1, 0.98, 9), color: NEEDLE, at: [0, 0.72, 0], shade: 0.5 },
+        {
+          data: cylinder(0.62, 0.06, 0.74, 9),
+          color: [0.16, 0.36, 0.26],
+          at: [0, 1.12, 0],
+          shade: 0.45,
+        },
+        {
+          data: cylinder(0.55, 0, 0.48, 9),
+          color: [0.19, 0.4, 0.28],
+          at: [0, 1.5, 0],
+          shade: 0.35,
+        },
       ]);
     case 'berryBush':
       return mergeParts([
-        { data: ico(0.3), color: [0.3, 0.48, 0.24], at: [0, 0.2, 0], scale: [1.1, 0.8, 1] },
+        {
+          data: ico(0.3, 1, true),
+          color: [0.3, 0.48, 0.24],
+          at: [0, 0.2, 0],
+          scale: [1.1, 0.8, 1],
+          shade: 0.45,
+        },
         { data: ico(0.07, 0), color: [0.72, 0.14, 0.3], at: [0.2, 0.32, 0.1] },
         { data: ico(0.07, 0), color: [0.72, 0.14, 0.3], at: [-0.15, 0.36, -0.12] },
         { data: ico(0.07, 0), color: [0.72, 0.14, 0.3], at: [0.02, 0.42, 0.2] },
       ]);
     case 'rock':
       return mergeParts([
-        { data: ico(0.42, 0), color: STONE, at: [0, 0.12, 0], scale: [1, 0.65, 0.85] },
-        { data: ico(0.2, 0), color: DARK_STONE, at: [0.32, 0.05, 0.2], scale: [1, 0.7, 1] },
+        { data: ico(0.42, 1), color: STONE, at: [0, 0.12, 0], scale: [1, 0.65, 0.85], shade: 0.35 },
+        {
+          data: ico(0.2, 1),
+          color: DARK_STONE,
+          at: [0.32, 0.05, 0.2],
+          scale: [1, 0.7, 1],
+          shade: 0.3,
+        },
       ]);
     case 'ironOre':
       return mergeParts([

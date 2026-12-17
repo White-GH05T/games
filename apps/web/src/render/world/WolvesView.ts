@@ -7,7 +7,7 @@ import type { ShadowGenerator } from '@babylonjs/core/Lights/Shadows/shadowGener
 import type { Scene } from '@babylonjs/core/scene';
 import { positionAt, segmentAt, terrainHeightAt, type World } from '@frontier/simulation';
 import type { Route } from '@frontier/simulation';
-import { box, mergeParts, type Part } from './models';
+import { box, disc, mergeParts, type Part } from './models';
 import type { Rgb } from './palette';
 
 const FUR: Rgb = [0.42, 0.4, 0.38];
@@ -91,9 +91,23 @@ export const RAIDER_LOOK: BandLook = { name: 'raider', parts: raiderParts() };
  * instance of one small mesh. Bands move along their routes in a loose file, positions
  * interpolated at the fractional tick.
  */
+/** Where a band was drawn in the last frame (tile coordinates of its leader). */
+export interface DrawnBand {
+  readonly id: number;
+  readonly size: number;
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+}
+
 export class WolvesView {
   private readonly mesh: Mesh;
   private readonly material: StandardMaterial;
+  /** Red danger rings on the ground under every member. */
+  private readonly rings: Mesh;
+  private readonly ringMaterial: StandardMaterial;
+  private ringMatrices = new Float32Array(16 * 8);
+  private drawn: DrawnBand[] = [];
   private packs: Band[] = [];
   private matrices = new Float32Array(16 * 8);
   private readonly lastHeading = new Map<number, number>();
@@ -101,6 +115,8 @@ export class WolvesView {
   private readonly q = new Quaternion();
   private readonly v = new Vector3();
   private readonly s = new Vector3(SCALE, SCALE, SCALE);
+  private readonly ringScale = new Vector3(SCALE, SCALE, SCALE);
+  private readonly identity = new Quaternion();
   private readonly m = new Matrix();
 
   constructor(
@@ -116,6 +132,25 @@ export class WolvesView {
     this.mesh.isPickable = false;
     this.mesh.alwaysSelectAsActiveMesh = true;
     this.mesh.thinInstanceSetBuffer('matrix', new Float32Array(0), 16, false);
+
+    this.ringMaterial = new StandardMaterial(`${look.name}-ring-mat`, scene);
+    this.ringMaterial.specularColor = Color3.Black();
+    this.ringMaterial.emissiveColor = new Color3(1, 0.16, 0.12);
+    this.ringMaterial.disableLighting = true;
+    this.ringMaterial.alpha = 0.8;
+    this.rings = new Mesh(`${look.name}-rings`, scene);
+    mergeParts([
+      { data: disc(0.34, 20), color: [1, 1, 1], rotation: [Math.PI / 2, 0, 0] },
+    ]).applyToMesh(this.rings);
+    this.rings.material = this.ringMaterial;
+    this.rings.isPickable = false;
+    this.rings.alwaysSelectAsActiveMesh = true;
+    this.rings.thinInstanceSetBuffer('matrix', new Float32Array(0), 16, false);
+  }
+
+  /** Bands drawn in the last frame (those out in the fog are left out). */
+  positions(): readonly DrawnBand[] {
+    return this.drawn;
   }
 
   sync(packs: readonly Band[]): void {
@@ -136,6 +171,9 @@ export class WolvesView {
     this.time += dt;
     const total = this.packs.reduce((n, p) => n + Math.min(p.size, FORMATION.length), 0);
     if (this.matrices.length < total * 16) this.matrices = new Float32Array(total * 32);
+    if (this.ringMatrices.length < total * 16) this.ringMatrices = new Float32Array(total * 32);
+    const drawn: DrawnBand[] = [];
+    const pulse = 1 + Math.sin(this.time * 6) * 0.12;
     let i = 0;
     for (const pack of this.packs) {
       const at = pack.route ? positionAt(pack.route, tick) : { x: pack.x, z: pack.z };
@@ -144,6 +182,15 @@ export class WolvesView {
       const yaw = this.heading(pack, tick);
       const sin = Math.sin(yaw);
       const cos = Math.cos(yaw);
+      const lx = at.x / 1000;
+      const lz = at.z / 1000;
+      drawn.push({
+        id: pack.id,
+        size: pack.size,
+        x: lx,
+        y: terrainHeightAt(this.world, lx, lz),
+        z: lz,
+      });
       for (let w = 0; w < Math.min(pack.size, FORMATION.length); w++) {
         const [across, behind] = FORMATION[w] as readonly [number, number];
         const x = at.x / 1000 + across * cos + behind * sin;
@@ -154,15 +201,23 @@ export class WolvesView {
         this.v.set(x, terrainHeightAt(this.world, x, z) + bob, z);
         Matrix.ComposeToRef(this.s, this.q, this.v, this.m);
         this.m.copyToArray(this.matrices, i * 16);
+        this.v.y -= bob - 0.03;
+        this.ringScale.set(SCALE * pulse, SCALE, SCALE * pulse);
+        Matrix.ComposeToRef(this.ringScale, this.identity, this.v, this.m);
+        this.m.copyToArray(this.ringMatrices, i * 16);
         i++;
       }
     }
     this.mesh.thinInstanceSetBuffer('matrix', this.matrices.subarray(0, i * 16), 16, false);
+    this.rings.thinInstanceSetBuffer('matrix', this.ringMatrices.subarray(0, i * 16), 16, false);
+    this.drawn = drawn;
   }
 
   dispose(): void {
     this.mesh.dispose();
     this.material.dispose();
+    this.rings.dispose();
+    this.ringMaterial.dispose();
   }
 
   private heading(pack: Band, tick: number): number {

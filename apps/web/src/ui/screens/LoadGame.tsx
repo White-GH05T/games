@@ -35,7 +35,8 @@ export function LoadGame() {
     <MenuShell title="Load game" subtitle="Saved settlements in this browser.">
       {saves.length === 0 ? (
         <p className="text-ink-muted" data-testid="no-saves">
-          No saved games yet. Games save themselves every midnight and when you exit.
+          No saved games yet. Games save themselves every two in-game hours, when you leave the tab
+          and when you exit.
         </p>
       ) : (
         <ul className="flex flex-col gap-2" data-testid="save-list">
@@ -48,10 +49,20 @@ export function LoadGame() {
               <div className="min-w-0">
                 <div className="truncate font-medium">Settlement “{save.seed}”</div>
                 <div className="mt-0.5 text-xs text-ink-muted">
-                  {describeSaveDate(save.tick)} · {save.survivors} survivor
-                  {save.survivors === 1 ? '' : 's'} ·{' '}
+                  {describeSaveDate(save.tick)} ·{' '}
                   {gameData.difficulties[save.difficulty]?.name ?? save.difficulty} ·{' '}
                   {WORLD_SIZE_LABEL[save.worldSize]} world
+                </div>
+                <div className="mt-1 flex flex-wrap gap-3 text-xs" data-testid="save-contents">
+                  <span>
+                    {save.survivors} survivor{save.survivors === 1 ? '' : 's'}
+                  </span>
+                  {save.food !== undefined && <span>{save.food} food</span>}
+                  {save.buildings !== undefined && (
+                    <span>
+                      {save.buildings} building{save.buildings === 1 ? '' : 's'}
+                    </span>
+                  )}
                 </div>
                 <div className="text-xs text-ink-faint">Saved {savedAgo(save.savedAt, now)}</div>
               </div>

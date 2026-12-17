@@ -15,6 +15,8 @@ import {
   nextLevel,
 } from './buildingModel';
 import { formatAmount } from './economyModel';
+import { BUILDING_ICONS } from './buildingIcons';
+import { panelAnchor } from './panelAnchor';
 
 export interface BuildingActions {
   close(): void;
@@ -98,13 +100,23 @@ export function BuildingPanel({ actions }: { actions: BuildingActions }) {
 
   return (
     <aside
-      className="panel pointer-events-auto absolute right-3 bottom-3 w-72 p-4 text-xs"
+      // Floats above its building: the world overlay positions it every frame.
+      ref={(el) => {
+        panelAnchor.el = el;
+      }}
+      style={{ visibility: 'hidden', left: 0, top: 0 }}
+      className="panel building-callout pointer-events-auto absolute max-h-[min(30rem,calc(100vh-12rem))] w-72 overflow-y-auto p-4 text-xs"
       aria-label="Building details"
       data-testid="building-panel"
     >
       <div className="mb-2 flex items-start justify-between gap-2">
         <div>
-          <h2 className="font-display text-lg leading-tight">{def.name}</h2>
+          <h2 className="font-display text-lg leading-tight">
+            <span aria-hidden className="mr-1.5 text-base">
+              {BUILDING_ICONS[building.type]}
+            </span>
+            {def.name}
+          </h2>
           <div className="text-ink-faint">
             {[
               level ? (level.name !== def.name ? level.name : null) : 'Foundations',
