@@ -3,6 +3,7 @@ import { createJSONStorage, persist } from 'zustand/middleware';
 
 export type GraphicsQuality = 'low' | 'medium' | 'high';
 export type RendererPreference = 'auto' | 'webgpu' | 'webgl';
+export type CameraProjection = 'orthographic' | 'perspective';
 
 export interface Settings {
   graphicsQuality: GraphicsQuality;
@@ -12,6 +13,10 @@ export interface Settings {
   /** Multiplier on mouse-wheel zoom speed. */
   zoomSpeed: number;
   edgeScrolling: boolean;
+  /** Orthographic gives the classic isometric strategy look; perspective adds depth. */
+  cameraProjection: CameraProjection;
+  /** Status icons floating over buildings and survivors. */
+  worldIcons: boolean;
   showFps: boolean;
   /** Pause single-player games while the in-game menu is open. */
   pauseOnMenu: boolean;
@@ -23,6 +28,8 @@ export const DEFAULT_SETTINGS: Settings = {
   panSpeed: 1,
   zoomSpeed: 1,
   edgeScrolling: false,
+  cameraProjection: 'orthographic',
+  worldIcons: true,
   showFps: false,
   pauseOnMenu: true,
 };

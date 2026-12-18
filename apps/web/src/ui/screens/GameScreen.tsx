@@ -194,6 +194,7 @@ export default function GameScreen() {
             onRecallAssault={(assault) =>
               clientRef.current?.send({ type: 'recallAssault', assault })
             }
+            onBuildNear={(type) => clientRef.current?.startPlacement(type)}
           />
           <BuildingPanel actions={buildingActions} />
           <SurvivorPanel actions={survivorActions} />

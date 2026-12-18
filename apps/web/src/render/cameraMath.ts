@@ -1,13 +1,24 @@
 /** Pure camera maths, kept separate from Babylon so it can be unit-tested. */
 
-/** True isometric pitch: the camera looks down at atan(1/√2) ≈ 35.26° above the horizon. */
-export const ISO_BETA = Math.atan(Math.SQRT2);
+/**
+ * Pitch of the strategy camera, measured from straight down (Babylon's `beta`): 48° from
+ * vertical, so the view looks down at the ground at 42°: steeper than true isometric
+ * (35.26°) so buildings in a settlement do not hide each other, flatter than top-down
+ * so roofs, walls and trees all read.
+ */
+export const ISO_BETA = (48 * Math.PI) / 180;
+/** Downward viewing angle of the camera above the horizon, in degrees. */
+export const VIEW_ANGLE_DEG = 90 - (ISO_BETA * 180) / Math.PI;
+/** Distance the orthographic camera sits from its target; its zoom is the view's extent. */
+export const ORTHO_DISTANCE = 220;
+/** Vertical field of view used for perspective, and to size the orthographic view. */
+export const CAMERA_FOV = 0.6;
 /** Initial yaw: looking diagonally across the map. */
 export const INITIAL_ALPHA = (-3 * Math.PI) / 4;
 export const ROTATION_STEP = Math.PI / 2;
 export const MIN_RADIUS = 10;
 export const MAX_RADIUS = 160;
-export const DEFAULT_RADIUS = 60;
+export const DEFAULT_RADIUS = 40;
 
 export interface Vec2 {
   x: number;
@@ -82,3 +93,13 @@ export function edgeScrollInput(
   else if (pointerY >= height - margin) y = -1;
   return { x, y };
 }
+
+/**
+ * Half the height of the view, in world units, for a zoom radius: the orthographic view
+ * shows what a perspective camera at that distance shows at its focus.
+ */
+export const orthoHalfHeight = (radius: number, fov = CAMERA_FOV): number =>
+  radius * Math.tan(fov / 2);
+
+/** Yaw change (radians) for a horizontal drag in pixels while rotating with the mouse. */
+export const DRAG_ROTATE_PER_PX = 0.008;

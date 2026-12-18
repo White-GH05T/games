@@ -16,8 +16,8 @@ export interface Daylight {
 
 const NIGHT_SKY: RGB = [0.04, 0.06, 0.12];
 const DAWN_SKY: RGB = [0.86, 0.55, 0.36];
-const DAY_SKY: RGB = [0.56, 0.74, 0.88];
-const SUN_DAY: RGB = [1, 0.96, 0.88];
+const DAY_SKY: RGB = [0.62, 0.74, 0.82];
+const SUN_DAY: RGB = [1, 0.94, 0.82];
 const SUN_LOW: RGB = [1, 0.64, 0.38];
 const MOON: RGB = [0.55, 0.65, 0.95];
 
@@ -30,12 +30,15 @@ const clamp01 = (v: number): number => Math.min(1, Math.max(0, v));
 
 /**
  * Sun position and lighting for an hour of day (fractional, 0–24) in a season. Longer
- * days put the sun higher at noon, so summer light is bright and winter light low.
+ * days put the sun higher at noon, so summer light is bright and winter light low. The
+ * sun stays fairly low and to one side even at noon, so buildings and trees cast long,
+ * diagonal shadows that give the scene depth; the sky's ambient light keeps the shaded
+ * side readable.
  */
 export function computeDaylight(hour: number, season: SeasonDef): Daylight {
   const dayLength = season.sunsetHour - season.sunriseHour;
   const progress = (hour - season.sunriseHour) / dayLength;
-  const maxElevation = ((20 + clamp01((dayLength - 8) / 8) * 45) * Math.PI) / 180;
+  const maxElevation = ((22 + clamp01((dayLength - 8) / 8) * 30) * Math.PI) / 180;
 
   if (progress > 0 && progress < 1) {
     const elevation = Math.sin(Math.PI * progress) * maxElevation;
@@ -43,17 +46,17 @@ export function computeDaylight(hour: number, season: SeasonDef): Daylight {
     const sun = {
       x: Math.cos(azimuth) * Math.cos(elevation),
       y: Math.sin(elevation),
-      z: 0.35 * Math.cos(elevation),
+      z: 0.65 * Math.cos(elevation),
     };
     const len = Math.hypot(sun.x, sun.y, sun.z);
     const height = clamp01(sun.y / 0.35); // how far above the horizon, saturating early
     return {
       lightDirection: { x: -sun.x / len, y: -sun.y / len, z: -sun.z / len },
-      lightIntensity: 0.25 + 0.95 * height,
+      lightIntensity: 0.3 + 0.9 * height,
       lightColor: mix(SUN_LOW, SUN_DAY, height),
-      ambientIntensity: 0.3 + 0.35 * height,
+      ambientIntensity: 0.38 + 0.3 * height,
       skyColor: mix(DAWN_SKY, DAY_SKY, height),
-      groundColor: mix([0.2, 0.14, 0.1], [0.32, 0.3, 0.24], height),
+      groundColor: mix([0.22, 0.16, 0.1], [0.36, 0.33, 0.24], height),
       dayFactor: height,
     };
   }

@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import {
   useSettings,
+  type CameraProjection,
   type GraphicsQuality,
   type RendererPreference,
 } from '../../state/settingsStore';
@@ -103,6 +104,11 @@ const RENDERER_OPTIONS: { value: RendererPreference; label: string }[] = [
   { value: 'webgl', label: 'WebGL' },
 ];
 
+const PROJECTION_OPTIONS: { value: CameraProjection; label: string }[] = [
+  { value: 'orthographic', label: 'Isometric' },
+  { value: 'perspective', label: 'Perspective' },
+];
+
 export function SettingsPanel({ footer }: { footer?: ReactNode }) {
   const s = useSettings();
   return (
@@ -121,6 +127,17 @@ export function SettingsPanel({ footer }: { footer?: ReactNode }) {
           value={s.renderer}
           options={RENDERER_OPTIONS}
           onChange={(renderer) => s.update({ renderer })}
+        />
+      </Row>
+      <Row
+        label="Camera view"
+        hint="Isometric keeps every building the same size; perspective adds depth."
+      >
+        <Segmented
+          label="Camera view"
+          value={s.cameraProjection}
+          options={PROJECTION_OPTIONS}
+          onChange={(cameraProjection) => s.update({ cameraProjection })}
         />
       </Row>
       <Row label="Camera pan speed">
@@ -142,6 +159,13 @@ export function SettingsPanel({ footer }: { footer?: ReactNode }) {
           label="Edge scrolling"
           checked={s.edgeScrolling}
           onChange={(edgeScrolling) => s.update({ edgeScrolling })}
+        />
+      </Row>
+      <Row label="Floating icons" hint="Status icons over buildings and survivors.">
+        <Toggle
+          label="Floating icons"
+          checked={s.worldIcons}
+          onChange={(worldIcons) => s.update({ worldIcons })}
         />
       </Row>
       <Row label="Pause when menu is open" hint="Single-player only.">

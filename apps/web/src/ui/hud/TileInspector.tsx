@@ -1,10 +1,82 @@
 import { useState } from 'react';
-import { gameData } from '@frontier/game-data';
+import { gameData, type BuildingId } from '@frontier/game-data';
 import { territoryOf } from '@frontier/simulation';
 import { useWorld } from '../../state/worldStore';
 import { describeTile, poiAt } from './tileInfo';
 import { siteStatus } from './siteModel';
 import { lairStatus } from './combatModel';
+import { resourceCard, type ResourceCard } from './resourceModel';
+
+/** A resource node on the tile: how much is left and how to collect it. */
+function ResourceSection({
+  card,
+  onBuildNear,
+}: {
+  card: ResourceCard;
+  onBuildNear(type: BuildingId): void;
+}) {
+  const share = card.initial > 0 ? Math.min(1, card.remaining / card.initial) : 0;
+  const button =
+    'rounded border border-edge px-2 py-1 text-left text-ink hover:border-ember/60 disabled:cursor-not-allowed disabled:opacity-40';
+  return (
+    <div className="mt-3 border-t border-edge pt-2" data-testid="tile-resource">
+      <div className="flex items-baseline justify-between gap-2">
+        <div className="font-medium">{card.name}</div>
+        <div className="font-mono text-ink" data-testid="tile-resource-amount">
+          {card.remaining} / {card.initial} {card.resourceName.toLowerCase()}
+        </div>
+      </div>
+      <div className="mt-1 h-1.5 overflow-hidden rounded bg-edge" aria-hidden="true">
+        <div
+          className={share > 0.25 ? 'h-full bg-moss' : 'h-full bg-ember'}
+          style={{ width: `${Math.round(share * 100)}%` }}
+        />
+      </div>
+      <p className="mt-1 text-ink-faint">
+        {card.remaining <= 0
+          ? card.regrows
+            ? 'Picked clean for now; it grows back.'
+            : 'Used up.'
+          : card.regrows
+            ? 'Grows back after picking.'
+            : 'Runs out once harvested.'}
+      </p>
+      {card.harvesters.length > 0 ? (
+        <div className="mt-1.5" data-testid="tile-resource-harvesters">
+          {card.harvesters.map((h) => (
+            <div key={h.id} className="flex justify-between gap-2">
+              <span className="text-moss">Gathered by {h.name}</span>
+              <span className="font-mono text-ink-muted">
+                {h.workers}/{h.workerTarget}
+              </span>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p className="mt-1.5 text-ember">No one gathers this yet.</p>
+      )}
+      {card.gatherers.length > 0 ? (
+        <div className="mt-1.5 flex flex-col gap-1">
+          {card.gatherers.map((g) => (
+            <button
+              key={g.type}
+              type="button"
+              className={button}
+              disabled={g.locked}
+              onClick={() => onBuildNear(g.type)}
+              data-testid={`tile-resource-build-${g.type}`}
+            >
+              {g.locked ? `${g.name} · needs a later age` : `Build a ${g.name} nearby`}
+              <span className="block text-[10px] text-ink-faint">
+                Gathers within {g.radius} tiles of it
+              </span>
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
 
 function Row({ label, value }: { label: string; value: React.ReactNode }) {
   return (
@@ -83,10 +155,13 @@ export function TileInspector({
   onClose,
   onClearThreat = () => {},
   onRecallAssault = () => {},
+  onBuildNear = () => {},
 }: {
   onClose: () => void;
   onClearThreat?(poi: number, fighters: number): void;
   onRecallAssault?(assault: number): void;
+  /** Starts placing a building of this type (to gather the selected resource). */
+  onBuildNear?(type: BuildingId): void;
 }) {
   const world = useWorld((s) => s.world);
   const selected = useWorld((s) => s.selected);
@@ -94,6 +169,8 @@ export function TileInspector({
   const buildings = useWorld((s) => s.buildings);
   const assaults = useWorld((s) => s.assaults);
   const cleared = useWorld((s) => s.cleared);
+  const nodes = useWorld((s) => s.nodes);
+  const age = useWorld((s) => s.age);
   // Re-read when the fog lifts: the tile may have just been explored.
   const unexplored = useWorld((s) =>
     s.selected !== null && s.explored ? s.explored[s.selected] !== 1 : false,
@@ -103,6 +180,7 @@ export function TileInspector({
   const sitePoi = poiAt(world, selected % world.size, Math.floor(selected / world.size));
   const site = sitePoi ? siteStatus(gameData, sitePoi, sites) : null;
   const lair = sitePoi ? lairStatus(gameData, sitePoi, assaults, cleared) : null;
+  const resource = resourceCard(world, gameData, buildings, nodes, age, selected);
   const claimed = territoryOf(world, gameData, buildings).mask[selected] === 1;
   if (unexplored) {
     return (
@@ -190,13 +268,8 @@ export function TileInspector({
             </span>
           }
         />
-        {info.node ? (
-          <Row
-            label={info.node.name}
-            value={`${info.node.amount} ${info.node.resource.toLowerCase()}`}
-          />
-        ) : null}
       </dl>
+      {resource ? <ResourceSection card={resource} onBuildNear={onBuildNear} /> : null}
       {info.poi ? (
         <div
           className={`mt-3 border-t border-edge pt-2 ${info.poi.dangerous ? 'text-danger' : ''}`}

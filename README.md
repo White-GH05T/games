@@ -72,7 +72,7 @@ pnpm --filter @frontier/web dev
 | ------------------ | ------------------------------------------ |
 | Pan                | WASD / arrow keys, right-drag, edge scroll |
 | Zoom               | Mouse wheel                                |
-| Rotate 90°         | Q / E                                      |
+| Rotate             | Q / E (90° steps), middle-drag (free)      |
 | Pause / resume     | Space                                      |
 | Speed 1× / 2× / 4× | 1 / 2 / 3                                  |
 | Skip the night     | N, or "Skip night" beside the clock        |

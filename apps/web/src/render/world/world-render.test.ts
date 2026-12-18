@@ -30,16 +30,20 @@ describe('palette', () => {
 });
 
 describe('terrain geometry', () => {
-  it('builds four vertices and two upward-facing triangles per tile', () => {
+  it('builds two flat-shaded, upward-facing triangles per tile', () => {
     const chunk = buildTerrainChunk(world, 1, 2, biomePalette(gameData, 'summer'));
     const tiles = CHUNK_SIZE * CHUNK_SIZE;
-    expect(chunk.positions).toHaveLength(tiles * 12);
-    expect(chunk.colors).toHaveLength(tiles * 16);
+    // Six vertices per tile: the triangles share none, so each is lit as one facet.
+    expect(chunk.positions).toHaveLength(tiles * 18);
+    expect(chunk.colors).toHaveLength(tiles * 24);
+    expect(chunk.uvs).toHaveLength(tiles * 12);
     expect(chunk.indices).toHaveLength(tiles * 6);
-    // First vertex is the south-west corner of tile (32, 64) at its corner height.
-    expect(chunk.positions[0]).toBe(32);
+    // First vertex is the south-east corner of tile (32, 64) at its corner height.
+    expect(chunk.positions[0]).toBe(33);
     expect(chunk.positions[2]).toBe(64);
-    expect(chunk.positions[1]).toBeCloseTo(terrainHeightAt(world, 32, 64), 5);
+    expect(chunk.positions[1]).toBeCloseTo(terrainHeightAt(world, 33, 64), 5);
+    // A triangle's three normals are equal (flat shading).
+    expect(chunk.normals.slice(0, 3)).toEqual(chunk.normals.slice(6, 9));
     for (let k = 1; k < chunk.normals.length; k += 3) expect(chunk.normals[k]).toBeGreaterThan(0);
   });
 
@@ -87,13 +91,22 @@ describe('fog of war shading', () => {
     expect(cornerExplored(explored, 2, 1, 0)).toBe(0.5);
   });
 
-  it('darkens unexplored land', () => {
+  it('dims and greys unexplored land into a mist', () => {
     const world = generateWorld({ seed: 'fog-shade', size: 'small', data: gameData });
     const palette = biomePalette(gameData, 'summer');
     const lit = terrainChunkColors(world, 0, 0, palette);
     const dark = terrainChunkColors(world, 0, 0, palette, new Uint8Array(world.size ** 2));
     const brightness = (c: Float32Array) => c.reduce((a, b, i) => (i % 4 === 3 ? a : a + b), 0);
-    expect(brightness(dark)).toBeLessThan(brightness(lit) * 0.4);
+    expect(brightness(dark)).toBeLessThan(brightness(lit) * 0.7);
+    const chroma = (c: Float32Array) => {
+      let sum = 0;
+      for (let i = 0; i < c.length; i += 4) {
+        const rgb = [c[i]!, c[i + 1]!, c[i + 2]!];
+        sum += Math.max(...rgb) - Math.min(...rgb);
+      }
+      return sum;
+    };
+    expect(chroma(dark)).toBeLessThan(chroma(lit) * 0.5);
     const all = terrainChunkColors(world, 0, 0, palette, new Uint8Array(world.size ** 2).fill(1));
     expect(all).toEqual(lit);
   });

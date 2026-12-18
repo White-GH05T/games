@@ -493,12 +493,23 @@ Rendering approach:
 
 - Engine: WebGPU when supported, WebGL2 fallback. ES-module subpath imports from
   `@babylonjs/core` for tree-shaking; the game route is code-split from the menus.
-- Camera: isometric `ArcRotateCamera` with locked pitch, 90° rotation snaps (Q/E), zoom
-  limits, WASD/edge/drag panning with smoothing, clamped to map bounds; optional orthographic mode.
-- Terrain (built): 32×32-tile chunks, four vertices per tile so each tile has its own flat
-  normal and vertex colour (biome colour, per-tile variation, altitude and slope shading,
-  seasonal tint); a skirt closes the map edge. Chunks are frustum culled; LOD is deferred
-  until profiling asks for it.
+- Camera: `ArcRotateCamera`, orthographic by default (a perspective view is a setting),
+  looking down 42°; damped zoom sets the ortho extents; 90° rotation snaps (Q/E) and free
+  rotation with a middle-drag; WASD/edge/right-drag panning with smoothing, clamped to map
+  bounds.
+- Terrain (built): 32×32-tile chunks, six vertices per tile (two unshared triangles) so
+  each facet shades flat, low-poly style. Colours are blended per corner: biome colour
+  muted towards a natural grade, value-noise patches (dry grass, forest floor), rock on
+  steep slopes, wet banks at the water's edge, worn dirt where the settlement walks
+  (`settlementGround.ts`: yards round buildings and tracks between them) and a misty grey
+  over unexplored land. A tiling procedural detail texture (`textures.ts`) breaks up the
+  flat colour. A skirt closes the map edge and `WildernessView` surrounds the map with a
+  dim ring of ground and thin-instanced wild pines so the edge reads as more forest.
+  Chunks are frustum culled.
+- Decor (built): `DecorView` scatters non-interactive grass, flowers, ferns, reeds,
+  pebbles, mushrooms, shrubs, boulders, stumps and fallen logs by biome, thin-instanced
+  per 64-tile batch with per-instance tints. It hides on unexplored, built-on and trodden
+  tiles, is thinned by graphics quality and hidden when zoomed far out (distance LOD).
 - Resource nodes (built): one thin-instanced mesh per node kind per chunk, so whole chunks
   cull together. Each chunk mesh owns its geometry: sharing one Geometry between
   thin-instanced meshes makes Babylon reuse the cached vertex-array binding (instance
@@ -507,7 +518,10 @@ Rendering approach:
 - Points of interest and the camp (built): procedural primitives merged per site, each
   part placed on the terrain height.
 - Buildings (built): `BuildingsView` keeps one merged, vertex-coloured mesh per building,
-  rebuilt only when its model key (type, level, construction stage, status marker) changes.
+  rebuilt only when its model key (type, level, construction stage) changes. Houses share
+  a builder (stone footing, banded log walls, corner posts, framed door and windows,
+  shingled teal, blue or wood roofs with overhangs, chimneys); each type adds its own yard
+  props (chopping block and axe, hoist and cut blocks, well, anvil, fences, crates).
   Models are built around the footprint centre and rotated in quarter turns; a slab hides
   the small ground rise placement allows. The placement preview is the same model in a
   translucent green or red material over a `FootprintMarker` (a terrain-following tile
@@ -515,14 +529,25 @@ Rendering approach:
   under buildings are hidden by zero-scaling their thin instances.
 - Characters (built): `SurvivorsView` draws every survivor with four thin-instanced meshes
   (torso, head, arm, leg); each figure writes six instance matrices per frame from a pose
-  (`survivorPose.ts`: walk, chop, build, stand, sleep, hidden) chosen by the simulation task.
-  Shirts take the profession's colour and heads a per-survivor skin and hair tone. Positions
-  come from the routes, interpolated every frame; a ring marks the selected survivor.
-- Lighting: sun/moon directional light on a day cycle, hemispheric ambient, cascaded shadow
-  map with limited distance, fog tinted by time/weather.
-- Water (built, basic): per-tile quads at the generated surface height, StandardMaterial
-  with a generated, scrolling ripple normal map. Planned: custom material (depth tint,
-  shoreline foam).
+  (`survivorPose.ts`: walk, chop, build, gather, fight, stand, sleep, hidden) chosen by the
+  simulation task and profession, plus hair, boots and a held tool (axe, pick, hammer,
+  spear) for the job. Shirts take the profession's colour, legs and heads a per-survivor
+  tone. Positions come from the routes, interpolated every frame; a ring marks the
+  selected survivor.
+- Status icons (built): `IconsView` floats billboarded sprites from one Canvas-drawn atlas
+  (`iconAtlas.ts`) over buildings and survivors, in rendering group 1 so they are never
+  hidden, kept a constant size on screen. `iconModel.ts` picks them from state alone: a
+  problem (no workers, storage full, missing inputs, exhausted) first, else construction
+  progress or the resource being produced, a worker count badge when zoomed in, food and
+  water shortage warnings over the camp, and sick or sleeping survivors. Informational
+  icons can be turned off in the settings; warnings always show.
+- Lighting: a warm, low sun on a day cycle casting long soft shadows (PCF shadow map that
+  follows the view, kept light), hemispheric ambient, colour grading (contrast, vignette)
+  in the material shaders, and a flickering point light at the camp fire after dark.
+- Water (built): per-chunk surfaces with shared corner levels, spilling onto the banks so
+  shorelines follow the terrain instead of tile edges; vertex colour and alpha shade from
+  white foam at the edge and in rapids to deep blue (`waterGeometry.ts`), with a specular,
+  scrolling ripple normal map.
 - Weather (built): `WeatherView` runs CPU particle systems for rain (vertical streaks) and
   snow in a box that follows the camera's focus, and eases cloud cover, fog and lightning
   flashes, which `applyDaylight` folds into the sun, ambient light, sky colour and scene fog.

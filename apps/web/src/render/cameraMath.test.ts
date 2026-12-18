@@ -7,14 +7,23 @@ import {
   ISO_BETA,
   MAX_RADIUS,
   MIN_RADIUS,
+  orthoHalfHeight,
   panOffset,
   ROTATION_STEP,
+  VIEW_ANGLE_DEG,
   zoomRadius,
 } from './cameraMath';
 
 describe('cameraMath', () => {
-  it('uses a true isometric pitch', () => {
-    expect((ISO_BETA * 180) / Math.PI).toBeCloseTo(54.7356, 3);
+  it('looks down at the ground between 35° and 45°', () => {
+    expect(VIEW_ANGLE_DEG).toBeGreaterThanOrEqual(35);
+    expect(VIEW_ANGLE_DEG).toBeLessThanOrEqual(45);
+    expect(90 - (ISO_BETA * 180) / Math.PI).toBeCloseTo(VIEW_ANGLE_DEG);
+  });
+
+  it('sizes the orthographic view like a perspective view at the same distance', () => {
+    expect(orthoHalfHeight(10, Math.PI / 2)).toBeCloseTo(10);
+    expect(orthoHalfHeight(80)).toBeCloseTo(2 * orthoHalfHeight(40));
   });
 
   it('produces orthonormal ground axes for any yaw', () => {

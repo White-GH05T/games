@@ -32,6 +32,7 @@ import { LocalWorkerHost } from './hosts/LocalWorkerHost';
 import { listSaves, readSave, writeSave } from './saves';
 import { RemoteHost } from './hosts/RemoteHost';
 import { haulText, mishapNotice, returnNotice } from '../ui/hud/expeditionModel';
+import { supplyOutlook } from '../ui/hud/economyModel';
 import { searchableSiteAt, searchNotice } from '../ui/hud/siteModel';
 
 /** HUD refresh interval. The HUD shows minutes; it never needs per-frame updates. */
@@ -186,6 +187,7 @@ export class GameClient {
       renderer: settings.renderer,
       quality: settings.graphicsQuality,
       cameraSettings: () => useSettings.getState(),
+      worldIcons: settings.worldIcons,
       onHover: (tile) => {
         useWorld.getState().setHovered(tile);
         this.refreshPointer();
@@ -238,6 +240,7 @@ export class GameClient {
       useSettings.subscribe((next, prev) => {
         if (next.graphicsQuality !== prev.graphicsQuality)
           this.renderer?.setQuality(next.graphicsQuality);
+        if (next.worldIcons !== prev.worldIcons) this.renderer?.setWorldIcons(next.worldIcons);
         if (!next.showFps) useHud.getState().setFps(null);
       }),
     );
@@ -265,6 +268,17 @@ export class GameClient {
         }
         useHud.getState().setTime(clock.current, calendar);
         useWorld.getState().setView(renderer.viewFootprint());
+        const { economy, weather } = useHud.getState();
+        if (economy) {
+          const [food, water] = supplyOutlook(
+            economy,
+            gameData,
+            season,
+            this.difficulty,
+            weather?.kind,
+          );
+          renderer.setSupplies(food?.days ?? null, water?.days ?? null);
+        }
         this.refreshSuitability();
         if (this.fog && this.fog.revision !== this.fogShown) {
           this.fogShown = this.fog.revision;
@@ -842,6 +856,7 @@ export class GameClient {
     this.settlementRevision++;
     useWorld.getState().setBuildings(buildings);
     this.renderer?.buildingsView.sync(buildings);
+    this.renderer?.setSettlement(buildings);
     this.renderer?.survivorsView.setIndoorHomes(
       new Set(
         buildings
@@ -861,6 +876,7 @@ export class GameClient {
     for (const id of departed) this.survivors.delete(id);
     this.survivorsDirty = true;
     this.renderer?.survivorsView.sync([...this.survivors.values()]);
+    this.renderer?.setSurvivorIcons([...this.survivors.values()]);
     if (departed.length > 0 && departed.includes(useWorld.getState().selectedSurvivor ?? -1)) {
       this.selectSurvivor(null);
     }

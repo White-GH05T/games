@@ -1,6 +1,6 @@
 import '@babylonjs/core/Meshes/thinInstanceMesh';
-import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture';
-import { Texture } from '@babylonjs/core/Materials/Textures/texture';
+import type { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture';
+import { PointLight } from '@babylonjs/core/Lights/pointLight';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
 import { Matrix, Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector';
@@ -10,13 +10,15 @@ import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
 import type { Scene } from '@babylonjs/core/scene';
 import { NODE_KIND_IDS, type GameData, type NodeKindId, type SeasonId } from '@frontier/game-data';
 import { terrainHeightAt, type World } from '@frontier/simulation';
-import { biomePalette, foliageTint, type Rgb } from './palette';
-import { nodeModel, poiModel } from './models';
+import { biomePalette, foliageTint, tileNoise, type Rgb } from './palette';
+import { ico, mergeParts, nodeModel, poiModel } from './models';
 import { buildSkirt, buildTerrainChunk, CHUNK_SIZE, terrainChunkColors } from './terrainGeometry';
 import { surfaceHeightAt } from './terrainPick';
+import { buildWaterGeometry, WATER_OFFSET } from './waterGeometry';
+import { createGroundDetailTexture, createWaterNormalMap } from './textures';
+import { DecorView } from './DecorView';
+import { groundKey, settlementGround, type GroundSite } from './settlementGround';
 
-/** Height of the water surface above the carved bed it covers, for z-fighting margin. */
-const WATER_OFFSET = 0.02;
 const SKIRT_DEPTH = 3;
 
 const ZERO_SCALE = Matrix.Scaling(0, 0, 0);
@@ -27,9 +29,22 @@ const FOLIAGE_KIND: Partial<Record<NodeKindId, 'broadleaf' | 'conifer' | 'bush'>
   berryBush: 'bush',
 };
 
+/** Per-kind variation of instanced resource models: how much size and colour vary. */
+const NODE_VARIETY: Record<NodeKindId, { scale: [number, number]; height: number; tint: number }> =
+  {
+    oak: { scale: [0.8, 1.15], height: 0.25, tint: 0.22 },
+    pine: { scale: [0.75, 1.2], height: 0.45, tint: 0.2 },
+    berryBush: { scale: [0.85, 1.15], height: 0.15, tint: 0.15 },
+    rock: { scale: [0.8, 1.25], height: 0.3, tint: 0.12 },
+    ironOre: { scale: [0.85, 1.2], height: 0.25, tint: 0.1 },
+    clayPit: { scale: [0.9, 1.15], height: 0, tint: 0.08 },
+    fishShoal: { scale: [0.9, 1.1], height: 0, tint: 0 },
+  };
+
 /**
- * Renders a generated World: chunked terrain, water, instanced resource nodes and points
- * of interest. Purely visual: it reads the World and never changes it.
+ * Renders a generated World: chunked terrain, water, instanced resource nodes, scenery,
+ * the settlement's trodden paths and points of interest. Purely visual: it reads the
+ * World and never changes it.
  */
 export class WorldView {
   private readonly terrainChunks: { mesh: Mesh; cx: number; cz: number }[] = [];
@@ -54,11 +69,21 @@ export class WorldView {
   readonly casters: Mesh[] = [];
   private season: SeasonId | null = null;
   private time = 0;
+  private readonly decor: DecorView | null;
+  /** How worn the ground is at each corner (null until buildings are known). */
+  private trodden: Float32Array | null = null;
+  private groundKey = '';
+  private readonly fire: Mesh;
+  private readonly fireLight: PointLight;
+  private readonly fireMaterial: StandardMaterial;
+  private night = 0;
 
   constructor(
     private readonly scene: Scene,
     private readonly world: World,
     private readonly data: GameData,
+    /** Share of the decorative scatter to draw (0 for none). */
+    decorDensity = 1,
   ) {
     const chunks = world.size / CHUNK_SIZE;
     const palette = biomePalette(data, 'spring');
@@ -67,7 +92,11 @@ export class WorldView {
     // Terrain.
     const terrainMat = new StandardMaterial('terrain-mat', scene);
     terrainMat.specularColor = Color3.Black();
-    this.disposables.push(terrainMat);
+    const detail = createGroundDetailTexture(scene);
+    // The detail texture averages a little under white; lift it back.
+    detail.level = 1.13;
+    terrainMat.diffuseTexture = detail;
+    this.disposables.push(terrainMat, detail);
     for (let cz = 0; cz < chunks; cz++) {
       for (let cx = 0; cx < chunks; cx++) {
         const geometry = buildTerrainChunk(world, cx, cz, palette);
@@ -76,6 +105,7 @@ export class WorldView {
         vd.positions = geometry.positions;
         vd.normals = geometry.normals;
         vd.colors = geometry.colors;
+        vd.uvs = geometry.uvs;
         vd.indices = geometry.indices;
         vd.applyToMesh(mesh, true);
         mesh.material = terrainMat;
@@ -96,7 +126,7 @@ export class WorldView {
     skirtData.normals = skirtNormals;
     skirtData.applyToMesh(skirtMesh);
     const skirtMat = new StandardMaterial('skirt-mat', scene);
-    skirtMat.diffuseColor = new Color3(0.27, 0.2, 0.15);
+    skirtMat.diffuseColor = new Color3(0.22, 0.17, 0.13);
     skirtMat.specularColor = Color3.Black();
     skirtMat.backFaceCulling = false;
     skirtMesh.material = skirtMat;
@@ -106,11 +136,13 @@ export class WorldView {
     // Water.
     this.waterBump = createWaterNormalMap(scene);
     this.waterMaterial = new StandardMaterial('water-mat', scene);
-    this.waterMaterial.diffuseColor = new Color3(0.15, 0.36, 0.5);
-    this.waterMaterial.specularColor = new Color3(0.55, 0.6, 0.65);
-    this.waterMaterial.specularPower = 96;
-    this.waterMaterial.alpha = 0.82;
+    // Colour and opacity come per vertex, from the water's depth (see waterGeometry).
+    this.waterMaterial.diffuseColor = new Color3(1, 1, 1);
+    this.waterMaterial.emissiveColor = new Color3(0.03, 0.08, 0.1);
+    this.waterMaterial.specularColor = new Color3(0.7, 0.75, 0.8);
+    this.waterMaterial.specularPower = 80;
     this.waterMaterial.bumpTexture = this.waterBump;
+    this.waterMaterial.useParallax = false;
     this.disposables.push(this.waterMaterial, this.waterBump);
     for (let cz = 0; cz < chunks; cz++) {
       for (let cx = 0; cx < chunks; cx++) this.rebuildWater(cx, cz);
@@ -148,19 +180,28 @@ export class WorldView {
       mesh.material = this.nodeMaterials.get(kind) as StandardMaterial;
       mesh.isPickable = false;
       const buffer = new Float32Array(ids.length * 16);
+      const tints = new Float32Array(ids.length * 4);
+      const variety = NODE_VARIETY[kind];
       ids.forEach((id, k) => {
         const node = world.nodes[id]!;
         const v = node.variant;
         const jx = ((v & 15) / 15 - 0.5) * 0.35;
         const jz = (((v >> 4) & 15) / 15 - 0.5) * 0.35;
+        const r1 = tileNoise(node.x * 3 + 1, node.z * 5 + v);
+        const r2 = tileNoise(node.z * 7 + v, node.x * 11 + 3);
+        const bright = 1 + (r1 - 0.5) * variety.tint;
+        // Trees vary a little in hue too: some yellower, some bluer.
+        const hue = (r2 - 0.5) * variety.tint * 0.6;
+        tints.set([bright * (1 + hue), bright, bright * (1 - hue), 1], k * 4);
         const x = node.x + 0.5 + jx;
         const z = node.z + 0.5 + jz;
         const y =
           kind === 'fishShoal'
             ? surfaceHeightAt(world, x, z) + WATER_OFFSET
             : terrainHeightAt(world, x, z);
-        const s = 0.8 + ((v * 7) % 11) / 25;
-        scaling.set(s, s * (0.9 + ((v * 13) % 7) / 30), s);
+        const [lo, hi] = variety.scale;
+        const s = lo + (hi - lo) * (((v * 7) % 11) / 10);
+        scaling.set(s, s * (1 - variety.height / 2 + variety.height * r2), s);
         Quaternion.RotationYawPitchRollToRef((v / 256) * Math.PI * 2, 0, 0, rotation);
         position.set(x, y, z);
         Matrix.ComposeToRef(scaling, rotation, position, matrix);
@@ -170,6 +211,8 @@ export class WorldView {
       });
       // Not static: nodes are hidden (depleted, built over, in the fog) by updating it.
       mesh.thinInstanceSetBuffer('matrix', buffer, 16, false);
+      mesh.thinInstanceSetBuffer('color', tints, 4, true);
+      mesh.receiveShadows = true;
       mesh.thinInstanceRefreshBoundingInfo();
       // Do not freezeWorldMatrix() here: frozen meshes skip thin-instance rendering.
       if (kind !== 'fishShoal' && kind !== 'clayPit') this.casters.push(mesh);
@@ -207,7 +250,80 @@ export class WorldView {
       }
     }
 
+    // The camp fire: a flickering flame and, at night, warm light over the camp.
+    const fx = world.start.x + 0.5;
+    const fz = world.start.z + 0.5;
+    const fy = terrainHeightAt(world, fx, fz);
+    this.fireMaterial = new StandardMaterial('fire-mat', scene);
+    this.fireMaterial.disableLighting = true;
+    this.fireMaterial.emissiveColor = new Color3(1, 1, 1);
+    this.fire = new Mesh('camp-fire', scene);
+    mergeParts([
+      { data: ico(0.17, 1), color: [1, 0.45, 0.1], at: [0, 0.16, 0], scale: [1, 1.5, 1] },
+      { data: ico(0.1, 1), color: [1, 0.85, 0.35], at: [0, 0.22, 0], scale: [1, 1.7, 1] },
+    ]).applyToMesh(this.fire);
+    this.fire.material = this.fireMaterial;
+    this.fire.isPickable = false;
+    this.fire.position.set(fx, fy + 0.08, fz);
+    this.fireLight = new PointLight('camp-fire-light', new Vector3(fx, fy + 1.2, fz), scene);
+    this.fireLight.diffuse = new Color3(1, 0.6, 0.3);
+    this.fireLight.specular = Color3.Black();
+    this.fireLight.range = 11;
+    this.fireLight.intensity = 0;
+    this.disposables.push(this.fire, this.fireMaterial, this.fireLight);
+
+    this.decor = decorDensity > 0 ? new DecorView(scene, world, decorDensity) : null;
+    if (this.decor) this.disposables.push(this.decor);
+
     this.setSeason('spring');
+  }
+
+  /** How dark it is (0 day – 1 night): the camp fire's light shows at night. */
+  setNight(night: number): void {
+    this.night = night;
+  }
+
+  /** Level of detail: shows small scenery only when the camera is close. */
+  setDetailVisible(visible: boolean): void {
+    this.decor?.setVisible(visible);
+  }
+
+  /**
+   * Where the settlement's buildings stand: wears paths between them and clears scenery
+   * under them. Cheap when nothing moved (keyed on the footprints).
+   */
+  setGround(sites: readonly GroundSite[]): void {
+    const key = groundKey(sites);
+    if (key === this.groundKey) return;
+    this.groundKey = key;
+    const n = this.world.size;
+    const previous = this.trodden;
+    const trodden = settlementGround(n, sites);
+    this.trodden = trodden;
+    const blocked = new Uint8Array(n * n);
+    for (const site of sites) {
+      for (let z = site.z; z < Math.min(n, site.z + site.d); z++) {
+        for (let x = site.x; x < Math.min(n, site.x + site.w); x++) blocked[z * n + x] = 1;
+      }
+    }
+    this.decor?.setGround(blocked, trodden);
+    // Recolour only the chunks whose ground changed.
+    const row = n + 1;
+    for (const chunk of this.terrainChunks) {
+      let changed = false;
+      const x0 = chunk.cx * CHUNK_SIZE;
+      const z0 = chunk.cz * CHUNK_SIZE;
+      for (let z = z0; z <= z0 + CHUNK_SIZE && !changed; z++) {
+        for (let x = x0; x <= x0 + CHUNK_SIZE; x++) {
+          const i = z * row + x;
+          if ((previous ? (previous[i] as number) : 0) !== trodden[i]) {
+            changed = true;
+            break;
+          }
+        }
+      }
+      if (changed) this.recolour(chunk);
+    }
   }
 
   /** Recolours terrain and foliage for a season. Cheap enough to run on season change. */
@@ -221,6 +337,7 @@ export class WorldView {
       const tint: Rgb = foliage ? foliageTint(season, foliage) : [1, 1, 1];
       mat.diffuseColor = new Color3(...tint);
     }
+    this.decor?.setSeason(season);
   }
 
   /**
@@ -268,6 +385,7 @@ export class WorldView {
     }
     this.applyPoiVisibility();
     this.applyHiddenNodes();
+    this.decor?.setExplored(explored);
   }
 
   /** Hides the camps and dens of lairs cleared for good. */
@@ -288,7 +406,14 @@ export class WorldView {
   private recolour(chunk: { mesh: Mesh; cx: number; cz: number }): void {
     chunk.mesh.updateVerticesData(
       VertexBuffer.ColorKind,
-      terrainChunkColors(this.world, chunk.cx, chunk.cz, this.palette, this.explored ?? undefined),
+      terrainChunkColors(
+        this.world,
+        chunk.cx,
+        chunk.cz,
+        this.palette,
+        this.explored ?? undefined,
+        this.trodden ?? undefined,
+      ),
     );
   }
 
@@ -302,6 +427,7 @@ export class WorldView {
     water.material = this.waterMaterial;
     water.isPickable = false;
     water.receiveShadows = true;
+    water.hasVertexAlpha = true;
     this.waterChunks.set(key, water);
   }
 
@@ -331,11 +457,17 @@ export class WorldView {
     for (const mesh of touched) mesh.thinInstanceBufferUpdated('matrix');
   }
 
-  /** Per-frame animation (water ripples). */
+  /** Per-frame animation: water ripples and the camp fire. */
   update(dtSeconds: number): void {
     this.time += dtSeconds;
-    this.waterBump.uOffset = this.time * 0.02;
-    this.waterBump.vOffset = this.time * 0.013;
+    const t = this.time;
+    this.waterBump.uOffset = t * 0.02;
+    this.waterBump.vOffset = t * 0.013;
+    const flicker =
+      0.85 + Math.sin(t * 11) * 0.06 + Math.sin(t * 17.3) * 0.05 + Math.sin(t * 5.1) * 0.04;
+    this.fire.scaling.set(1, flicker * 1.1, 1);
+    this.fire.rotation.y = t * 0.7;
+    this.fireLight.intensity = this.night * 2.2 * flicker;
   }
 
   dispose(): void {
@@ -350,73 +482,16 @@ function buildWaterChunk(
   scene: Scene,
   explored: Uint8Array | null,
 ): Mesh | null {
-  const positions: number[] = [];
-  const uvs: number[] = [];
-  const indices: number[] = [];
-  const hs = world.heightScale;
-  for (let lz = 0; lz < CHUNK_SIZE; lz++) {
-    for (let lx = 0; lx < CHUNK_SIZE; lx++) {
-      const x = cx * CHUNK_SIZE + lx;
-      const z = cz * CHUNK_SIZE + lz;
-      const surface = world.waterSurface[z * world.size + x] as number;
-      if (surface < 0) continue;
-      if (explored && explored[z * world.size + x] !== 1) continue;
-      const y = surface * hs + WATER_OFFSET;
-      const b = positions.length / 3;
-      positions.push(x, y, z, x + 1, y, z, x, y, z + 1, x + 1, y, z + 1);
-      uvs.push(x / 6, z / 6, (x + 1) / 6, z / 6, x / 6, (z + 1) / 6, (x + 1) / 6, (z + 1) / 6);
-      indices.push(b + 1, b + 3, b + 2, b, b + 1, b + 2);
-    }
-  }
-  if (positions.length === 0) return null;
+  const geometry = buildWaterGeometry(world, cx, cz, explored);
+  if (!geometry) return null;
   const mesh = new Mesh(`water-${cx}-${cz}`, scene);
   const vd = new VertexData();
-  vd.positions = positions;
-  vd.uvs = uvs;
-  vd.indices = indices;
-  vd.normals = new Array<number>(positions.length).fill(0).map((_, i) => (i % 3 === 1 ? 1 : 0));
+  vd.positions = geometry.positions;
+  vd.colors = geometry.colors;
+  vd.uvs = geometry.uvs;
+  vd.normals = geometry.normals;
+  vd.indices = geometry.indices;
   vd.applyToMesh(mesh);
   mesh.freezeWorldMatrix();
   return mesh;
-}
-
-/** A tileable ripple normal map generated from summed sine waves (render-only). */
-function createWaterNormalMap(scene: Scene): DynamicTexture {
-  const size = 128;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('2D canvas unavailable');
-  const image = ctx.createImageData(size, size);
-  const height = (x: number, y: number) => {
-    const u = (x / size) * Math.PI * 2;
-    const v = (y / size) * Math.PI * 2;
-    return (
-      Math.sin(u * 3 + Math.sin(v * 2) * 0.8) * 0.5 +
-      Math.sin(v * 4 + u * 1) * 0.3 +
-      Math.sin((u - v) * 5) * 0.2
-    );
-  };
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const dx = height(x + 1, y) - height(x - 1, y);
-      const dy = height(x, y + 1) - height(x, y - 1);
-      const nx = -dx * 2;
-      const ny = -dy * 2;
-      const len = Math.hypot(nx, ny, 1);
-      const o = (y * size + x) * 4;
-      image.data[o] = ((nx / len) * 0.5 + 0.5) * 255;
-      image.data[o + 1] = ((ny / len) * 0.5 + 0.5) * 255;
-      image.data[o + 2] = ((1 / len) * 0.5 + 0.5) * 255;
-      image.data[o + 3] = 255;
-    }
-  }
-  ctx.putImageData(image, 0, 0);
-  const texture = new DynamicTexture('water-normals', canvas, scene, true);
-  texture.update(false);
-  texture.wrapU = Texture.WRAP_ADDRESSMODE;
-  texture.wrapV = Texture.WRAP_ADDRESSMODE;
-  texture.level = 0.35;
-  return texture;
 }

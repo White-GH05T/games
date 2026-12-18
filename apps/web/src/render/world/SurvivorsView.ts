@@ -13,9 +13,9 @@ import {
   type SurvivorView,
   type World,
 } from '@frontier/simulation';
-import { box, disc, ico, mergeParts, type Part } from './models';
+import { box, cylinder, disc, ico, mergeParts, type Part } from './models';
 import type { Rgb } from './palette';
-import { poseFor, type Pose } from './survivorPose';
+import { poseFor, toolFor, type Pose, type Tool } from './survivorPose';
 
 const WHITE: Rgb = [1, 1, 1];
 const SKIN: Rgb[] = [
@@ -31,6 +31,25 @@ const HAIR: Rgb[] = [
   [0.5, 0.5, 0.5],
 ];
 const TROUSERS: Rgb = [0.27, 0.25, 0.24];
+/** Trouser shades, varied per person. */
+const LEGWEAR: Rgb[] = [
+  [1, 1, 1],
+  [1.25, 1.05, 0.85],
+  [0.8, 0.9, 1.15],
+  [1.3, 1.2, 1],
+];
+/** Tunics for labourers, who have no trade colour of their own: muted homespun dyes. */
+const TUNICS: Rgb[] = [
+  [0.55, 0.42, 0.3],
+  [0.36, 0.5, 0.52],
+  [0.6, 0.34, 0.26],
+  [0.45, 0.5, 0.32],
+  [0.38, 0.42, 0.58],
+  [0.66, 0.58, 0.42],
+];
+const HANDLE: Rgb = [0.62, 0.47, 0.3];
+const IRON: Rgb = [0.42, 0.43, 0.46];
+const TOOLS: readonly Tool[] = ['axe', 'pick', 'hammer', 'spear'];
 
 /** Height of the hips and shoulders above the feet, in world units (a tile is 1). */
 const HIP = 0.2;
@@ -67,6 +86,8 @@ export class SurvivorsView {
   private readonly head: Mesh;
   private readonly arm: Mesh;
   private readonly leg: Mesh;
+  private readonly hair: Mesh;
+  private readonly tools: Record<Tool, Mesh>;
   private readonly ring: Mesh;
   private readonly ringMaterial: StandardMaterial;
   private survivors: SurvivorView[] = [];
@@ -75,6 +96,15 @@ export class SurvivorsView {
   private headMatrices = new Float32Array(0);
   private armMatrices = new Float32Array(0);
   private legMatrices = new Float32Array(0);
+  private hairMatrices = new Float32Array(0);
+  private toolMatrices: Record<Tool, Float32Array> = {
+    axe: new Float32Array(0),
+    pick: new Float32Array(0),
+    hammer: new Float32Array(0),
+    spear: new Float32Array(0),
+  };
+  private hairColors = new Float32Array(0);
+  private legColors = new Float32Array(0);
   private shirtColors = new Float32Array(0);
   private armColors = new Float32Array(0);
   private headColors = new Float32Array(0);
@@ -127,7 +157,46 @@ export class SurvivorsView {
     ]);
     this.leg = make('survivor-leg', [
       { data: box(0.06, HIP, 0.06), color: TROUSERS, at: [0, -HIP / 2, 0] },
+      { data: box(0.065, 0.04, 0.09), color: [0.25, 0.18, 0.12], at: [0, -HIP + 0.02, 0.015] },
     ]);
+    // Hair: a cap over the crown and back of the head, tinted per person.
+    this.hair = make('survivor-hair', [
+      { data: ico(0.082, 1), color: WHITE, at: [0, SHOULDER + 0.11, -0.012], scale: [1, 0.72, 1] },
+    ]);
+    // Tools hang from the hand (the end of the arm) along the arm, head beyond the fist.
+    const handle = (length: number): Part => ({
+      data: cylinder(length, 0.022, 0.022, 4),
+      color: HANDLE,
+      at: [0, -0.17 - length / 2 + 0.04, 0.02],
+    });
+    this.tools = {
+      axe: make('survivor-axe', [
+        handle(0.3),
+        { data: box(0.02, 0.07, 0.09), color: IRON, at: [0, -0.4, 0.07] },
+      ]),
+      pick: make('survivor-pick', [
+        handle(0.3),
+        { data: box(0.025, 0.03, 0.2), color: IRON, at: [0, -0.41, 0.02], rotation: [0.25, 0, 0] },
+      ]),
+      hammer: make('survivor-hammer', [
+        handle(0.22),
+        { data: box(0.05, 0.05, 0.1), color: IRON, at: [0, -0.33, 0.03] },
+      ]),
+      spear: make('survivor-spear', [
+        {
+          data: cylinder(0.75, 0.016, 0.02, 4),
+          color: HANDLE,
+          at: [0, -0.18, 0.02],
+          rotation: [Math.PI / 2, 0, 0],
+        },
+        {
+          data: cylinder(0.08, 0, 0.04, 4),
+          color: IRON,
+          at: [0, -0.18, 0.43],
+          rotation: [Math.PI / 2, 0, 0],
+        },
+      ]),
+    };
 
     this.ringMaterial = new StandardMaterial('survivor-ring-mat', scene);
     this.ringMaterial.specularColor = Color3.Black();
@@ -150,7 +219,10 @@ export class SurvivorsView {
     const n = this.survivors.length;
     if (n > this.capacity) this.allocate(Math.max(n, this.capacity * 2, 16));
     this.survivors.forEach((s, i) => {
-      const [r, g, b] = hexToRgb(this.data.professions[s.profession].color);
+      const [r, g, b] =
+        s.profession === 'labourer'
+          ? (TUNICS[(s.id * 5 + 3) % TUNICS.length] as Rgb)
+          : hexToRgb(this.data.professions[s.profession].color);
       this.shirtColors.set([r, g, b, 1], i * 4);
       this.armColors.set([r, g, b, 1], i * 8);
       this.armColors.set([r, g, b, 1], i * 8 + 4);
@@ -167,8 +239,14 @@ export class SurvivorsView {
         ],
         i * 4,
       );
+      this.hairColors.set([hair[0], hair[1], hair[2], 1], i * 4);
+      const legs = LEGWEAR[(s.id * 3 + 1) % LEGWEAR.length] as Rgb;
+      this.legColors.set([legs[0], legs[1], legs[2], 1], i * 8);
+      this.legColors.set([legs[0], legs[1], legs[2], 1], i * 8 + 4);
     });
     this.torso.thinInstanceSetBuffer('color', this.shirtColors.subarray(0, n * 4), 4, false);
+    this.hair.thinInstanceSetBuffer('color', this.hairColors.subarray(0, n * 4), 4, false);
+    this.leg.thinInstanceSetBuffer('color', this.legColors.subarray(0, n * 8), 4, false);
     this.arm.thinInstanceSetBuffer('color', this.armColors.subarray(0, n * 8), 4, false);
     this.head.thinInstanceSetBuffer('color', this.headColors.subarray(0, n * 4), 4, false);
   }
@@ -184,7 +262,7 @@ export class SurvivorsView {
 
   setShadowGenerator(shadows: ShadowGenerator | null): void {
     if (!shadows) return;
-    for (const mesh of [this.torso, this.head, this.arm, this.leg])
+    for (const mesh of [this.torso, this.head, this.arm, this.leg, this.hair])
       shadows.addShadowCaster(mesh, false);
   }
 
@@ -213,6 +291,8 @@ export class SurvivorsView {
       [this.head, this.headMatrices, 1],
       [this.arm, this.armMatrices, 2],
       [this.leg, this.legMatrices, 2],
+      [this.hair, this.hairMatrices, 1],
+      ...TOOLS.map((t) => [this.tools[t], this.toolMatrices[t], 1] as const),
     ] as const) {
       mesh.thinInstanceSetBuffer('matrix', buffer.subarray(0, n * 16 * per), 16, false);
     }
@@ -230,7 +310,10 @@ export class SurvivorsView {
   }
 
   dispose(): void {
-    for (const mesh of [this.torso, this.head, this.arm, this.leg, this.ring]) mesh.dispose();
+    for (const mesh of [this.torso, this.head, this.arm, this.leg, this.hair, this.ring]) {
+      mesh.dispose();
+    }
+    for (const t of TOOLS) this.tools[t].dispose();
     this.material.dispose();
     this.ringMaterial.dispose();
   }
@@ -241,6 +324,10 @@ export class SurvivorsView {
     this.headMatrices = new Float32Array(capacity * 16);
     this.armMatrices = new Float32Array(capacity * 32);
     this.legMatrices = new Float32Array(capacity * 32);
+    this.hairMatrices = new Float32Array(capacity * 16);
+    for (const t of TOOLS) this.toolMatrices[t] = new Float32Array(capacity * 16);
+    this.hairColors = new Float32Array(capacity * 4);
+    this.legColors = new Float32Array(capacity * 8);
     this.shirtColors = new Float32Array(capacity * 4);
     this.armColors = new Float32Array(capacity * 8);
     this.headColors = new Float32Array(capacity * 4);
@@ -280,6 +367,8 @@ export class SurvivorsView {
       const zero = Matrix.Scaling(0, 0, 0);
       write(this.torsoMatrices, i, zero);
       write(this.headMatrices, i, zero);
+      write(this.hairMatrices, i, zero);
+      for (const t of TOOLS) write(this.toolMatrices[t], i, zero);
       for (const k of [0, 1]) {
         write(this.armMatrices, i * 2 + k, zero);
         write(this.legMatrices, i * 2 + k, zero);
@@ -292,6 +381,10 @@ export class SurvivorsView {
     Matrix.ComposeToRef(this.one, this.q, this.v, this.root);
     write(this.torsoMatrices, i, this.root);
     write(this.headMatrices, i, this.root);
+    write(this.hairMatrices, i, this.root);
+    const tool = toolFor(s, pose.kind);
+    const zero = Matrix.Scaling(0, 0, 0);
+    for (const t of TOOLS) if (t !== tool) write(this.toolMatrices[t], i, zero);
     for (const side of [0, 1] as const) {
       const sign = side === 0 ? -1 : 1;
       // Arm: pivot at the shoulder.
@@ -299,6 +392,8 @@ export class SurvivorsView {
       this.local.setTranslationFromFloats(sign * 0.115, SHOULDER - 0.01, 0);
       this.local.multiplyToRef(this.root, this.out);
       write(this.armMatrices, i * 2 + side, this.out);
+      // The tool goes in the right hand, moving with the arm.
+      if (side === 1 && tool) write(this.toolMatrices[tool], i, this.out);
       // Leg: pivot at the hip.
       Matrix.RotationXToRef(side === 0 ? pose.leftLeg : pose.rightLeg, this.local);
       this.local.setTranslationFromFloats(sign * 0.045, HIP, 0);

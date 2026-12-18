@@ -1,14 +1,18 @@
 import { ArcRotateCamera } from '@babylonjs/core/Cameras/arcRotateCamera';
+import { Camera } from '@babylonjs/core/Cameras/camera';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import type { Scene } from '@babylonjs/core/scene';
 import {
+  CAMERA_FOV,
   clampToBounds,
   DEFAULT_RADIUS,
+  DRAG_ROTATE_PER_PX,
   edgeScrollInput,
   INITIAL_ALPHA,
   ISO_BETA,
   MAX_RADIUS,
-  MIN_RADIUS,
+  ORTHO_DISTANCE,
+  orthoHalfHeight,
   panOffset,
   panSpeedFor,
   ROTATION_STEP,
@@ -17,10 +21,14 @@ import {
   type Bounds,
 } from './cameraMath';
 
+export type CameraProjection = 'orthographic' | 'perspective';
+
 export interface CameraInputSettings {
   panSpeed: number;
   zoomSpeed: number;
   edgeScrolling: boolean;
+  /** Orthographic (true isometric look, the default) or perspective. */
+  cameraProjection?: CameraProjection;
 }
 
 export interface IsoCameraOptions {
@@ -48,17 +56,25 @@ const isTypingTarget = (target: EventTarget | null): boolean =>
   (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
 
 /**
- * Isometric strategy camera: locked pitch, 90° rotation steps, smooth zoom, keyboard /
- * edge / drag panning, clamped to the map. Replaces Babylon's default camera inputs.
+ * Isometric strategy camera: orthographic by default (perspective optional), locked
+ * 42° pitch, 90° rotation steps (Q / E) or free rotation (middle-drag), smooth zoom,
+ * keyboard / edge / right-drag panning, clamped to the map. Replaces Babylon's default
+ * camera inputs.
+ *
+ * Zoom is kept as a "radius": the distance a perspective camera would sit from its focus.
+ * In orthographic mode the camera stays far away and the radius sizes the view instead,
+ * so both projections frame the same ground at the same zoom.
  */
 export class IsoCameraController {
   readonly camera: ArcRotateCamera;
   private targetAlpha = INITIAL_ALPHA;
   private targetRadius = DEFAULT_RADIUS;
+  private zoom = DEFAULT_RADIUS;
   private focus: { x: number; z: number };
   private readonly pressed = new Set<string>();
   private pointer: { x: number; y: number } | null = null;
   private drag: { x: number; y: number } | null = null;
+  private spin: { x: number } | null = null;
   private readonly cleanup: (() => void)[] = [];
 
   private readonly bounds: Bounds;
@@ -83,12 +99,20 @@ export class IsoCameraController {
       scene,
     );
     this.camera.inputs.clear();
-    this.camera.fov = 0.6;
+    this.camera.fov = CAMERA_FOV;
     this.camera.minZ = 1;
-    this.camera.maxZ = MAX_RADIUS * 4;
-    this.camera.lowerRadiusLimit = MIN_RADIUS;
-    this.camera.upperRadiusLimit = MAX_RADIUS;
+    this.camera.maxZ = Math.max(MAX_RADIUS, ORTHO_DISTANCE) * 4;
     this.bindInputs();
+    this.applyProjection();
+  }
+
+  /** Current zoom as a perspective-equivalent distance from the focus (world units). */
+  get viewRadius(): number {
+    return this.zoom;
+  }
+
+  get projection(): CameraProjection {
+    return this.settings().cameraProjection ?? 'orthographic';
   }
 
   /** Moves the camera focus to a ground position (smoothly). */
@@ -126,7 +150,7 @@ export class IsoCameraController {
     }
     if (inputX !== 0 || inputY !== 0) {
       const length = Math.hypot(inputX, inputY);
-      const speed = panSpeedFor(this.camera.radius, settings.panSpeed) * dt;
+      const speed = panSpeedFor(this.zoom, settings.panSpeed) * dt;
       const offset = panOffset(
         this.camera.alpha,
         (inputX / length) * speed,
@@ -136,7 +160,8 @@ export class IsoCameraController {
     }
 
     this.camera.alpha = damp(this.camera.alpha, this.targetAlpha, 12, dt);
-    this.camera.radius = damp(this.camera.radius, this.targetRadius, 14, dt);
+    this.zoom = damp(this.zoom, this.targetRadius, 14, dt);
+    this.applyProjection();
     const target = this.camera.target;
     target.x = damp(target.x, this.focus.x, 16, dt);
     target.z = damp(target.z, this.focus.z, 16, dt);
@@ -148,6 +173,24 @@ export class IsoCameraController {
     for (const fn of this.cleanup) fn();
     this.cleanup.length = 0;
     this.camera.dispose();
+  }
+
+  /** Places the camera for the projection in use and the current zoom. */
+  private applyProjection(): void {
+    const camera = this.camera;
+    if (this.projection === 'orthographic') {
+      camera.mode = Camera.ORTHOGRAPHIC_CAMERA;
+      camera.radius = ORTHO_DISTANCE;
+      const half = orthoHalfHeight(this.zoom, camera.fov);
+      const aspect = this.canvas.clientWidth / Math.max(1, this.canvas.clientHeight) || 1;
+      camera.orthoTop = half;
+      camera.orthoBottom = -half;
+      camera.orthoLeft = -half * aspect;
+      camera.orthoRight = half * aspect;
+    } else {
+      camera.mode = Camera.PERSPECTIVE_CAMERA;
+      camera.radius = this.zoom;
+    }
   }
 
   private moveFocus(dx: number, dz: number): void {
@@ -190,6 +233,7 @@ export class IsoCameraController {
     this.listen(window, 'blur', () => {
       this.pressed.clear();
       this.drag = null;
+      this.spin = null;
     });
 
     this.listen(
@@ -204,23 +248,32 @@ export class IsoCameraController {
     );
     this.listen(this.canvas, 'contextmenu', (e) => e.preventDefault());
     this.listen(this.canvas, 'pointerdown', (e) => {
-      // Right or middle button pans; left button is reserved for selection and building.
-      if (e.button === 1 || e.button === 2) {
+      // Right button pans, middle button rotates; left button is reserved for selection
+      // and building.
+      if (e.button === 2) {
         this.drag = { x: e.clientX, y: e.clientY };
+        this.canvas.setPointerCapture(e.pointerId);
+      } else if (e.button === 1) {
+        e.preventDefault();
+        this.spin = { x: e.clientX };
         this.canvas.setPointerCapture(e.pointerId);
       }
     });
     this.listen(this.canvas, 'pointermove', (e) => {
       const rect = this.canvas.getBoundingClientRect();
       this.pointer = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+      if (this.spin) {
+        this.targetAlpha -= (e.clientX - this.spin.x) * DRAG_ROTATE_PER_PX;
+        this.spin = { x: e.clientX };
+        return;
+      }
       if (!this.drag) return;
       const dx = e.clientX - this.drag.x;
       const dy = e.clientY - this.drag.y;
       this.drag = { x: e.clientX, y: e.clientY };
       // World units per pixel at the focus distance; vertical motion is foreshortened.
       const worldPerPixel =
-        (2 * this.camera.radius * Math.tan(this.camera.fov / 2)) /
-        Math.max(1, this.canvas.clientHeight);
+        (2 * orthoHalfHeight(this.zoom, this.camera.fov)) / Math.max(1, this.canvas.clientHeight);
       const offset = panOffset(
         this.camera.alpha,
         -dx * worldPerPixel,
@@ -229,11 +282,16 @@ export class IsoCameraController {
       this.moveFocus(offset.x, offset.z);
     });
     const endDrag = (e: PointerEvent) => {
-      if (this.drag && this.canvas.hasPointerCapture(e.pointerId)) {
+      if ((this.drag || this.spin) && this.canvas.hasPointerCapture(e.pointerId)) {
         this.canvas.releasePointerCapture(e.pointerId);
       }
       this.drag = null;
+      this.spin = null;
     };
+    // Middle-click would otherwise start the browser's autoscroll.
+    this.listen(this.canvas, 'mousedown', (e) => {
+      if (e.button === 1) e.preventDefault();
+    });
     this.listen(this.canvas, 'pointerup', endDrag);
     this.listen(this.canvas, 'pointercancel', endDrag);
     this.listen(this.canvas, 'pointerleave', () => {
