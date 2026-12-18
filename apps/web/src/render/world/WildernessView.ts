@@ -14,6 +14,11 @@ import { valueNoise } from './terrainGeometry';
 export const WILDERNESS_WIDTH = 56;
 /** Grid spacing of the wilderness ground, in tiles. */
 const STEP = 2;
+/** Spacing of the wild pines, in tiles. */
+const TREE_SPACING = 2;
+/** Side of a square sector of wild pines drawn (and culled) as one mesh, in tiles. */
+const SECTOR = 32;
+
 /** Colour of the misty ground beyond the map; also used for the sky at the horizon. */
 export const WILD_GROUND: readonly [number, number, number] = [0.15, 0.19, 0.17];
 
@@ -24,7 +29,7 @@ export const WILD_GROUND: readonly [number, number, number] = [0.15, 0.19, 0.17]
  */
 export class WildernessView {
   private readonly ground: Mesh;
-  private readonly trees: Mesh;
+  private readonly trees: Mesh[] = [];
   private readonly groundMat: StandardMaterial;
   private readonly treeMat: StandardMaterial;
 
@@ -87,15 +92,15 @@ export class WildernessView {
     this.ground.receiveShadows = true;
     this.ground.freezeWorldMatrix();
 
-    // Trees: a dense, irregular forest, thinning in clearings.
-    const matrices: number[] = [];
-    const tints: number[] = [];
+    // Trees: a dense, irregular forest, thinning in clearings, in sectors so the ones
+    // off screen are culled.
+    const sectors = new Map<string, { matrices: number[]; tints: number[] }>();
     const m = new Matrix();
     const q = new Quaternion();
     const s = new Vector3();
     const p = new Vector3();
-    for (let z = lo; z < hi; z += 1.6) {
-      for (let x = lo; x < hi; x += 1.6) {
+    for (let z = lo; z < hi; z += TREE_SPACING) {
+      for (let x = lo; x < hi; x += TREE_SPACING) {
         const jx = x + (tileNoise(Math.round(x * 3), Math.round(z * 5)) - 0.5) * 1.4;
         const jz = z + (tileNoise(Math.round(x * 7), Math.round(z * 3)) - 0.5) * 1.4;
         // Not on the map itself, and not hugging its edge.
@@ -107,32 +112,34 @@ export class WildernessView {
         Quaternion.RotationYawPitchRollToRef(jx * 1.7 + jz, 0, 0, q);
         p.set(jx, heightAt(jx, jz), jz);
         Matrix.ComposeToRef(s, q, p, m);
-        for (let e = 0; e < 16; e++) matrices.push(m.m[e] as number);
+        const key = `${Math.floor(jx / SECTOR)},${Math.floor(jz / SECTOR)}`;
+        let sector = sectors.get(key);
+        if (!sector) sectors.set(key, (sector = { matrices: [], tints: [] }));
+        for (let e = 0; e < 16; e++) sector.matrices.push(m.m[e] as number);
         // Darker and greyer the farther into the mist.
         const fade = Math.max(0.35, 1 - outside / (w * 0.9));
         const v = (0.6 + tileNoise(Math.round(jx * 3), Math.round(jz * 3)) * 0.3) * fade;
-        tints.push(v * 0.9, v, v * 0.95, 1);
+        sector.tints.push(v * 0.9, v, v * 0.95, 1);
       }
     }
-    this.trees = new Mesh('wilderness-trees', scene);
-    wildPineModel().applyToMesh(this.trees);
     this.treeMat = new StandardMaterial('wilderness-tree-mat', scene);
     this.treeMat.specularColor = Color3.Black();
-    this.trees.material = this.treeMat;
-    this.trees.isPickable = false;
-    this.trees.thinInstanceSetBuffer('matrix', Float32Array.from(matrices), 16, true);
-    this.trees.thinInstanceSetBuffer('color', Float32Array.from(tints), 4, true);
-    this.trees.thinInstanceRefreshBoundingInfo();
-  }
-
-  /** The nearest trees, for the shadow map. */
-  get casters(): Mesh[] {
-    return [this.trees];
+    for (const [key, sector] of sectors) {
+      const mesh = new Mesh(`wilderness-trees-${key}`, scene);
+      // Each sector owns its geometry: thin-instanced meshes must not share one.
+      wildPineModel().applyToMesh(mesh);
+      mesh.material = this.treeMat;
+      mesh.isPickable = false;
+      mesh.thinInstanceSetBuffer('matrix', Float32Array.from(sector.matrices), 16, true);
+      mesh.thinInstanceSetBuffer('color', Float32Array.from(sector.tints), 4, true);
+      mesh.thinInstanceRefreshBoundingInfo();
+      this.trees.push(mesh);
+    }
   }
 
   dispose(): void {
     this.ground.dispose();
-    this.trees.dispose();
+    for (const mesh of this.trees) mesh.dispose();
     this.groundMat.dispose();
     this.treeMat.dispose();
   }

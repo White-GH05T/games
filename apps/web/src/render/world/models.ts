@@ -54,8 +54,21 @@ export function mergeParts(parts: readonly Part[]): VertexData {
 
 export const cylinder = (height: number, top: number, bottom: number, tessellation = 6) =>
   CreateCylinderVertexData({ height, diameterTop: top, diameterBottom: bottom, tessellation });
+/**
+ * A faceted icosphere: 20 × subdivisions² triangles. Babylon reads 0 subdivisions as
+ * "use the default" (4, i.e. 320 triangles), so the minimum is clamped to 1 here.
+ */
 export const ico = (radius: number, subdivisions = 1) =>
-  CreateIcoSphereVertexData({ radius, subdivisions, flat: true });
+  CreateIcoSphereVertexData({ radius, subdivisions: Math.max(1, subdivisions), flat: true });
+/** A grass blade: a three-sided spike with no caps (6 triangles). */
+const blade = (height: number, width: number) =>
+  CreateCylinderVertexData({
+    height,
+    diameterTop: 0,
+    diameterBottom: width,
+    tessellation: 3,
+    cap: 0,
+  });
 export const box = (width: number, height: number, depth: number) =>
   CreateBoxVertexData({ width, height, depth });
 export const disc = (radius: number, tessellation = 8) =>
@@ -241,12 +254,12 @@ export function decorModel(kind: DecorKind): VertexData {
   switch (kind) {
     case 'grass': {
       const parts: Part[] = [];
-      for (let k = 0; k < 6; k++) {
+      for (let k = 0; k < 5; k++) {
         const a = k * 2.4;
         const r = 0.04 + (k % 3) * 0.035;
         const h = 0.16 + (k % 4) * 0.045;
         parts.push({
-          data: cylinder(h, 0, 0.045, 3),
+          data: blade(h, 0.05),
           color: k % 2 ? GRASS_TIP : GRASS_BLADE,
           at: [Math.cos(a) * r, h / 2, Math.sin(a) * r],
           rotation: [Math.cos(a) * 0.35, a, Math.sin(a) * 0.35],

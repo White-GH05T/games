@@ -39,8 +39,8 @@ const QUALITY: Record<
   { maxDpr: number; shadowMapSize: number | null; decor: number }
 > = {
   low: { maxDpr: 1, shadowMapSize: null, decor: 0.35 },
-  medium: { maxDpr: 1.5, shadowMapSize: 2048, decor: 0.8 },
-  high: { maxDpr: 2, shadowMapSize: 4096, decor: 1 },
+  medium: { maxDpr: 1.5, shadowMapSize: 1024, decor: 0.8 },
+  high: { maxDpr: 2, shadowMapSize: 2048, decor: 1 },
 };
 
 /** Zoom (perspective-equivalent distance) beyond which small scenery is not drawn. */

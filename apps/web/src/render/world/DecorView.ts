@@ -10,7 +10,7 @@ import { decorModel, type DecorKind } from './models';
 import { foliageTint, tileNoise } from './palette';
 
 /** Edge length, in tiles, of a decor batch (one thin-instanced mesh per kind per batch). */
-const DECOR_CHUNK = 64;
+const DECOR_CHUNK = 32;
 
 /** Chance per tile of each kind of scenery, by biome. */
 const SCATTER: Partial<Record<BiomeId, Partial<Record<DecorKind, number>>>> = {
@@ -95,8 +95,8 @@ export class DecorView {
           let p = (chance ?? 0) * density;
           if (kind === 'reeds') p *= nearWater ? 2.5 : biome === 'marsh' ? 1 : 0;
           if (BULKY.has(kind) && (world.nodeAt[tile] as number) >= 0) continue;
-          // Grass and ferns can come in twos.
-          const copies = kind === 'grass' || kind === 'fern' ? 2 : 1;
+          // Ferns can come in twos.
+          const copies = kind === 'fern' ? 2 : 1;
           for (let c = 0; c < copies; c++) {
             if (rnd(x, z, salt * 3 + c) >= p) continue;
             const px = x + 0.15 + rnd(x, z, salt * 5 + c + 40) * 0.7;
