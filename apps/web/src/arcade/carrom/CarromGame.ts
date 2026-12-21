@@ -79,7 +79,11 @@ export class CarromGame {
   private prevY: number[] = [];
   private offAtShot: Record<Side, number> = { white: 0, black: 0 };
   private aim: Aim | null = null;
-  private drag: { mode: 'move' } | { mode: 'aim'; startX: number; startY: number } | null = null;
+  private drag:
+    | { mode: 'pick'; startX: number; startY: number; offset: number }
+    | { mode: 'move'; offset: number }
+    | { mode: 'aim'; startX: number; startY: number }
+    | null = null;
   private cpuTimers: number[] = [];
   private raf = 0;
   private last = 0;
@@ -302,29 +306,54 @@ export class CarromGame {
     };
   }
 
+  /** Board units covering at least `px` CSS pixels, so touch targets suit a fingertip. */
+  private reach(units: number, px: number) {
+    return Math.max(units, px / this.scale);
+  }
+
   private readonly onPointerDown = (e: PointerEvent) => {
     if (this.phase !== 'aim' || this.turn !== PLAYER) return;
     this.canvas.focus();
     const p = this.toBoard(e);
-    const onStriker = Math.hypot(p.x - this.striker.x, p.y - this.striker.y) < STRIKER_R * 1.6;
+    const s = this.striker;
+    const onStriker = Math.hypot(p.x - s.x, p.y - s.y) < this.reach(STRIKER_R * 1.6, 30);
     const onBaseline =
-      Math.abs(p.y - this.striker.y) < 36 && p.x > BASELINE_MIN - 40 && p.x < BASELINE_MAX + 40;
+      Math.abs(p.y - s.y) < this.reach(36, 30) &&
+      p.x > BASELINE_MIN - 40 &&
+      p.x < BASELINE_MAX + 40;
     this.canvas.setPointerCapture(e.pointerId);
-    if (onBaseline && !onStriker) {
-      this.drag = { mode: 'move' };
+    if (onStriker) {
+      // Wait to see which way the finger goes: sideways slides, back aims.
+      this.drag = { mode: 'pick', startX: p.x, startY: p.y, offset: s.x - p.x };
+    } else if (onBaseline) {
+      this.drag = { mode: 'move', offset: 0 };
       this.setStrikerX(p.x);
     } else {
       this.drag = { mode: 'aim', startX: p.x, startY: p.y };
-      if (onStriker) this.drag = { mode: 'aim', startX: this.striker.x, startY: this.striker.y };
     }
   };
 
   private readonly onPointerMove = (e: PointerEvent) => {
     if (!this.drag || this.phase !== 'aim') return;
     const p = this.toBoard(e);
+    const s = this.striker;
+    if (this.drag.mode === 'pick') {
+      const dx = p.x - this.drag.startX;
+      const dy = p.y - this.drag.startY;
+      if (Math.hypot(dx, dy) * this.scale < 8) return;
+      this.drag =
+        Math.abs(dx) > Math.abs(dy)
+          ? { mode: 'move', offset: this.drag.offset }
+          : { mode: 'aim', startX: s.x, startY: s.y };
+    }
     if (this.drag.mode === 'move') {
-      this.setStrikerX(p.x);
-      return;
+      // Pulling well behind the baseline turns the slide into an aim, in one gesture.
+      if (p.y - s.y > this.reach(55, 45)) {
+        this.drag = { mode: 'aim', startX: s.x, startY: s.y };
+      } else {
+        this.setStrikerX(p.x + this.drag.offset);
+        return;
+      }
     }
     const pullX = this.drag.startX - p.x;
     const pullY = this.drag.startY - p.y;
