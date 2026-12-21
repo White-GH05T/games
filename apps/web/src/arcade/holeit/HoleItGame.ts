@@ -1,8 +1,10 @@
 import { Engine } from '@babylonjs/core/Engines/engine';
 import { CityScene } from './CityScene';
 import { START_RADIUS, canSwallow, grow, sizeLevel, speedFor } from './hole';
+import type { ObjectKind } from './kinds';
 import {
   loadProgress,
+  missionNeed,
   recordStage,
   saveProgress,
   stage,
@@ -10,7 +12,8 @@ import {
   timeBonus,
   type StageProgress,
 } from './stages';
-import { CELL, ROAD, WORLD, generateCity, type CityObject } from './world';
+import { themeForStage, type ThemeId } from './themes';
+import { CELL, ROAD, WORLD, generateWorld, type CityObject } from './world';
 
 export type HolePhase = 'ready' | 'playing' | 'paused' | 'over';
 
@@ -20,7 +23,7 @@ export interface HoleHud {
   score: number;
   level: number;
   eaten: number;
-  /** Share of the city's total points eaten, 0–1. */
+  /** Share of the world's total points eaten, 0–1. */
   devoured: number;
   best: number;
   newBest: boolean;
@@ -28,6 +31,10 @@ export interface HoleHud {
   stage: number;
   seconds: number;
   target: number;
+  /** The stage's world. */
+  theme: { id: ThemeId; name: string; emoji: string; blurb: string };
+  /** The stage's mission and how far along it is. */
+  mission: { label: string; emoji: string; got: number; need: number };
   /** Stars earned when the stage ended (0 = not cleared). */
   stars: number;
   progress: StageProgress;
@@ -75,6 +82,11 @@ export class HoleItGame {
   /** Seconds left of the "city devoured" celebration before the next stage starts. */
   private advanceT = 0;
   private banner: HTMLDivElement | null = null;
+  private bannerTimer = 0;
+  private missionKinds = new Set<ObjectKind>();
+  private missionGot = 0;
+  private missionNeed = 1;
+  private goalsMet = false;
   private score = 0;
   private eaten = 0;
   private best = readBest();
@@ -133,6 +145,7 @@ export class HoleItGame {
 
   dispose() {
     this.engine.stopRenderLoop();
+    window.clearTimeout(this.bannerTimer);
     this.resizeObserver.disconnect();
     this.canvas.removeEventListener('pointermove', this.onPointerMove);
     this.canvas.removeEventListener('pointerdown', this.onPointerDown);
@@ -149,17 +162,21 @@ export class HoleItGame {
 
   /** Builds a fresh city and waits on the start screen. */
   reset() {
-    const city = generateCity(stage(this.stageN).seed);
+    const st = stage(this.stageN);
+    const city = generateWorld(st.theme.id, st.seed);
     this.city?.dispose();
     this.city = new CityScene(this.engine, city);
     this.standing = city.objects.slice();
     this.movers = city.objects.filter((o) => o.vx !== 0 || o.vy !== 0);
     this.falling = [];
     this.totalPoints = city.objects.reduce((sum, o) => sum + o.points, 0) || 1;
-    const park = city.start;
+    this.missionKinds = new Set(st.mission.kinds);
+    this.missionNeed = missionNeed(st.mission, city.objects);
+    this.missionGot = 0;
+    this.goalsMet = false;
     this.hole = {
-      x: park.x + park.size / 2,
-      y: park.y + park.size / 2 - 110,
+      x: city.startPoint.x,
+      y: city.startPoint.y,
       r: START_RADIUS,
       targetR: START_RADIUS,
     };
@@ -167,8 +184,7 @@ export class HoleItGame {
     this.timeLeft = stage(this.stageN).seconds;
     this.stars = 0;
     this.advanceT = 0;
-    this.banner?.remove();
-    this.banner = null;
+    this.clearBanner();
     this.score = 0;
     this.eaten = 0;
     this.newBest = false;
@@ -198,6 +214,7 @@ export class HoleItGame {
   }
 
   private emit() {
+    const st = stage(this.stageN);
     this.onHud({
       phase: this.phase,
       timeLeft: Math.max(0, this.timeLeft),
@@ -208,8 +225,15 @@ export class HoleItGame {
       best: this.best,
       newBest: this.newBest,
       stage: this.stageN,
-      seconds: stage(this.stageN).seconds,
-      target: stage(this.stageN).target,
+      seconds: st.seconds,
+      target: st.target,
+      theme: { id: st.theme.id, name: st.theme.name, emoji: st.theme.emoji, blurb: st.theme.blurb },
+      mission: {
+        label: st.mission.label,
+        emoji: st.mission.emoji,
+        got: Math.min(this.missionGot, this.missionNeed),
+        need: this.missionNeed,
+      },
       stars: this.stars,
       progress: this.progress,
     });
@@ -377,6 +401,7 @@ export class HoleItGame {
         hole.targetR = grow(hole.targetR, f.obj.r);
         this.score += f.obj.points;
         this.eaten++;
+        if (this.missionKinds.has(f.obj.kind)) this.missionGot++;
         const bonus = timeBonus(f.obj.points);
         this.timeLeft += bonus;
         if (f.obj.points >= 20) {
@@ -388,20 +413,39 @@ export class HoleItGame {
     this.falling = this.falling.filter((f) => f.t < 1);
     this.shake = Math.max(0, this.shake - dt * 2.5);
 
-    // The whole city is gone: celebrate, then move straight on to the next stage.
+    // The whole world is gone: celebrate, then move straight on to the next stage.
     if (this.standing.length === 0 && this.falling.length === 0) {
       this.finishStage(3);
       this.advanceT = 2.4;
-      this.showBanner(`100%! Stage ${this.stageN} cleared`, `★★★  Next: stage ${this.stageN + 1}`);
+      const next = themeForStage(this.stageN + 1);
+      this.showBanner(
+        `100%! Stage ${this.stageN} cleared`,
+        `★★★  Next: stage ${this.stageN + 1} · ${next.name} ${next.emoji}`,
+      );
       this.emit();
       return;
+    }
+
+    if (
+      !this.goalsMet &&
+      this.missionGot >= this.missionNeed &&
+      this.score / this.totalPoints >= stage(this.stageN).target
+    ) {
+      this.goalsMet = true;
+      this.showBanner('Goals complete!', 'Keep devouring for more stars', 2.2);
     }
 
     this.timeLeft -= dt;
     if (this.timeLeft <= 0) {
       this.timeLeft = 0;
       this.phase = 'over';
-      this.finishStage(starsFor(stage(this.stageN), this.score / this.totalPoints));
+      this.finishStage(
+        starsFor(
+          stage(this.stageN),
+          this.score / this.totalPoints,
+          this.missionGot >= this.missionNeed,
+        ),
+      );
       this.emit();
       return;
     }
@@ -434,8 +478,15 @@ export class HoleItGame {
     this.start();
   }
 
-  private showBanner(title: string, subtitle: string) {
+  private clearBanner() {
+    window.clearTimeout(this.bannerTimer);
     this.banner?.remove();
+    this.banner = null;
+  }
+
+  /** A short celebration card over the map; it hides itself after `seconds` if given. */
+  private showBanner(title: string, subtitle: string, seconds = 0) {
+    this.clearBanner();
     const el = document.createElement('div');
     el.className = 'holeit-banner';
     el.setAttribute('role', 'status');
@@ -444,6 +495,7 @@ export class HoleItGame {
     el.querySelector('span')!.textContent = subtitle;
     this.overlay.appendChild(el);
     this.banner = el;
+    if (seconds > 0) this.bannerTimer = window.setTimeout(() => this.clearBanner(), seconds * 1000);
   }
 
   private moveTraffic(dt: number) {
@@ -451,8 +503,8 @@ export class HoleItGame {
     for (const o of this.movers) {
       o.x += o.vx * dt;
       o.y += o.vy * dt;
-      if (o.kind === 'person') {
-        // Stay on the block: turn back at the kerb.
+      if (o.wander) {
+        // Stay on the block: turn back at its edge.
         const lx = o.x % CELL;
         const ly = o.y % CELL;
         if (lx < ROAD + 6 || lx > CELL - 6) {

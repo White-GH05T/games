@@ -37,9 +37,13 @@ test('hole it: the round starts and the clock runs', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Play Hole It' }).click();
   await expect(page).toHaveURL(/#\/hole-it$/);
-  await expect(page.getByRole('button', { name: 'Stage 1', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Stage 1: City' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Stage 2 (locked)' })).toBeDisabled();
+  await expect(page.getByTestId('holeit-world')).toContainText('City');
+  await expect(page.getByTestId('holeit-world')).toContainText('cars');
   await page.getByRole('button', { name: /^Start stage/ }).click();
   await expect(page.getByTestId('holeit-stage')).toHaveText('1');
+  await expect(page.getByTestId('holeit-mission')).toContainText('0/25');
   await expect(page.getByTestId('holeit-time')).toHaveText('2:00');
   await expect(page.getByTestId('holeit-time')).not.toHaveText('2:00', { timeout: 5_000 });
   await page.getByRole('button', { name: 'Pause' }).click();

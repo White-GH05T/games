@@ -10,39 +10,21 @@ import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture';
 import { Texture } from '@babylonjs/core/Materials/Textures/texture';
 import { Color3, Color4 } from '@babylonjs/core/Maths/math.color';
-import { Matrix, Quaternion, Vector2, Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector';
-import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder';
+import { Matrix, Quaternion, Vector2, Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { CreateCylinder } from '@babylonjs/core/Meshes/Builders/cylinderBuilder';
 import { CreateGround } from '@babylonjs/core/Meshes/Builders/groundBuilder';
-import { CreateSphere } from '@babylonjs/core/Meshes/Builders/sphereBuilder';
 import { CreateTorus } from '@babylonjs/core/Meshes/Builders/torusBuilder';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { Scene } from '@babylonjs/core/scene';
-import {
-  CELL,
-  GRID,
-  ROAD,
-  SIDEWALK,
-  WORLD,
-  type City,
-  type CityObject,
-  type ObjectKind,
-} from './world';
+import { paintWorldMap } from './ground';
+import { PARTS, hex, type MaterialKey, type Rgb } from './parts';
+import { themeById } from './themes';
+import { WORLD, type City, type CityObject, type ObjectKind } from './world';
 
 /**
- * Renders the Hole It city in 3D with Babylon.js. Game coordinates (x, y) on the map
+ * Renders a Hole It world in 3D with Babylon.js. Game coordinates (x, y) on the map
  * become (x, 0, -y) in the scene, so north on the map is "into" the screen.
  */
-
-type Rgb = readonly [number, number, number];
-type MaterialKey = 'solid' | 'windows' | 'shop' | 'glow';
-
-interface PartSpec {
-  build: (scene: Scene) => Mesh;
-  /** 'tint' uses the object's own colour; a function derives one from the object. */
-  color: Rgb | 'tint' | ((o: CityObject) => Rgb);
-  material?: MaterialKey;
-}
 
 interface Batch {
   objects: CityObject[];
@@ -50,204 +32,6 @@ interface Batch {
   meshes: Mesh[];
   dirty: boolean;
 }
-
-const hex = (h: string): Rgb => {
-  const n = parseInt(h.slice(1), 16);
-  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
-};
-const darker = (c: Rgb, f: number): Rgb => [c[0] * f, c[1] * f, c[2] * f];
-
-/** A box in the object's unit space: x/z in [-0.5, 0.5], y from `y0` up. */
-function box(
-  scene: Scene,
-  w: number,
-  h: number,
-  d: number,
-  x = 0,
-  y0 = 0,
-  z = 0,
-  faceUV?: Vector4[],
-) {
-  const m = CreateBox(
-    'p',
-    { width: w, height: h, depth: d, ...(faceUV ? { faceUV, wrap: true } : {}) },
-    scene,
-  );
-  m.position.set(x, y0 + h / 2, z);
-  m.bakeCurrentTransformIntoVertices();
-  return m;
-}
-
-function cylinder(
-  scene: Scene,
-  dTop: number,
-  dBottom: number,
-  h: number,
-  x = 0,
-  y0 = 0,
-  z = 0,
-  sides = 10,
-) {
-  const m = CreateCylinder(
-    'p',
-    { diameterTop: dTop, diameterBottom: dBottom, height: h, tessellation: sides },
-    scene,
-  );
-  m.position.set(x, y0 + h / 2, z);
-  m.bakeCurrentTransformIntoVertices();
-  return m;
-}
-
-function blob(scene: Scene, d: number, x: number, y: number, z: number, segments = 5) {
-  const m = CreateSphere('p', { diameter: d, segments }, scene);
-  m.position.set(x, y, z);
-  m.bakeCurrentTransformIntoVertices();
-  m.convertToFlatShadedMesh();
-  return m;
-}
-
-function merge(meshes: Mesh[]): Mesh {
-  return Mesh.MergeMeshes(meshes, true, true) ?? meshes[0]!;
-}
-
-function wheels(scene: Scene, y = 0.15) {
-  const parts: Mesh[] = [];
-  for (const x of [-0.3, 0.3])
-    for (const z of [-0.45, 0.45]) {
-      const w = CreateCylinder('w', { diameter: 0.3, height: 0.12, tessellation: 8 }, scene);
-      w.rotation.x = Math.PI / 2;
-      w.position.set(x, y, z);
-      w.bakeCurrentTransformIntoVertices();
-      parts.push(w);
-    }
-  return merge(parts);
-}
-
-/** Box UVs: walls repeat the window texture, roof and floor take a plain corner. */
-function wallUV(repeatX: number, repeatY: number): Vector4[] {
-  const side = new Vector4(0, 0, repeatX, repeatY);
-  const plain = new Vector4(0, 0, 0.01, 0.01);
-  return [side, side, side, side, plain, plain];
-}
-
-const ROOFS = ['#b5533c', '#8a4b3a', '#5b6b7a', '#9c3d2e', '#6b5a4c'].map(hex);
-const AWNINGS = ['#e04f5f', '#3d8fd9', '#2fae7a', '#f0a23a'].map(hex);
-const SKIN = hex('#f1c9a5');
-const GLASS = hex('#33465a');
-const TYRE = hex('#1d1f24');
-
-const PARTS: Record<ObjectKind, PartSpec[]> = {
-  person: [
-    { build: (s) => cylinder(s, 0.55, 0.85, 0.62), color: 'tint' },
-    { build: (s) => blob(s, 0.55, 0, 0.82, 0, 6), color: SKIN },
-  ],
-  cone: [
-    { build: (s) => cylinder(s, 0.1, 0.8, 0.95, 0, 0.05), color: 'tint' },
-    { build: (s) => box(s, 1, 0.08, 1), color: darker(hex('#ff8a2b'), 0.7) },
-  ],
-  hydrant: [
-    {
-      build: (s) => merge([cylinder(s, 0.6, 0.7, 0.75), blob(s, 0.65, 0, 0.78, 0)]),
-      color: 'tint',
-    },
-  ],
-  bin: [{ build: (s) => cylinder(s, 0.95, 0.8, 1), color: 'tint' }],
-  lamp: [
-    { build: (s) => cylinder(s, 0.22, 0.32, 1, 0, 0, 0, 6), color: 'tint' },
-    { build: (s) => blob(s, 0.75, 0, 1.02, 0, 4), color: hex('#fff1b8'), material: 'glow' },
-  ],
-  bench: [
-    {
-      build: (s) =>
-        merge([
-          box(s, 1, 0.22, 0.55, 0, 0.4),
-          box(s, 1, 0.55, 0.14, 0, 0.55, 0.3),
-          box(s, 0.08, 0.4, 0.5, -0.42),
-          box(s, 0.08, 0.4, 0.5, 0.42),
-        ]),
-      color: 'tint',
-    },
-  ],
-  bush: [{ build: (s) => blob(s, 1, 0, 0.5, 0), color: 'tint' }],
-  tree: [
-    { build: (s) => cylinder(s, 0.14, 0.2, 0.55, 0, 0, 0, 6), color: hex('#7a5233') },
-    {
-      build: (s) => merge([blob(s, 0.95, 0, 0.62, 0), blob(s, 0.6, 0.12, 0.95, -0.05, 4)]),
-      color: 'tint',
-    },
-  ],
-  car: [
-    { build: (s) => box(s, 1, 0.48, 0.92, 0, 0.14), color: 'tint' },
-    { build: (s) => box(s, 0.5, 0.42, 0.8, -0.06, 0.6), color: GLASS },
-    { build: (s) => wheels(s), color: TYRE },
-  ],
-  van: [
-    { build: (s) => box(s, 1, 0.8, 0.95, 0, 0.14), color: 'tint' },
-    { build: (s) => box(s, 0.1, 0.32, 0.86, 0.47, 0.55), color: GLASS },
-    { build: (s) => wheels(s), color: TYRE },
-  ],
-  bus: [
-    { build: (s) => box(s, 1, 0.84, 0.96, 0, 0.12), color: 'tint' },
-    { build: (s) => box(s, 1.01, 0.24, 0.98, 0, 0.55), color: GLASS },
-    { build: (s) => wheels(s, 0.12), color: TYRE },
-  ],
-  fountain: [
-    { build: (s) => cylinder(s, 1, 1, 0.35, 0, 0, 0, 16), color: hex('#c7c2b6') },
-    { build: (s) => cylinder(s, 0.84, 0.84, 0.36, 0, 0.01, 0, 16), color: hex('#5fb3e6') },
-    {
-      build: (s) => merge([cylinder(s, 0.12, 0.16, 1.4, 0, 0, 0, 8), blob(s, 0.3, 0, 1.45, 0, 5)]),
-      color: hex('#dff3ff'),
-    },
-  ],
-  kiosk: [
-    { build: (s) => box(s, 0.9, 0.75, 0.9), color: 'tint' },
-    {
-      build: (s) => box(s, 1.1, 0.14, 1.1, 0, 0.75),
-      color: (o) => AWNINGS[o.id % AWNINGS.length]!,
-    },
-  ],
-  house: [
-    { build: (s) => box(s, 1, 0.62, 1), color: 'tint' },
-    {
-      build: (s) => {
-        const m = CreateCylinder(
-          'roof',
-          { diameterTop: 0, diameterBottom: Math.SQRT2 * 1.08, height: 0.42, tessellation: 4 },
-          s,
-        );
-        m.rotation.y = Math.PI / 4;
-        m.position.y = 0.62 + 0.21;
-        m.bakeCurrentTransformIntoVertices();
-        m.convertToFlatShadedMesh();
-        return m;
-      },
-      color: (o) => ROOFS[o.id % ROOFS.length]!,
-    },
-    { build: (s) => box(s, 0.18, 0.34, 0.04, 0, 0, 0.51), color: hex('#5a3b28') },
-  ],
-  shop: [
-    { build: (s) => box(s, 1, 0.82, 1, 0, 0, 0, wallUV(2, 1)), color: 'tint', material: 'shop' },
-    { build: (s) => box(s, 1.04, 0.08, 1.04, 0, 0.82), color: hex('#8d939b') },
-    {
-      build: (s) => box(s, 0.9, 0.06, 0.18, 0, 0.42, 0.56),
-      color: (o) => AWNINGS[o.id % AWNINGS.length]!,
-    },
-  ],
-  office: [
-    { build: (s) => box(s, 1, 1, 1, 0, 0, 0, wallUV(3, 4)), color: 'tint', material: 'windows' },
-    {
-      build: (s) =>
-        merge([box(s, 1.02, 0.03, 1.02, 0, 1), box(s, 0.3, 0.07, 0.25, 0.15, 1.03, -0.1)]),
-      color: hex('#7d858f'),
-    },
-  ],
-  tower: [
-    { build: (s) => box(s, 1, 1, 1, 0, 0, 0, wallUV(4, 8)), color: 'tint', material: 'windows' },
-    { build: (s) => box(s, 0.62, 0.08, 0.62, 0, 1), color: hex('#6d7580') },
-    { build: (s) => cylinder(s, 0.02, 0.04, 0.22, 0, 1.08, 0, 5), color: hex('#c7ccd3') },
-    { build: (s) => blob(s, 0.06, 0, 1.31, 0, 4), color: hex('#ff4b4b'), material: 'glow' },
-  ],
-};
 
 const GROUND_VERTEX = `
 precision highp float;
@@ -286,9 +70,7 @@ void main() {
   gl_FragColor = vec4(mix(c, fogColor, f), 1.0);
 }`;
 
-const SKY = hex('#bfe0ff');
 const MARGIN = 120;
-const TEXTURE_SIZE = 2048;
 
 export class CityScene {
   readonly scene: Scene;
@@ -303,6 +85,7 @@ export class CityScene {
   private readonly tmpS = new Vector3();
   private readonly tmpT = new Vector3();
   private readonly tmpQ = new Quaternion();
+  private readonly sky: Rgb;
 
   constructor(
     private readonly engine: Engine,
@@ -312,9 +95,11 @@ export class CityScene {
     Effect.ShadersStore['holeGroundFragmentShader'] = GROUND_FRAGMENT;
     const scene = new Scene(engine);
     this.scene = scene;
-    scene.clearColor = new Color4(SKY[0], SKY[1], SKY[2], 1);
+    const sky = hex(themeById(city.theme).sky);
+    this.sky = sky;
+    scene.clearColor = new Color4(sky[0], sky[1], sky[2], 1);
     scene.fogMode = Scene.FOGMODE_LINEAR;
-    scene.fogColor = new Color3(...SKY);
+    scene.fogColor = new Color3(...sky);
     scene.skipPointerMovePicking = true;
     scene.autoClear = true;
 
@@ -362,17 +147,18 @@ export class CityScene {
     if (texture) mat.setTexture('map', texture);
     mat.setFloat('useMap', texture ? 1 : 0);
     mat.setColor3('baseColor', new Color3(...color));
-    mat.setColor3('fogColor', new Color3(...SKY));
+    mat.setColor3('fogColor', new Color3(...this.sky));
     this.grounds.push(mat);
     return mat;
   }
 
   private buildGround(city: City) {
     const size = WORLD + MARGIN * 2;
-    const canvas = paintCityMap(city, size);
+    const canvas = paintWorldMap(city, size, MARGIN);
     const tex = new DynamicTexture('city-map', canvas, this.scene, true);
     tex.anisotropicFilteringLevel = 8;
-    tex.update(false);
+    // Canvas rows run north to south; flip them so the paint lands under its objects.
+    tex.update(true);
     const ground = CreateGround('city', { width: size, height: size }, this.scene);
     ground.position.set(WORLD / 2, 0, -WORLD / 2);
     ground.material = this.groundMaterial('city-ground', tex, [1, 1, 1]);
@@ -380,7 +166,7 @@ export class CityScene {
 
     const grass = CreateGround('countryside', { width: 30000, height: 30000 }, this.scene);
     grass.position.set(WORLD / 2, -0.6, -WORLD / 2);
-    grass.material = this.groundMaterial('grass', null, hex('#79b35f'));
+    grass.material = this.groundMaterial('grass', null, hex(themeById(city.theme).outer));
     grass.isPickable = false;
   }
 
@@ -705,146 +491,4 @@ function paintAccretionDisk(ctx: CanvasRenderingContext2D, size: number) {
       ctx.stroke();
     }
   }
-}
-
-/** Paints roads, pavements, parks and lots into one texture laid over the ground. */
-function paintCityMap(city: City, size: number): HTMLCanvasElement {
-  const canvas = document.createElement('canvas');
-  canvas.width = TEXTURE_SIZE;
-  canvas.height = TEXTURE_SIZE;
-  const ctx = canvas.getContext('2d')!;
-  const k = TEXTURE_SIZE / size;
-  ctx.scale(k, k);
-  ctx.translate(MARGIN, MARGIN);
-
-  ctx.fillStyle = '#79b35f';
-  ctx.fillRect(-MARGIN, -MARGIN, size, size);
-  ctx.fillStyle = '#4a4f58';
-  ctx.fillRect(0, 0, WORLD, WORLD);
-
-  // Lane markings and zebra crossings.
-  ctx.strokeStyle = '#f2d36b';
-  ctx.lineWidth = 3;
-  ctx.setLineDash([24, 20]);
-  for (let i = 0; i <= GRID; i++) {
-    const c = i * CELL + ROAD / 2;
-    ctx.beginPath();
-    ctx.moveTo(0, c);
-    ctx.lineTo(WORLD, c);
-    ctx.moveTo(c, 0);
-    ctx.lineTo(c, WORLD);
-    ctx.stroke();
-  }
-  ctx.setLineDash([]);
-  ctx.fillStyle = 'rgba(255,255,255,0.85)';
-  for (let i = 0; i <= GRID; i++)
-    for (let j = 0; j <= GRID; j++) {
-      const x = i * CELL;
-      const y = j * CELL;
-      for (let s = 8; s < ROAD - 4; s += 14) {
-        ctx.fillRect(x + s, y - 22, 7, 18);
-        ctx.fillRect(x + s, y + ROAD + 4, 7, 18);
-        ctx.fillRect(x - 22, y + s, 18, 7);
-        ctx.fillRect(x + ROAD + 4, y + s, 18, 7);
-      }
-    }
-
-  for (const b of city.blocks) {
-    ctx.fillStyle = '#c9c3b8';
-    ctx.fillRect(b.x, b.y, b.size, b.size);
-    ctx.strokeStyle = '#a49e93';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(b.x + 1, b.y + 1, b.size - 2, b.size - 2);
-    const ix = b.x + SIDEWALK;
-    const iy = b.y + SIDEWALK;
-    const is = b.size - SIDEWALK * 2;
-    switch (b.kind) {
-      case 'park':
-        ctx.fillStyle = '#7cc062';
-        ctx.fillRect(ix, iy, is, is);
-        ctx.fillStyle = '#e3d3a8';
-        ctx.fillRect(ix, b.y + b.size / 2 - 11, is, 22);
-        ctx.fillRect(b.x + b.size / 2 - 11, iy, 22, is);
-        ctx.beginPath();
-        ctx.arc(b.x + b.size / 2, b.y + b.size / 2, 52, 0, Math.PI * 2);
-        ctx.fill();
-        break;
-      case 'residential':
-        ctx.fillStyle = '#93c977';
-        ctx.fillRect(ix, iy, is, is);
-        ctx.fillStyle = 'rgba(255,255,255,0.08)';
-        for (let s = 0; s < is; s += 28) ctx.fillRect(ix, iy + s, is, 14);
-        break;
-      case 'downtown':
-        ctx.fillStyle = '#b3ada4';
-        ctx.fillRect(ix, iy, is, is);
-        break;
-      case 'plaza': {
-        ctx.fillStyle = '#e2d2b4';
-        ctx.fillRect(ix, iy, is, is);
-        ctx.strokeStyle = 'rgba(140,110,70,0.25)';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        for (let t = 0; t <= is; t += 26) {
-          ctx.moveTo(ix + t, iy);
-          ctx.lineTo(ix + t, iy + is);
-          ctx.moveTo(ix, iy + t);
-          ctx.lineTo(ix + is, iy + t);
-        }
-        ctx.stroke();
-        break;
-      }
-      case 'parking': {
-        ctx.fillStyle = '#5a606a';
-        ctx.fillRect(ix, iy, is, is);
-        ctx.strokeStyle = 'rgba(255,255,255,0.7)';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        for (let row = 0; row < 4; row++) {
-          const y = b.y + 60 + row * 70;
-          for (let col = 0; col <= 6; col++) {
-            const x = b.x + 26 + col * 48;
-            ctx.moveTo(x, y - 26);
-            ctx.lineTo(x, y + 26);
-          }
-        }
-        ctx.stroke();
-        break;
-      }
-    }
-  }
-
-  // Soft contact shadows under buildings and trees ground them in the scene. They are
-  // drawn small and scaled up, which blurs them for free.
-  const shade = document.createElement('canvas');
-  shade.width = 384;
-  shade.height = 384;
-  const sctx = shade.getContext('2d')!;
-  const sk = shade.width / size;
-  sctx.scale(sk, sk);
-  sctx.translate(MARGIN, MARGIN);
-  sctx.fillStyle = 'rgba(0,0,0,0.5)';
-  for (const o of city.objects) {
-    if (o.vx || o.vy) continue;
-    if (!['house', 'shop', 'office', 'tower', 'kiosk', 'tree', 'fountain'].includes(o.kind))
-      continue;
-    const quarter = Math.abs(Math.sin(o.rot)) > 0.7;
-    const w = quarter ? o.h : o.w;
-    const h = quarter ? o.w : o.h;
-    const off = Math.min(30, o.height * 0.18);
-    if (o.kind === 'tree' || o.kind === 'fountain') {
-      sctx.beginPath();
-      sctx.ellipse(o.x + off * 0.6, o.y - off * 0.3, w * 0.55, h * 0.5, 0, 0, Math.PI * 2);
-      sctx.fill();
-    } else
-      sctx.fillRect(o.x - w / 2 + off * 0.5, o.y - h / 2 - off * 0.2, w + off * 0.4, h + off * 0.3);
-  }
-  ctx.save();
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.globalAlpha = 0.55;
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(shade, 0, 0, TEXTURE_SIZE, TEXTURE_SIZE);
-  ctx.restore();
-  return canvas;
 }

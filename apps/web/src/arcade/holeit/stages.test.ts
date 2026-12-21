@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { recordStage, stage, starsFor, timeBonus } from './stages';
+import { missionNeed, recordStage, stage, starsFor, timeBonus } from './stages';
 
 describe('hole it stages', () => {
   it('gives later stages more time and a higher target', () => {
@@ -7,7 +7,7 @@ describe('hole it stages', () => {
     expect(stage(2).seconds).toBeGreaterThan(stage(1).seconds);
     expect(stage(2).target).toBeGreaterThan(stage(1).target);
     expect(stage(50).seconds).toBe(240);
-    expect(stage(50).target).toBe(0.85);
+    expect(stage(50).target).toBe(0.8);
     expect(stage(3).seed).not.toBe(stage(4).seed);
   });
 
@@ -18,6 +18,8 @@ describe('hole it stages', () => {
     expect(starsFor(s, 0.46)).toBe(2);
     expect(starsFor(s, 0.61)).toBe(3);
     expect(starsFor(stage(20), 1)).toBe(3);
+    // The mission must be done too.
+    expect(starsFor(s, 0.61, false)).toBe(0);
   });
 
   it('adds time for big buildings only', () => {
@@ -34,5 +36,34 @@ describe('hole it stages', () => {
     expect(p).toEqual({ unlocked: 2, stars: [2] });
     p = recordStage(p, 1, 1);
     expect(p.stars[0]).toBe(2);
+  });
+
+  it('takes every stage to a new world, then laps with new missions', () => {
+    expect([1, 2, 3, 4, 5, 6].map((n) => stage(n).theme.id)).toEqual([
+      'city',
+      'forest',
+      'sea',
+      'fruit',
+      'farm',
+      'candy',
+    ]);
+    expect(stage(7).theme.id).toBe('city');
+    expect(stage(7).mission.label).not.toBe(stage(1).mission.label);
+  });
+
+  it('asks for a share of the mission things that exist', () => {
+    const objects = [
+      ...Array.from({ length: 10 }, () => ({ kind: 'fish' as const })),
+      { kind: 'boat' as const },
+    ];
+    expect(
+      missionNeed({ kinds: ['fish'], label: 'fish', emoji: '', share: 0.5, max: 40 }, objects),
+    ).toBe(5);
+    expect(
+      missionNeed({ kinds: ['ship'], label: 'ships', emoji: '', share: 0.5, max: 40 }, objects),
+    ).toBe(0);
+    expect(
+      missionNeed({ kinds: ['fish'], label: 'fish', emoji: '', share: 0.5, max: 3 }, objects),
+    ).toBe(3);
   });
 });

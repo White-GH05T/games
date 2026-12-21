@@ -1,14 +1,20 @@
+import type { ObjectKind } from './kinds';
+import { missionForStage, themeForStage, type Mission, type Theme } from './themes';
+
 /**
- * Hole It stages: each one is its own city with a time limit and a target share of the city
- * to devour. Clearing a stage unlocks the next; stars reward going past the target.
+ * Hole It stages: each one is a new world (city, forest, sea…) with a time limit, a target
+ * share of the world to devour and a mission. Clearing a stage unlocks the next; stars reward
+ * going past the target.
  */
 
 export interface Stage {
   n: number;
   seconds: number;
-  /** Share of the city's points to devour to clear the stage, 0–1. */
+  /** Share of the world's points to devour to clear the stage, 0–1. */
   target: number;
   seed: number;
+  theme: Theme;
+  mission: Mission;
 }
 
 export function stage(n: number): Stage {
@@ -16,14 +22,26 @@ export function stage(n: number): Stage {
   return {
     n: k,
     seconds: Math.min(240, 120 + (k - 1) * 15),
-    target: Math.min(0.85, 0.3 + (k - 1) * 0.07),
+    target: Math.min(0.8, 0.3 + (k - 1) * 0.05),
     seed: 1009 + k * 7919,
+    theme: themeForStage(k),
+    mission: missionForStage(k),
   };
 }
 
-/** 0 = not cleared, 1 = target reached, 2 = target + 15 %, 3 = target + 30 % (or everything). */
-export function starsFor(s: Stage, devoured: number): number {
-  if (devoured + 1e-9 < s.target) return 0;
+/** How many of the mission's things must be eaten in a world holding these objects. */
+export function missionNeed(mission: Mission, objects: readonly { kind: ObjectKind }[]): number {
+  const kinds = new Set(mission.kinds);
+  const available = objects.filter((o) => kinds.has(o.kind)).length;
+  return Math.min(available, mission.max, Math.max(1, Math.round(available * mission.share)));
+}
+
+/**
+ * 0 = not cleared (target or mission missed), 1 = both done, 2 = target + 15 %,
+ * 3 = target + 30 % (or everything).
+ */
+export function starsFor(s: Stage, devoured: number, missionDone = true): number {
+  if (!missionDone || devoured + 1e-9 < s.target) return 0;
   if (devoured >= Math.min(1, s.target + 0.3)) return 3;
   if (devoured >= Math.min(1, s.target + 0.15)) return 2;
   return 1;

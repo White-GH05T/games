@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { HoleItGame, type HoleHud } from '../../arcade/holeit/HoleItGame';
+import { themeForStage } from '../../arcade/holeit/themes';
 import { useApp } from '../../state/appStore';
 import { Button } from '../components/Button';
 
@@ -38,13 +39,15 @@ function StagePicker({ hud, onPick }: { hud: HoleHud; onPick: (n: number) => voi
       {Array.from({ length: last }, (_, i) => i + 1).map((n) => {
         const locked = n > hud.progress.unlocked;
         const stars = hud.progress.stars[n - 1] ?? 0;
+        const theme = themeForStage(n);
         return (
           <button
             key={n}
             type="button"
             disabled={locked}
             onClick={() => onPick(n)}
-            aria-label={locked ? `Stage ${n} (locked)` : `Stage ${n}`}
+            aria-label={locked ? `Stage ${n} (locked)` : `Stage ${n}: ${theme.name}`}
+            title={`${theme.emoji} ${theme.name}`}
             aria-pressed={n === hud.stage}
             className={`flex w-11 flex-col items-center rounded-lg border px-1 py-1 text-sm font-semibold transition-colors ${
               n === hud.stage
@@ -52,7 +55,10 @@ function StagePicker({ hud, onPick }: { hud: HoleHud; onPick: (n: number) => voi
                 : 'border-edge bg-night/60 text-ink-muted enabled:hover:border-ink-faint'
             } disabled:opacity-40`}
           >
-            {locked ? '🔒' : n}
+            <span className="text-[10px] leading-none" aria-hidden="true">
+              {locked ? '🔒' : theme.emoji}
+            </span>
+            {n}
             <span className="text-[9px] leading-none text-[#ffd84d]">
               {locked ? '' : '★'.repeat(stars) || '·'}
             </span>
@@ -88,6 +94,8 @@ export default function HoleItScreen() {
 
   const pct = Math.min(100, Math.round((hud?.devoured ?? 0) * 1000) / 10);
   const targetPct = Math.round((hud?.target ?? 0.3) * 100);
+  const missionDone = hud ? hud.mission.got >= hud.mission.need : false;
+  const world = hud ? hud.theme.name.toLowerCase() : 'world';
   const stagePicker = hud ? (
     <StagePicker hud={hud} onPick={(n) => gameRef.current?.selectStage(n)} />
   ) : null;
@@ -99,7 +107,7 @@ export default function HoleItScreen() {
           ref={canvasRef}
           tabIndex={0}
           className="block h-full w-full touch-none outline-none"
-          aria-label="Hole It city. Move the mouse, drag on touch screens, or use WASD or the arrow keys to steer the black hole."
+          aria-label="Hole It world. Move the mouse, drag on touch screens, or use WASD or the arrow keys to steer the black hole."
           data-testid="holeit-canvas"
         />
       </div>
@@ -142,6 +150,23 @@ export default function HoleItScreen() {
         </div>
       </div>
 
+      {hud && (hud.phase === 'playing' || hud.phase === 'paused') ? (
+        <div className="pointer-events-none absolute inset-x-0 top-[3.6rem] flex justify-end px-2 sm:top-[4.4rem] sm:px-3">
+          <div
+            className={`rounded-full border px-3 py-1 text-sm font-semibold backdrop-blur ${
+              missionDone
+                ? 'border-[#7ae05a]/70 bg-[#1d4a1d]/80 text-[#b8ffa8]'
+                : 'border-edge bg-night/70 text-ink'
+            }`}
+            data-testid="holeit-mission"
+          >
+            <span aria-hidden="true">{hud.mission.emoji}</span> {hud.mission.got}/{hud.mission.need}{' '}
+            <span className="text-xs font-normal text-ink-muted">{hud.mission.label}</span>
+            {missionDone ? ' ✓' : ''}
+          </div>
+        </div>
+      ) : null}
+
       {hud && hud.phase !== 'playing' ? (
         <div className="absolute inset-0 grid place-items-center bg-night/55 p-4 backdrop-blur-sm">
           <div className="panel flex max-h-full max-w-md flex-col items-center gap-3 overflow-y-auto px-5 py-5 text-center sm:px-8 sm:py-6">
@@ -149,18 +174,35 @@ export default function HoleItScreen() {
               <>
                 <h1 className="font-display text-3xl text-ink sm:text-4xl">Hole It</h1>
                 <p className="text-sm text-ink-muted">
-                  You are a black hole loose in the city. Swallow anything smaller than you to grow
-                  — people and cones first, then cars, houses and finally whole towers. Clear each
-                  stage's goal before the clock runs out to unlock the next.
+                  You are a black hole. Swallow anything smaller than you to grow, from tiny things
+                  to the biggest of all. Every stage is a new world.
                 </p>
+                <div
+                  className="w-full rounded-xl border border-edge bg-night/60 px-4 py-3"
+                  data-testid="holeit-world"
+                >
+                  <div className="font-display text-xl text-ink">
+                    <span aria-hidden="true">{hud.theme.emoji}</span> Stage {hud.stage}:{' '}
+                    {hud.theme.name}
+                  </div>
+                  <p className="text-xs text-ink-faint">{hud.theme.blurb}</p>
+                  <ul className="mt-2 space-y-1 text-left text-sm text-ink">
+                    <li>
+                      🎯 Devour <span className="text-ember">{targetPct}%</span> of the {world}
+                    </li>
+                    <li>
+                      {hud.mission.emoji} Eat{' '}
+                      <span className="text-ember">
+                        {hud.mission.need} {hud.mission.label}
+                      </span>
+                    </li>
+                    <li>⏱ {formatTime(hud.seconds)} on the clock; big things add time</li>
+                  </ul>
+                </div>
                 <p className="text-xs text-ink-faint">
                   {touch
                     ? 'Put your finger anywhere and drag to steer.'
                     : 'Steer with the mouse or WASD / arrow keys. Esc pauses.'}
-                </p>
-                <p className="text-sm text-ink">
-                  Stage {hud.stage}: devour <span className="text-ember">{targetPct}%</span> of the
-                  city in {formatTime(hud.seconds)}. Big buildings add time to the clock.
                 </p>
                 {stagePicker}
                 <Button variant="primary" onClick={() => gameRef.current?.start()} autoFocus>
@@ -184,8 +226,12 @@ export default function HoleItScreen() {
                 </h2>
                 <Stars count={hud.stars} />
                 <p className="text-sm text-ink-muted">
-                  You devoured {hud.eaten} things — {pct}% of the city (goal {targetPct}%) — for{' '}
+                  You devoured {hud.eaten} things, {pct}% of the {world} (goal {targetPct}%), for{' '}
                   <span className="text-ink">{hud.score}</span> points.
+                </p>
+                <p className={`text-sm ${missionDone ? 'text-[#b8ffa8]' : 'text-ink-muted'}`}>
+                  {hud.mission.emoji} {hud.mission.got}/{hud.mission.need} {hud.mission.label}
+                  {missionDone ? ' ✓' : ' — mission not finished'}
                 </p>
                 <p className="text-sm text-ember">
                   {hud.newBest ? 'New best score!' : `Best score: ${hud.best}`}
@@ -200,7 +246,7 @@ export default function HoleItScreen() {
                       }}
                       autoFocus
                     >
-                      Next stage
+                      Next: {themeForStage(hud.stage + 1).emoji} {themeForStage(hud.stage + 1).name}
                     </Button>
                   ) : null}
                   <Button
