@@ -12,6 +12,8 @@ export function MainMenu() {
   const goTo = useApp((s) => s.goTo);
   const status = useServiceStatus();
   const [latest] = useState(() => listSaves()[0] ?? null);
+  // On phones the games panel comes first; focusing "New game" would scroll it away.
+  const [touch] = useState(() => window.matchMedia('(pointer: coarse)').matches);
 
   return (
     <MenuShell
@@ -22,7 +24,7 @@ export function MainMenu() {
     >
       <div className="flex flex-col gap-8 md:flex-row md:items-start md:justify-between">
         <nav className="flex w-full max-w-sm flex-col gap-2" aria-label="Main menu">
-          <Button variant="primary" onClick={() => goTo('newGame')} autoFocus>
+          <Button variant="primary" onClick={() => goTo('newGame')} autoFocus={!touch}>
             New game
           </Button>
           <Button
@@ -44,7 +46,7 @@ export function MainMenu() {
           </Button>
           <Button onClick={() => goTo('settings')}>Settings</Button>
         </nav>
-        <div className="w-full md:max-w-md">
+        <div className="order-first w-full md:order-none md:max-w-md">
           <GamesPanel />
         </div>
       </div>

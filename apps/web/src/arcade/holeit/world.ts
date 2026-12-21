@@ -63,6 +63,8 @@ export interface CityObject {
 export interface City {
   size: number;
   blocks: Block[];
+  /** The park the hole starts in, close to the middle of the city. */
+  start: Block;
   objects: CityObject[];
 }
 
@@ -172,8 +174,12 @@ export function generateCity(seed = 1): City {
       blocks.push({ x: ROAD + gx * CELL, y: ROAD + gy * CELL, size: BLOCK, kind });
     }
   }
-  // Every city deserves at least one park near the start.
-  const start = blocks.find((b) => b.kind === 'park') ?? blocks[0]!;
+  // The hole starts in a park just off the centre, so the camera can frame it on any screen.
+  const centre = WORLD / 2;
+  const byCentre = (b: Block) => Math.hypot(b.x + b.size / 2 - centre, b.y + b.size / 2 - centre);
+  const start =
+    blocks.filter((b) => b.kind !== 'downtown').sort((a, b) => byCentre(a) - byCentre(b))[0] ??
+    blocks[0]!;
   start.kind = 'park';
 
   const inner = (b: Block, margin: number) => ({
@@ -317,5 +323,5 @@ export function generateCity(seed = 1): City {
     }
   }
 
-  return { size: WORLD, blocks, objects };
+  return { size: WORLD, blocks, start, objects };
 }

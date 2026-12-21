@@ -29,7 +29,7 @@ test('carrom: the player can shoot and the turn resolves', async ({ page }) => {
     timeout: 20_000,
   });
 
-  await page.getByRole('button', { name: '← Games' }).click();
+  await page.getByRole('button', { name: 'Back to games' }).click();
   await expect(page.getByTestId('games-panel')).toBeVisible();
 });
 

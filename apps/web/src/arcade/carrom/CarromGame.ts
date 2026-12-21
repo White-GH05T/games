@@ -26,7 +26,7 @@ import { other, resolveShot, sidePoints, type QueenState } from './rules';
 export const PLAYER: Side = 'white';
 export const CPU: Side = 'black';
 const COINS_PER_SIDE = 9;
-const FRAME = 52;
+const FRAME = 58;
 const MAX_PULL = 230;
 
 export type CarromPhase = 'aim' | 'moving' | 'cpu' | 'over';
@@ -71,6 +71,7 @@ export class CarromGame {
   private originX = 0;
   private originY = 0;
   private surface: HTMLCanvasElement | null = null;
+  private frameArt: HTMLCanvasElement | null = null;
   private readonly ctx: CanvasRenderingContext2D;
   private readonly resizeObserver: ResizeObserver;
   private readonly random: () => number;
@@ -393,61 +394,43 @@ export class CarromGame {
 
   private drawBoard() {
     const { ctx } = this;
-    // Wooden frame.
-    const frame = ctx.createLinearGradient(-FRAME, -FRAME, BOARD + FRAME, BOARD + FRAME);
-    frame.addColorStop(0, '#6b4226');
-    frame.addColorStop(0.5, '#4a2c18');
-    frame.addColorStop(1, '#3a2213');
-    ctx.fillStyle = frame;
-    roundRect(ctx, -FRAME, -FRAME, BOARD + FRAME * 2, BOARD + FRAME * 2, 26);
+    const outer = BOARD + FRAME * 2;
+    // Soft shadow under the whole board so it sits on the table.
+    ctx.save();
+    ctx.shadowColor = 'rgba(20,0,40,0.55)';
+    ctx.shadowBlur = 50 * this.scale;
+    ctx.shadowOffsetY = 18 * this.scale;
+    ctx.fillStyle = '#7a4a22';
+    roundRect(ctx, -FRAME, -FRAME, outer, outer, 34);
     ctx.fill();
-    ctx.strokeStyle = 'rgba(255,220,170,0.18)';
-    ctx.lineWidth = 3;
-    ctx.stroke();
+    ctx.restore();
 
+    if (!this.frameArt) this.frameArt = paintFrame();
+    ctx.drawImage(this.frameArt, -FRAME, -FRAME, outer, outer);
     if (!this.surface) this.surface = paintSurface();
     ctx.drawImage(this.surface, 0, 0, BOARD, BOARD);
-    ctx.strokeStyle = 'rgba(40,20,10,0.6)';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(0, 0, BOARD, BOARD);
-
-    // Pockets.
-    for (const p of POCKETS) {
-      const g = ctx.createRadialGradient(p.x, p.y, 2, p.x, p.y, POCKET_R + 3);
-      g.addColorStop(0, '#000');
-      g.addColorStop(0.8, '#140c08');
-      g.addColorStop(1, '#5a3a22');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, POCKET_R + 3, 0, Math.PI * 2);
-      ctx.fill();
-    }
   }
 
   private drawDiscs() {
     const { ctx } = this;
     for (const d of this.discs) {
       if (d.pocketed) continue;
-      ctx.fillStyle = 'rgba(0,0,0,0.28)';
-      ctx.beginPath();
-      ctx.arc(d.x + 2.5, d.y + 3.5, d.r, 0, Math.PI * 2);
-      ctx.fill();
       drawDisc(
         ctx,
         d,
         d.kind === 'striker' && this.phase === 'aim' && strikerBlocked(this.discs, d.x, d.y),
       );
     }
-    // Highlight the shooter's baseline.
-    const y = baselineY(this.turn);
-    ctx.strokeStyle = this.turn === PLAYER ? 'rgba(90,170,255,0.55)' : 'rgba(255,120,90,0.5)';
-    ctx.lineWidth = 3;
-    ctx.setLineDash([10, 8]);
-    ctx.beginPath();
-    ctx.moveTo(BASELINE_MIN, y);
-    ctx.lineTo(BASELINE_MAX, y);
-    ctx.stroke();
-    ctx.setLineDash([]);
+    // Glow under the striker on the shooter's turn.
+    if (this.phase === 'aim' && this.turn === PLAYER) {
+      const s = this.striker;
+      const pulse = 0.5 + Math.sin(performance.now() / 260) * 0.25;
+      ctx.strokeStyle = `rgba(255,236,140,${pulse})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, STRIKER_R + 6, 0, Math.PI * 2);
+      ctx.stroke();
+    }
   }
 
   private drawAim() {
@@ -455,167 +438,362 @@ export class CarromGame {
     const { ctx } = this;
     const { angle, power } = this.aim;
     const s = this.striker;
-    const len = 80 + power * 420;
-    const ex = s.x + Math.cos(angle) * len;
-    const ey = s.y + Math.sin(angle) * len;
-    ctx.strokeStyle = this.turn === PLAYER ? 'rgba(255,255,255,0.85)' : 'rgba(255,150,120,0.85)';
-    ctx.lineWidth = 3;
-    ctx.setLineDash([12, 10]);
-    ctx.beginPath();
-    ctx.moveTo(s.x, s.y);
-    ctx.lineTo(ex, ey);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    // Arrow head.
-    ctx.fillStyle = ctx.strokeStyle;
-    ctx.beginPath();
-    ctx.moveTo(ex + Math.cos(angle) * 16, ey + Math.sin(angle) * 16);
-    ctx.lineTo(ex + Math.cos(angle + 2.5) * 14, ey + Math.sin(angle + 2.5) * 14);
-    ctx.lineTo(ex + Math.cos(angle - 2.5) * 14, ey + Math.sin(angle - 2.5) * 14);
-    ctx.fill();
-    // Power ring around the striker.
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    // A trail of shrinking dots, longer for harder shots.
+    const dots = 6 + Math.round(power * 12);
+    let dist = STRIKER_R + 14;
+    for (let i = 0; i < dots; i++) {
+      const r = Math.max(2.2, 7.5 - i * 0.35);
+      ctx.fillStyle = `rgba(255,255,255,${0.95 - i * 0.03})`;
+      ctx.beginPath();
+      ctx.arc(s.x + cos * dist, s.y + sin * dist, r, 0, Math.PI * 2);
+      ctx.fill();
+      dist += r * 2 + 9;
+    }
+    // Power arc around the striker: green → yellow → red.
     const hue = 120 - power * 120;
-    ctx.strokeStyle = `hsl(${hue} 85% 55%)`;
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(0,0,0,0.25)';
+    ctx.lineWidth = 8;
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, STRIKER_R + 12, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = `hsl(${hue} 90% 55%)`;
     ctx.lineWidth = 6;
     ctx.beginPath();
-    ctx.arc(s.x, s.y, STRIKER_R + 9, -Math.PI / 2, -Math.PI / 2 + power * Math.PI * 2);
+    ctx.arc(s.x, s.y, STRIKER_R + 12, -Math.PI / 2, -Math.PI / 2 + power * Math.PI * 2);
     ctx.stroke();
+    ctx.lineCap = 'butt';
   }
 }
 
+const DISC_LOOK: Record<
+  Exclude<DiscKind, 'striker'>,
+  { top: [string, string, string]; side: string; ring: string }
+> = {
+  white: { top: ['#fffdf6', '#f2e4c4', '#d8c398'], side: '#b39a6c', ring: 'rgba(150,120,70,0.55)' },
+  black: {
+    top: ['#5a5a5e', '#2c2c30', '#151517'],
+    side: '#08080a',
+    ring: 'rgba(255,255,255,0.22)',
+  },
+  queen: {
+    top: ['#ff8a8a', '#e22d3a', '#a3101f'],
+    side: '#6e0712',
+    ring: 'rgba(255,220,220,0.45)',
+  },
+};
+
+/** Draws a coin or the striker as a glossy disc with a visible edge (thickness). */
 function drawDisc(ctx: CanvasRenderingContext2D, d: Disc, blocked: boolean) {
-  const colors: Record<DiscKind, [string, string, string]> = {
-    white: ['#fffaf0', '#e6d8bb', '#b9a682'],
-    black: ['#4a3a32', '#2a201b', '#120d0a'],
-    queen: ['#ff6b6b', '#d1263a', '#7d0f1d'],
-    striker: blocked ? ['#ffb0a0', '#e0574a', '#8f2a20'] : ['#d8ecff', '#7fb0d8', '#2f5f8a'],
-  };
-  const [hi, mid, lo] = colors[d.kind];
-  const g = ctx.createRadialGradient(d.x - d.r * 0.35, d.y - d.r * 0.35, d.r * 0.1, d.x, d.y, d.r);
-  g.addColorStop(0, hi);
-  g.addColorStop(0.6, mid);
-  g.addColorStop(1, lo);
+  const thick = d.kind === 'striker' ? 4.5 : 3.5;
+  // Contact shadow.
+  ctx.fillStyle = 'rgba(40,15,0,0.35)';
+  ctx.beginPath();
+  ctx.ellipse(d.x + 2, d.y + thick + 3, d.r * 1.02, d.r * 0.98, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (d.kind === 'striker') {
+    drawStriker(ctx, d, blocked, thick);
+    return;
+  }
+  const look = DISC_LOOK[d.kind];
+  // Edge.
+  ctx.fillStyle = look.side;
+  ctx.beginPath();
+  ctx.arc(d.x, d.y + thick, d.r, 0, Math.PI * 2);
+  ctx.fill();
+  // Face.
+  const g = ctx.createRadialGradient(d.x - d.r * 0.4, d.y - d.r * 0.45, d.r * 0.1, d.x, d.y, d.r);
+  g.addColorStop(0, look.top[0]);
+  g.addColorStop(0.55, look.top[1]);
+  g.addColorStop(1, look.top[2]);
   ctx.fillStyle = g;
   ctx.beginPath();
   ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
   ctx.fill();
-  ctx.strokeStyle = d.kind === 'black' ? 'rgba(255,255,255,0.18)' : 'rgba(0,0,0,0.22)';
-  ctx.lineWidth = 1.2;
-  ctx.beginPath();
-  ctx.arc(d.x, d.y, d.r * 0.62, 0, Math.PI * 2);
-  ctx.stroke();
-  if (d.kind === 'striker') {
+  // Carved rings.
+  ctx.strokeStyle = look.ring;
+  ctx.lineWidth = 1.4;
+  for (const k of [0.72, 0.42]) {
     ctx.beginPath();
-    ctx.arc(d.x, d.y, d.r * 0.3, 0, Math.PI * 2);
+    ctx.arc(d.x, d.y, d.r * k, 0, Math.PI * 2);
     ctx.stroke();
   }
+  // Specular highlight.
+  ctx.fillStyle = 'rgba(255,255,255,0.35)';
+  ctx.beginPath();
+  ctx.ellipse(d.x - d.r * 0.32, d.y - d.r * 0.42, d.r * 0.42, d.r * 0.2, -0.5, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawStriker(ctx: CanvasRenderingContext2D, d: Disc, blocked: boolean, thick: number) {
+  const base = blocked ? ['#ff9b8c', '#d23b2c', '#7d160d'] : ['#5f7ff0', '#2440a8', '#101f5c'];
+  ctx.fillStyle = blocked ? '#5c0f08' : '#0a1236';
+  ctx.beginPath();
+  ctx.arc(d.x, d.y + thick, d.r, 0, Math.PI * 2);
+  ctx.fill();
+  const g = ctx.createRadialGradient(d.x - d.r * 0.35, d.y - d.r * 0.4, d.r * 0.1, d.x, d.y, d.r);
+  g.addColorStop(0, base[0]!);
+  g.addColorStop(0.6, base[1]!);
+  g.addColorStop(1, base[2]!);
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
+  ctx.fill();
+  // Ornament: a ring of petals around a small rosette.
+  ctx.save();
+  ctx.translate(d.x, d.y);
+  ctx.strokeStyle = 'rgba(190,215,255,0.85)';
+  ctx.lineWidth = 1.3;
+  ctx.beginPath();
+  ctx.arc(0, 0, d.r * 0.82, 0, Math.PI * 2);
+  ctx.stroke();
+  for (let i = 0; i < 8; i++) {
+    ctx.rotate(Math.PI / 4);
+    ctx.beginPath();
+    ctx.ellipse(0, -d.r * 0.45, d.r * 0.13, d.r * 0.28, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.fillStyle = 'rgba(190,215,255,0.9)';
+  ctx.beginPath();
+  ctx.arc(0, 0, d.r * 0.14, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+  ctx.fillStyle = 'rgba(255,255,255,0.3)';
+  ctx.beginPath();
+  ctx.ellipse(d.x - d.r * 0.3, d.y - d.r * 0.45, d.r * 0.45, d.r * 0.18, -0.5, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+const ART_RES = 1100;
+
+/** Paints the wooden frame with red corner guards once into an offscreen canvas. */
+function paintFrame(): HTMLCanvasElement {
+  const outer = BOARD + FRAME * 2;
+  const c = document.createElement('canvas');
+  c.width = ART_RES;
+  c.height = ART_RES;
+  const ctx = c.getContext('2d')!;
+  ctx.scale(ART_RES / outer, ART_RES / outer);
+
+  // Rails: warm polished wood with a bevelled outer lip.
+  const wood = ctx.createLinearGradient(0, 0, outer, outer);
+  wood.addColorStop(0, '#d79a57');
+  wood.addColorStop(0.5, '#c0803f');
+  wood.addColorStop(1, '#a5672c');
+  ctx.fillStyle = wood;
+  roundRect(ctx, 0, 0, outer, outer, 34);
+  ctx.fill();
+  let seed = 3;
+  const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  ctx.save();
+  roundRect(ctx, 0, 0, outer, outer, 34);
+  ctx.clip();
+  for (let i = 0; i < 70; i++) {
+    ctx.strokeStyle = `rgba(90,45,10,${0.05 + rand() * 0.08})`;
+    ctx.lineWidth = 0.8 + rand() * 2;
+    const horizontal = i % 2 === 0;
+    const o = rand() * outer;
+    ctx.beginPath();
+    for (let t = 0; t <= outer; t += 30) {
+      const wob = Math.sin(t / 70 + i) * 3;
+      if (horizontal) ctx.lineTo(t, o + wob);
+      else ctx.lineTo(o + wob, t);
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+  // Bevel: light on the top-left edge, dark on the bottom-right.
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = 'rgba(255,230,190,0.55)';
+  roundRect(ctx, 3, 3, outer - 6, outer - 6, 31);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(70,30,0,0.45)';
+  ctx.lineWidth = 3;
+  roundRect(ctx, 1.5, 1.5, outer - 3, outer - 3, 33);
+  ctx.stroke();
+
+  // Red corner guards.
+  const arm = 118;
+  const t = FRAME * 0.62;
+  for (const [cx, cy] of [
+    [0, 0],
+    [outer, 0],
+    [0, outer],
+    [outer, outer],
+  ] as const) {
+    const sx = cx === 0 ? 1 : -1;
+    const sy = cy === 0 ? 1 : -1;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(sx, sy);
+    const red = ctx.createLinearGradient(0, 0, arm, arm);
+    red.addColorStop(0, '#ff4a4f');
+    red.addColorStop(1, '#b3121c');
+    ctx.fillStyle = red;
+    ctx.beginPath();
+    ctx.moveTo(34, 0);
+    ctx.lineTo(arm, 0);
+    ctx.lineTo(arm, t);
+    ctx.lineTo(t, t);
+    ctx.lineTo(t, arm);
+    ctx.lineTo(0, arm);
+    ctx.lineTo(0, 34);
+    ctx.arcTo(0, 0, 34, 0, 34);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,200,200,0.5)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Inner cushion: a dark lip where the rails meet the playing surface.
+  ctx.fillStyle = '#5b3313';
+  ctx.fillRect(FRAME - 7, FRAME - 7, BOARD + 14, BOARD + 14);
+  return c;
 }
 
 /** Paints the playing surface and its markings once into an offscreen canvas. */
 function paintSurface(): HTMLCanvasElement {
   const c = document.createElement('canvas');
-  c.width = 1024;
-  c.height = 1024;
+  c.width = ART_RES;
+  c.height = ART_RES;
   const ctx = c.getContext('2d')!;
-  ctx.scale(1024 / BOARD, 1024 / BOARD);
-  const base = ctx.createLinearGradient(0, 0, BOARD, BOARD);
-  base.addColorStop(0, '#f0dcae');
-  base.addColorStop(1, '#e2c58e');
+  ctx.scale(ART_RES / BOARD, ART_RES / BOARD);
+  const c0 = BOARD / 2;
+
+  // Varnished plywood with a gentle vignette.
+  const base = ctx.createRadialGradient(c0, c0 * 0.9, 60, c0, c0, BOARD * 0.75);
+  base.addColorStop(0, '#f4cf98');
+  base.addColorStop(0.6, '#e8b678');
+  base.addColorStop(1, '#cf9558');
   ctx.fillStyle = base;
   ctx.fillRect(0, 0, BOARD, BOARD);
-  // Plywood grain.
   let seed = 7;
   const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  for (let i = 0; i < 90; i++) {
+  for (let i = 0; i < 110; i++) {
     const y = rand() * BOARD;
-    ctx.strokeStyle = `rgba(150,100,50,${0.04 + rand() * 0.06})`;
-    ctx.lineWidth = 0.6 + rand() * 1.6;
+    ctx.strokeStyle = `rgba(150,85,30,${0.03 + rand() * 0.06})`;
+    ctx.lineWidth = 0.5 + rand() * 1.8;
     ctx.beginPath();
     ctx.moveTo(0, y);
-    for (let x = 0; x <= BOARD; x += 40) ctx.lineTo(x, y + Math.sin(x / 90 + i) * 4);
+    for (let x = 0; x <= BOARD; x += 40) ctx.lineTo(x, y + Math.sin(x / 110 + i) * 5);
     ctx.stroke();
   }
+  // Inner shadow cast by the rails.
+  const edge = 22;
+  for (const [x, y, w, h, gx0, gy0, gx1, gy1] of [
+    [0, 0, BOARD, edge, 0, 0, 0, edge],
+    [0, BOARD - edge, BOARD, edge, 0, BOARD, 0, BOARD - edge],
+    [0, 0, edge, BOARD, 0, 0, edge, 0],
+    [BOARD - edge, 0, edge, BOARD, BOARD, 0, BOARD - edge, 0],
+  ] as const) {
+    const g = ctx.createLinearGradient(gx0, gy0, gx1, gy1);
+    g.addColorStop(0, 'rgba(70,30,0,0.35)');
+    g.addColorStop(1, 'rgba(70,30,0,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(x, y, w, h);
+  }
 
-  const ink = '#2b1a12';
-  const red = '#b23a2e';
+  const ink = '#7a4520';
+  const red = '#d8262e';
   ctx.strokeStyle = ink;
-  ctx.lineWidth = 1.6;
+  ctx.lineWidth = 2.4;
 
-  // Baselines: a pair of lines per side ending in red circles.
-  const sides: { horizontal: boolean; offset: number }[] = [
+  // Baselines: a rounded track per side with a red circle at each end.
+  const gap = STRIKER_R;
+  const tracks: { horizontal: boolean; offset: number }[] = [
     { horizontal: true, offset: BASELINE_OFFSET },
     { horizontal: true, offset: BOARD - BASELINE_OFFSET },
     { horizontal: false, offset: BASELINE_OFFSET },
     { horizontal: false, offset: BOARD - BASELINE_OFFSET },
   ];
-  const gap = STRIKER_R;
-  for (const s of sides) {
-    for (const o of [s.offset - gap, s.offset + gap]) {
-      ctx.beginPath();
-      if (s.horizontal) {
-        ctx.moveTo(BASELINE_MIN, o);
-        ctx.lineTo(BASELINE_MAX, o);
-      } else {
-        ctx.moveTo(o, BASELINE_MIN);
-        ctx.lineTo(o, BASELINE_MAX);
-      }
-      ctx.stroke();
-    }
+  for (const s of tracks) {
+    const len = BASELINE_MAX - BASELINE_MIN + gap * 2;
+    ctx.beginPath();
+    if (s.horizontal) roundRect(ctx, BASELINE_MIN - gap, s.offset - gap, len, gap * 2, gap);
+    else roundRect(ctx, s.offset - gap, BASELINE_MIN - gap, gap * 2, len, gap);
+    ctx.stroke();
     for (const end of [BASELINE_MIN, BASELINE_MAX]) {
       const [x, y] = s.horizontal ? [end, s.offset] : [s.offset, end];
-      ctx.fillStyle = red;
+      const g = ctx.createRadialGradient(x - 4, y - 4, 2, x, y, gap - 3);
+      g.addColorStop(0, '#ff6a6f');
+      g.addColorStop(1, red);
+      ctx.fillStyle = g;
       ctx.beginPath();
-      ctx.arc(x, y, gap, 0, Math.PI * 2);
+      ctx.arc(x, y, gap - 3, 0, Math.PI * 2);
       ctx.fill();
+      ctx.strokeStyle = '#8c1218';
+      ctx.lineWidth = 1.6;
       ctx.stroke();
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 2.4;
     }
   }
 
-  // Diagonal arrows towards the pockets.
-  const c0 = BOARD / 2;
+  // Short diagonal guides pointing at the pockets.
+  ctx.lineWidth = 1.6;
   for (const p of POCKETS) {
     const dx = Math.sign(p.x - c0);
     const dy = Math.sign(p.y - c0);
-    const sx = c0 + dx * 170;
-    const sy = c0 + dy * 170;
-    const ex = p.x - dx * 70;
-    const ey = p.y - dy * 70;
     ctx.beginPath();
-    ctx.moveTo(sx, sy);
-    ctx.lineTo(ex, ey);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(sx - dx * 10, sy - dy * 10, 13, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(ex, ey);
-    ctx.lineTo(ex - dx * 14, ey - dy * 4);
-    ctx.moveTo(ex, ey);
-    ctx.lineTo(ex - dx * 4, ey - dy * 14);
+    ctx.moveTo(p.x - dx * 75, p.y - dy * 75);
+    ctx.lineTo(p.x - dx * 150, p.y - dy * 150);
     ctx.stroke();
   }
 
-  // Centre circles and star.
+  // Centre circle and compass star.
+  ctx.lineWidth = 2.4;
   ctx.beginPath();
-  ctx.arc(c0, c0, 170, 0, Math.PI * 2);
+  ctx.arc(c0, c0, 168, 0, Math.PI * 2);
   ctx.stroke();
+  const star = (points: number, outer: number, inner: number, rot: number) => {
+    for (let i = 0; i < points; i++) {
+      const a = rot + (i / points) * Math.PI * 2;
+      const a1 = a - Math.PI / points;
+      const a2 = a + Math.PI / points;
+      for (const [side, shade] of [
+        [a1, '#9a5a28'],
+        [a2, '#6e3a14'],
+      ] as const) {
+        ctx.fillStyle = shade;
+        ctx.beginPath();
+        ctx.moveTo(c0, c0);
+        ctx.lineTo(c0 + Math.cos(a) * outer, c0 + Math.sin(a) * outer);
+        ctx.lineTo(c0 + Math.cos(side) * inner, c0 + Math.sin(side) * inner);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+  };
+  star(4, 62, 16, Math.PI / 4 - Math.PI / 2 + Math.PI / 4);
+  star(4, 96, 20, -Math.PI / 2);
+  ctx.fillStyle = '#f0c48a';
   ctx.beginPath();
-  ctx.arc(c0, c0, 160, 0, Math.PI * 2);
+  ctx.arc(c0, c0, 9, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 2;
   ctx.stroke();
-  ctx.fillStyle = 'rgba(178,58,46,0.18)';
-  ctx.beginPath();
-  for (let i = 0; i < 16; i++) {
-    const r = i % 2 === 0 ? 70 : 30;
-    const a = (i / 16) * Math.PI * 2;
-    ctx.lineTo(c0 + Math.cos(a) * r, c0 + Math.sin(a) * r);
+
+  // Pockets: deep holes with a darker lip.
+  for (const p of POCKETS) {
+    ctx.fillStyle = 'rgba(60,25,0,0.35)';
+    ctx.beginPath();
+    ctx.arc(p.x + 2, p.y + 2, POCKET_R + 5, 0, Math.PI * 2);
+    ctx.fill();
+    const g = ctx.createRadialGradient(p.x + 4, p.y + 5, 2, p.x, p.y, POCKET_R + 3);
+    g.addColorStop(0, '#000');
+    g.addColorStop(0.75, '#0b0605');
+    g.addColorStop(1, '#2b1a10');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, POCKET_R + 3, 0, Math.PI * 2);
+    ctx.fill();
   }
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = red;
-  ctx.beginPath();
-  ctx.arc(c0, c0, 18, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
   return c;
 }
 
