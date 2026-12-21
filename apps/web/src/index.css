@@ -198,6 +198,54 @@
     0 0 12px rgb(0 0 0 / 0.4);
   animation: holeit-rise 1s ease-out forwards;
 }
+.holeit-banner {
+  position: absolute;
+  left: 50%;
+  top: 38%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 1rem 1.6rem;
+  border-radius: 1.25rem;
+  background: linear-gradient(180deg, rgb(155 123 240 / 0.92), rgb(70 40 150 / 0.92));
+  border: 3px solid #ffd84d;
+  box-shadow: 0 0 40px rgb(255 216 77 / 0.55);
+  color: #fff;
+  text-align: center;
+  white-space: nowrap;
+  transform: translate(-50%, -50%);
+  animation: holeit-banner 2.4s ease-out forwards;
+  pointer-events: none;
+}
+.holeit-banner strong {
+  font: 800 clamp(1.4rem, 5vw, 2.2rem) / 1.1 var(--font-display);
+  text-shadow: 0 3px 0 rgb(60 20 120 / 0.8);
+}
+.holeit-banner span {
+  font: 700 1rem / 1 var(--font-sans);
+  color: #ffd84d;
+  letter-spacing: 0.08em;
+}
+@keyframes holeit-banner {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.6);
+  }
+  15% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.08);
+  }
+  25%,
+  85% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
 @keyframes holeit-rise {
   from {
     opacity: 1;
