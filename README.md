@@ -14,10 +14,17 @@ The home page's **My games** panel lists every game in this collection. Besides 
 
 - **Carrom** — single player against the computer. Drag the striker along your baseline
   (or use the slider / ← →), pull back anywhere on the board to aim, release to shoot.
-- **Hole It** — steer a black hole through a city for two minutes, swallowing anything
-  smaller than you to grow. Mouse, touch drag or WASD / arrow keys; Esc pauses.
+- **Hole It** — steer a black hole through a 3D city, swallowing anything smaller than you
+  to grow. Each stage has its own city, clock and devour goal; big buildings add time.
+  Clearing a stage unlocks the next. Mouse, touch drag or WASD / arrow keys; Esc pauses.
+- **Sticky Fight** — an endless survival brawler: one stick fighter against an ever-growing
+  horde. Weapons attack on their own; level up with energy, open treasure chests for
+  ancient, modern, magic and supernatural weapons, and spend gold in the Forge on
+  permanent upgrades. WASD / arrow keys or touch drag to move, Space to dash.
 
-Both run entirely in the browser (`apps/web/src/arcade`).
+All of them run entirely in the browser (`apps/web/src/arcade`). Every game has its own
+address (`#/carrom`, `#/hole-it`, `#/sticky-fight`), so the browser's Back button returns to
+the games list.
 
 ## Stack
 

@@ -57,6 +57,40 @@ function GameArt({ game }: { game: GameEntry }) {
           />
         </svg>
       );
+    case 'sticky-fight':
+      return (
+        <svg viewBox="0 0 48 48" aria-hidden="true" className="h-full w-full">
+          <defs>
+            <radialGradient id="sticky-glow">
+              <stop offset="0%" stopColor="#5fe8ff" stopOpacity="0.8" />
+              <stop offset="100%" stopColor="#5fe8ff" stopOpacity="0" />
+            </radialGradient>
+          </defs>
+          <rect width="48" height="48" rx="6" fill="#2a1760" />
+          <circle cx="24" cy="26" r="14" fill="url(#sticky-glow)" />
+          <g stroke="#ff4d6d" strokeWidth="2" strokeLinecap="round" fill="none">
+            <path d="M6 40 L8 34 L10 40 M8 34 L9 28 M14 30 L9 30 L13 33" />
+            <path d="M38 40 L40 34 L42 40 M40 34 L39 28 M34 30 L39 30 L35 33" />
+          </g>
+          <circle cx="9" cy="25" r="2.4" fill="#ff4d6d" />
+          <circle cx="39" cy="25" r="2.4" fill="#ffc43d" />
+          <g stroke="#ffffff" strokeWidth="2.4" strokeLinecap="round" fill="none">
+            <path d="M20 38 L24 31 L28 38 M24 31 L24 22 M24 24 L18 28 M24 24 L31 19" />
+          </g>
+          <circle cx="24" cy="18" r="3.2" fill="#ffffff" />
+          <path d="M21 16.5 L27 16.5" stroke="#ff3b6b" strokeWidth="1.6" />
+          <path d="M31 19 L40 10" stroke="#ffe08a" strokeWidth="2.4" strokeLinecap="round" />
+          <circle
+            cx="36"
+            cy="14"
+            r="5"
+            fill="none"
+            stroke="#fff8c8"
+            strokeWidth="1"
+            opacity="0.7"
+          />
+        </svg>
+      );
     default:
       return (
         <svg viewBox="0 0 48 48" aria-hidden="true" className="h-full w-full">

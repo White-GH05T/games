@@ -1,7 +1,8 @@
 import type { DifficultyId, WorldSizeId } from '@frontier/game-data';
 import { create } from 'zustand';
 
-export type Screen = 'menu' | 'newGame' | 'loadGame' | 'settings' | 'game' | 'carrom' | 'holeIt';
+export type Screen =
+  'menu' | 'newGame' | 'loadGame' | 'settings' | 'game' | 'carrom' | 'holeIt' | 'sticky';
 export type HostKind = 'local' | 'server';
 
 export interface GameLaunchConfig {
@@ -24,10 +25,101 @@ interface AppStore {
   exitToMenu(): void;
 }
 
+/**
+ * Every screen has its own address (`#/carrom`, `#/hole-it`, …), so each game opens as its
+ * own page: the browser's Back button returns to the games list instead of leaving the site,
+ * and a game's link can be shared or refreshed. Hash addresses need no server set-up.
+ */
+export const SCREEN_PATHS: Record<Screen, string> = {
+  menu: '',
+  newGame: 'new-game',
+  loadGame: 'load-game',
+  settings: 'settings',
+  game: 'frontier',
+  carrom: 'carrom',
+  holeIt: 'hole-it',
+  sticky: 'sticky-fight',
+};
+
+export function screenFromHash(hash: string): Screen {
+  const path = hash.replace(/^#\/?/, '').replace(/\/$/, '');
+  const found = (Object.keys(SCREEN_PATHS) as Screen[]).find((s) => SCREEN_PATHS[s] === path);
+  return found ?? 'menu';
+}
+
+const hasWindow = typeof window !== 'undefined' && typeof history !== 'undefined';
+
+function urlFor(screen: Screen) {
+  const path = SCREEN_PATHS[screen];
+  return path ? `#/${path}` : `${location.pathname}${location.search}`;
+}
+
+interface NavState {
+  /** Position of this entry in the history we created. */
+  depth: number;
+  /** Position of the latest games-list entry before this one, or -1 if there is none. */
+  menuAt: number;
+}
+
+function navState(): NavState {
+  const s = history.state as Partial<NavState> | null;
+  return { depth: s?.depth ?? 0, menuAt: s?.menuAt ?? -1 };
+}
+
+/** Records a move to `screen` in the browser history. */
+function navigate(screen: Screen) {
+  if (!hasWindow) return;
+  if (screenFromHash(location.hash) === screen) return;
+  const { depth, menuAt } = navState();
+  if (screen === 'menu') {
+    // Return to the games list entry we already have, so Back doesn't bounce into a game.
+    if (menuAt >= 0 && menuAt < depth) {
+      history.go(menuAt - depth);
+      return;
+    }
+    history.pushState(
+      { depth: depth + 1, menuAt: depth + 1 } satisfies NavState,
+      '',
+      urlFor(screen),
+    );
+    return;
+  }
+  history.pushState({ depth: depth + 1, menuAt } satisfies NavState, '', urlFor(screen));
+}
+
+function initialScreen(): Screen {
+  if (!hasWindow) return 'menu';
+  let screen = screenFromHash(location.hash);
+  // A Frontier world can't be resumed from the address alone; start at its New game page.
+  if (screen === 'game') screen = 'newGame';
+  const state: NavState = { depth: 0, menuAt: screen === 'menu' ? 0 : -1 };
+  history.replaceState(state, '', urlFor(screen));
+  return screen;
+}
+
 export const useApp = create<AppStore>()((set) => ({
-  screen: 'menu',
+  screen: initialScreen(),
   launch: null,
-  goTo: (screen) => set({ screen }),
-  startGame: (launch) => set({ screen: 'game', launch }),
-  exitToMenu: () => set({ screen: 'menu', launch: null }),
+  goTo: (screen) => {
+    set({ screen });
+    navigate(screen);
+  },
+  startGame: (launch) => {
+    set({ screen: 'game', launch });
+    navigate('game');
+  },
+  exitToMenu: () => {
+    set({ screen: 'menu', launch: null });
+    navigate('menu');
+  },
 }));
+
+if (hasWindow) {
+  // Back / Forward buttons: show whichever page the address now names.
+  window.addEventListener('popstate', () => {
+    const screen = screenFromHash(location.hash);
+    const { launch } = useApp.getState();
+    if (screen === 'game' && !launch) useApp.setState({ screen: 'menu' });
+    else useApp.setState({ screen, launch: screen === 'game' ? launch : null });
+  });
+}

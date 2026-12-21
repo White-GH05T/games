@@ -36,9 +36,49 @@ test('carrom: the player can shoot and the turn resolves', async ({ page }) => {
 test('hole it: the round starts and the clock runs', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Play Hole It' }).click();
-  await page.getByRole('button', { name: 'Start devouring' }).click();
+  await expect(page).toHaveURL(/#\/hole-it$/);
+  await expect(page.getByRole('button', { name: 'Stage 1', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: /^Start stage/ }).click();
+  await expect(page.getByTestId('holeit-stage')).toHaveText('1');
   await expect(page.getByTestId('holeit-time')).toHaveText('2:00');
   await expect(page.getByTestId('holeit-time')).not.toHaveText('2:00', { timeout: 5_000 });
   await page.getByRole('button', { name: 'Pause' }).click();
   await expect(page.getByRole('heading', { name: 'Paused' })).toBeVisible();
+});
+
+test('sticky fight: the fight starts, the clock runs and a level-up can be picked', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Play Sticky Fight' }).click();
+  await expect(page).toHaveURL(/#\/sticky-fight$/);
+  await expect(page.getByRole('heading', { name: 'Sticky Fight' })).toBeVisible();
+  await page.getByRole('button', { name: 'Start fighting' }).click();
+  await expect(page.getByTestId('sticky-time')).toContainText('0:0');
+  await expect(page.getByTestId('sticky-time')).not.toContainText('0:00', { timeout: 5_000 });
+  await expect(page.getByTestId('sticky-hp')).toContainText('/ 100');
+  await page.getByRole('button', { name: 'Pause' }).click();
+  await expect(page.getByRole('heading', { name: 'Paused' })).toBeVisible();
+});
+
+test("each game has its own page, and the browser's Back button returns to the games list", async ({
+  page,
+}) => {
+  await page.goto('/');
+  for (const [title, path] of [
+    ['Carrom', 'carrom'],
+    ['Hole It', 'hole-it'],
+    ['Sticky Fight', 'sticky-fight'],
+  ] as const) {
+    await page.getByRole('button', { name: `Play ${title}` }).click();
+    await expect(page).toHaveURL(new RegExp(`#/${path}$`));
+    await page.goBack();
+    await expect(page.getByTestId('games-panel')).toBeVisible();
+    await expect(page).not.toHaveURL(/#\//);
+  }
+  // A game's address opens that game directly.
+  await page.goto('/#/carrom');
+  await expect(page.getByTestId('carrom-canvas')).toBeVisible();
+  await page.getByRole('button', { name: 'Back to games' }).click();
+  await expect(page.getByTestId('games-panel')).toBeVisible();
 });

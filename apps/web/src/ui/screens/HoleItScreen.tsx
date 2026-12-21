@@ -19,6 +19,50 @@ function Stat({ label, value, testId }: { label: string; value: string; testId?:
   );
 }
 
+function Stars({ count }: { count: number }) {
+  return (
+    <div className="flex gap-1 text-3xl" aria-label={`${count} of 3 stars`}>
+      {[0, 1, 2].map((i) => (
+        <span key={i} className={i < count ? 'text-[#ffd84d] drop-shadow' : 'text-white/20'}>
+          ★
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function StagePicker({ hud, onPick }: { hud: HoleHud; onPick: (n: number) => void }) {
+  const last = Math.max(hud.progress.unlocked, hud.stage) + 1;
+  return (
+    <div className="flex max-w-full flex-wrap justify-center gap-1.5" aria-label="Stages">
+      {Array.from({ length: last }, (_, i) => i + 1).map((n) => {
+        const locked = n > hud.progress.unlocked;
+        const stars = hud.progress.stars[n - 1] ?? 0;
+        return (
+          <button
+            key={n}
+            type="button"
+            disabled={locked}
+            onClick={() => onPick(n)}
+            aria-label={locked ? `Stage ${n} (locked)` : `Stage ${n}`}
+            aria-pressed={n === hud.stage}
+            className={`flex w-11 flex-col items-center rounded-lg border px-1 py-1 text-sm font-semibold transition-colors ${
+              n === hud.stage
+                ? 'border-ember bg-ember/20 text-ink'
+                : 'border-edge bg-night/60 text-ink-muted enabled:hover:border-ink-faint'
+            } disabled:opacity-40`}
+          >
+            {locked ? '🔒' : n}
+            <span className="text-[9px] leading-none text-[#ffd84d]">
+              {locked ? '' : '★'.repeat(stars) || '·'}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 function formatTime(seconds: number) {
   const s = Math.ceil(seconds);
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
@@ -43,6 +87,10 @@ export default function HoleItScreen() {
   }, []);
 
   const pct = Math.min(100, Math.round((hud?.devoured ?? 0) * 1000) / 10);
+  const targetPct = Math.round((hud?.target ?? 0.3) * 100);
+  const stagePicker = hud ? (
+    <StagePicker hud={hud} onPick={(n) => gameRef.current?.selectStage(n)} />
+  ) : null;
 
   return (
     <div className="relative h-full bg-night" data-testid="holeit-screen">
@@ -89,8 +137,8 @@ export default function HoleItScreen() {
         <div className="ml-auto grid min-w-0 grid-cols-4 gap-1 sm:flex sm:gap-2">
           <Stat label="Time" value={formatTime(hud?.timeLeft ?? 0)} testId="holeit-time" />
           <Stat label="Score" value={String(hud?.score ?? 0)} testId="holeit-score" />
-          <Stat label="Size" value={`Lv ${hud?.level ?? 1}`} />
-          <Stat label="Eaten" value={`${pct}%`} />
+          <Stat label="Stage" value={String(hud?.stage ?? 1)} testId="holeit-stage" />
+          <Stat label={`Goal ${targetPct}%`} value={`${pct}%`} testId="holeit-eaten" />
         </div>
       </div>
 
@@ -102,16 +150,21 @@ export default function HoleItScreen() {
                 <h1 className="font-display text-3xl text-ink sm:text-4xl">Hole It</h1>
                 <p className="text-sm text-ink-muted">
                   You are a black hole loose in the city. Swallow anything smaller than you to grow
-                  — people and cones first, then cars, houses and finally whole towers. You have two
-                  minutes.
+                  — people and cones first, then cars, houses and finally whole towers. Clear each
+                  stage's goal before the clock runs out to unlock the next.
                 </p>
                 <p className="text-xs text-ink-faint">
                   {touch
                     ? 'Put your finger anywhere and drag to steer.'
                     : 'Steer with the mouse or WASD / arrow keys. Esc pauses.'}
                 </p>
+                <p className="text-sm text-ink">
+                  Stage {hud.stage}: devour <span className="text-ember">{targetPct}%</span> of the
+                  city in {formatTime(hud.seconds)}. Big buildings add time to the clock.
+                </p>
+                {stagePicker}
                 <Button variant="primary" onClick={() => gameRef.current?.start()} autoFocus>
-                  Start devouring
+                  Start stage {hud.stage}
                 </Button>
                 {hud.best > 0 ? (
                   <p className="text-xs text-ink-faint">Best score: {hud.best}</p>
@@ -126,20 +179,40 @@ export default function HoleItScreen() {
               </>
             ) : (
               <>
-                <h2 className="font-display text-3xl text-ink">Time's up!</h2>
+                <h2 className="font-display text-3xl text-ink">
+                  {hud.stars > 0 ? `Stage ${hud.stage} cleared!` : "Time's up!"}
+                </h2>
+                <Stars count={hud.stars} />
                 <p className="text-sm text-ink-muted">
-                  You devoured {hud.eaten} things — {pct}% of the city — for{' '}
+                  You devoured {hud.eaten} things — {pct}% of the city (goal {targetPct}%) — for{' '}
                   <span className="text-ink">{hud.score}</span> points.
                 </p>
                 <p className="text-sm text-ember">
                   {hud.newBest ? 'New best score!' : `Best score: ${hud.best}`}
                 </p>
-                <div className="flex gap-2">
-                  <Button variant="primary" onClick={() => gameRef.current?.start()} autoFocus>
-                    Play again
+                <div className="flex flex-wrap justify-center gap-2">
+                  {hud.stars > 0 ? (
+                    <Button
+                      variant="primary"
+                      onClick={() => {
+                        gameRef.current?.selectStage(hud.stage + 1);
+                        gameRef.current?.start();
+                      }}
+                      autoFocus
+                    >
+                      Next stage
+                    </Button>
+                  ) : null}
+                  <Button
+                    variant={hud.stars > 0 ? 'secondary' : 'primary'}
+                    onClick={() => gameRef.current?.start()}
+                    autoFocus={hud.stars === 0}
+                  >
+                    {hud.stars > 0 ? 'Replay' : 'Try again'}
                   </Button>
                   <Button onClick={() => goTo('menu')}>Back to games</Button>
                 </div>
+                {stagePicker}
               </>
             )}
           </div>
