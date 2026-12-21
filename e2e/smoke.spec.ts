@@ -8,7 +8,7 @@ async function clockMinutes(page: Page): Promise<number> {
 }
 
 async function startGame(page: Page, options: { seed?: string; server?: boolean } = {}) {
-  await page.goto('/');
+  await page.goto('/#/frontier-menu');
   await page.getByRole('button', { name: 'New game' }).click();
   if (options.seed) await page.getByLabel('World seed').fill(options.seed);
   // Small worlds keep software-rendered CI runs fast.
@@ -25,7 +25,7 @@ async function startGame(page: Page, options: { seed?: string; server?: boolean 
 }
 
 test('main menu shows game entry points and marks pending features', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/#/frontier-menu');
   await expect(page.getByRole('heading', { name: 'Frontier', level: 1 })).toBeVisible();
   await expect(page.getByRole('button', { name: 'New game' })).toBeEnabled();
   await expect(page.getByRole('button', { name: /Multiplayer/ })).toBeDisabled();
@@ -35,7 +35,7 @@ test('main menu shows game entry points and marks pending features', async ({ pa
 });
 
 test('new game validates the seed', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/#/frontier-menu');
   await page.getByRole('button', { name: 'New game' }).click();
   await page.getByLabel('World seed').fill('   ');
   await expect(page.getByRole('button', { name: 'Found settlement' })).toBeDisabled();

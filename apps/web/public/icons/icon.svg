@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2a1760"/>
+      <stop offset="0.55" stop-color="#16245a"/>
+      <stop offset="1" stop-color="#0a1030"/>
+    </linearGradient>
+    <linearGradient id="pad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7ae8ff"/>
+      <stop offset="1" stop-color="#3d8fff"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.55" r="0.5">
+      <stop offset="0" stop-color="#5fe8ff" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#5fe8ff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#bg)"/>
+  <g fill="#ffffff" opacity="0.75">
+    <circle cx="86" cy="96" r="5"/><circle cx="410" cy="80" r="4"/><circle cx="440" cy="190" r="3"/>
+    <circle cx="70" cy="230" r="3"/><circle cx="420" cy="430" r="4"/><circle cx="110" cy="420" r="3"/>
+  </g>
+  <circle cx="256" cy="280" r="210" fill="url(#glow)"/>
+  <path d="M150 190 H362 C420 190 452 250 460 320 C466 372 440 398 410 398 C380 398 362 372 338 344 H174 C150 372 132 398 102 398 C72 398 46 372 52 320 C60 250 92 190 150 190 Z"
+        fill="url(#pad)" stroke="#e8f0ff" stroke-width="8"/>
+  <rect x="134" y="244" width="22" height="70" rx="6" fill="#0a1030"/>
+  <rect x="110" y="268" width="70" height="22" rx="6" fill="#0a1030"/>
+  <circle cx="362" cy="252" r="17" fill="#ffd84d"/>
+  <circle cx="398" cy="288" r="17" fill="#ff5fd2"/>
+  <circle cx="326" cy="288" r="17" fill="#7dffb2"/>
+  <circle cx="362" cy="324" r="17" fill="#ff4a4a"/>
+  <path d="M256 92 L270 132 L310 132 L278 156 L290 196 L256 172 L222 196 L234 156 L202 132 L242 132 Z" fill="#ffd84d"/>
+</svg>

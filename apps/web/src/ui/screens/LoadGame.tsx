@@ -100,7 +100,7 @@ export function LoadGame() {
         </ul>
       )}
       <div className="mt-8">
-        <Button onClick={() => goTo('menu')}>Back</Button>
+        <Button onClick={() => goTo('frontierMenu')}>Back</Button>
       </div>
     </MenuShell>
   );

@@ -169,7 +169,7 @@ export function NewGame() {
         </fieldset>
 
         <div className="flex flex-wrap justify-between gap-3">
-          <Button variant="ghost" onClick={() => goTo('menu')}>
+          <Button variant="ghost" onClick={() => goTo('frontierMenu')}>
             Back
           </Button>
           <Button

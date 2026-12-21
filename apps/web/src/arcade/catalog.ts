@@ -19,7 +19,7 @@ export const GAMES: readonly GameEntry[] = [
     title: 'Frontier',
     tagline: 'Lead a handful of survivors from a wilderness camp to a thriving civilization.',
     tags: ['3D strategy', 'Survival'],
-    screen: 'newGame',
+    screen: 'frontierMenu',
     accent: '#e0a64b',
   },
   {
