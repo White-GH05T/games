@@ -23,9 +23,14 @@ The home page's **My games** panel lists every game in this collection. Besides 
   horde. Weapons attack on their own; level up with energy, open treasure chests for
   ancient, modern, magic and supernatural weapons, and spend gold in the Forge on
   permanent upgrades. WASD / arrow keys or touch drag to move, Space to dash.
+- **Nova Strike** — a 3D space shooter with endless levels. Each level is a run of enemy
+  waves and a mothership boss in a new sector of space. Power-ups stack without limit, and
+  coins buy five starfighters (each with its own ability), five weapons with unlimited
+  levels, and endless armour, shield, engine, damage and other upgrades. Mouse, WASD / arrow
+  keys or touch drag to fly; guns fire on their own; Space uses the ship's ability.
 
 All of them run entirely in the browser (`apps/web/src/arcade`). Every game has its own
-address (`#/carrom`, `#/hole-it`, `#/sticky-fight`), so the browser's Back button returns to
+address (`#/carrom`, `#/hole-it`, `#/sticky-fight`, `#/nova-strike`), so the browser's Back button returns to
 the games list.
 
 ## Stack
