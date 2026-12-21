@@ -26,7 +26,7 @@ async function startGame(page: Page, options: { seed?: string; server?: boolean 
 
 test('main menu shows game entry points and marks pending features', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Frontier' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Frontier', level: 1 })).toBeVisible();
   await expect(page.getByRole('button', { name: 'New game' })).toBeEnabled();
   await expect(page.getByRole('button', { name: /Multiplayer/ })).toBeDisabled();
   await expect(page.getByTestId('service-game-server')).toHaveAttribute('data-state', 'online', {
@@ -152,7 +152,7 @@ test('in-game menu pauses the game and can exit to the main menu', async ({ page
   await expect(page.getByTestId('pause-button')).toHaveText('Pause');
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Exit to main menu' }).click();
-  await expect(page.getByRole('heading', { name: 'Frontier' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Frontier', level: 1 })).toBeVisible();
 });
 
 test('saving: a saved game continues from the main menu', async ({ page }) => {
@@ -169,7 +169,7 @@ test('saving: a saved game continues from the main menu', async ({ page }) => {
   await page.getByRole('button', { name: 'Save and exit to main menu' }).click();
 
   // Continue resumes exactly where the game was saved, still paused.
-  await expect(page.getByRole('heading', { name: 'Frontier' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Frontier', level: 1 })).toBeVisible();
   await page.getByTestId('continue').click();
   await expect(page.getByTestId('clock')).toHaveText(savedAt ?? '', { timeout: 30_000 });
   await expect(page.getByTestId('pause-button')).toHaveText('Paused');

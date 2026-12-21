@@ -1,0 +1,130 @@
+import { GAMES, type GameEntry } from '../../arcade/catalog';
+import { useApp } from '../../state/appStore';
+
+/** Small hand-drawn artwork for each game card. */
+function GameArt({ game }: { game: GameEntry }) {
+  switch (game.id) {
+    case 'carrom':
+      return (
+        <svg viewBox="0 0 48 48" aria-hidden="true" className="h-full w-full">
+          <rect x="3" y="3" width="42" height="42" rx="4" fill="#5a3a20" />
+          <rect x="7" y="7" width="34" height="34" rx="2" fill="#e8cf9c" />
+          {[
+            [9, 9],
+            [39, 9],
+            [9, 39],
+            [39, 39],
+          ].map(([cx, cy]) => (
+            <circle key={`${cx}-${cy}`} cx={cx} cy={cy} r="3.2" fill="#1d1410" />
+          ))}
+          <circle cx="24" cy="24" r="7" fill="none" stroke="#a5452f" strokeWidth="0.8" />
+          <circle cx="24" cy="24" r="2.2" fill="#c8323a" />
+          <circle cx="19.6" cy="24" r="2.2" fill="#f3ead8" />
+          <circle cx="28.4" cy="24" r="2.2" fill="#2b2420" />
+          <circle cx="21.8" cy="20.2" r="2.2" fill="#2b2420" />
+          <circle cx="26.2" cy="20.2" r="2.2" fill="#f3ead8" />
+          <circle cx="21.8" cy="27.8" r="2.2" fill="#f3ead8" />
+          <circle cx="26.2" cy="27.8" r="2.2" fill="#2b2420" />
+          <circle cx="24" cy="36" r="3" fill="#7fb0d8" stroke="#fff" strokeWidth="0.6" />
+        </svg>
+      );
+    case 'hole-it':
+      return (
+        <svg viewBox="0 0 48 48" aria-hidden="true" className="h-full w-full">
+          <defs>
+            <radialGradient id="hole-glow">
+              <stop offset="45%" stopColor="#000" />
+              <stop offset="62%" stopColor="#f0a24b" />
+              <stop offset="78%" stopColor="#9b7bf0" stopOpacity="0.6" />
+              <stop offset="100%" stopColor="#9b7bf0" stopOpacity="0" />
+            </radialGradient>
+          </defs>
+          <rect width="48" height="48" rx="6" fill="#3d4650" />
+          <rect x="0" y="20" width="48" height="8" fill="#2a3037" />
+          <rect x="4" y="4" width="10" height="12" rx="1" fill="#8fa3b8" />
+          <rect x="34" y="32" width="10" height="12" rx="1" fill="#b98c6a" />
+          <circle cx="38" cy="9" r="4" fill="#5d9e57" />
+          <circle cx="8" cy="38" r="3.5" fill="#5d9e57" />
+          <circle cx="24" cy="24" r="14" fill="url(#hole-glow)" />
+          <rect
+            x="18"
+            y="13"
+            width="5"
+            height="3"
+            rx="1"
+            fill="#d94a3d"
+            transform="rotate(25 20 14)"
+          />
+        </svg>
+      );
+    default:
+      return (
+        <svg viewBox="0 0 48 48" aria-hidden="true" className="h-full w-full">
+          <rect width="48" height="48" rx="6" fill="#1d2a22" />
+          <path d="M0 36 L14 20 L24 30 L33 18 L48 34 L48 48 L0 48 Z" fill="#3e5a3a" />
+          <path d="M14 20 L18 25 L10 25 Z" fill="#ece4d6" opacity="0.8" />
+          <circle cx="36" cy="10" r="4" fill="#e0a64b" />
+          <path d="M20 40 L24 32 L28 40 Z" fill="#e0a64b" />
+        </svg>
+      );
+  }
+}
+
+/** The home page's list of every game in the collection. */
+export function GamesPanel() {
+  const goTo = useApp((s) => s.goTo);
+  return (
+    <section
+      className="panel w-full p-4"
+      aria-labelledby="my-games-heading"
+      data-testid="games-panel"
+    >
+      <div className="mb-3 flex items-baseline justify-between">
+        <h2 id="my-games-heading" className="font-display text-xl text-ink">
+          My games
+        </h2>
+        <span className="text-xs text-ink-faint">{GAMES.length} games</span>
+      </div>
+      <ul className="flex flex-col gap-2">
+        {GAMES.map((game) => (
+          <li key={game.id}>
+            <article
+              className="group flex items-center gap-3 rounded-lg border border-edge bg-surface/60 p-2.5 transition-colors hover:border-edge-strong"
+              data-testid={`game-card-${game.id}`}
+            >
+              <div
+                className="h-14 w-14 shrink-0 overflow-hidden rounded-md"
+                style={{ boxShadow: `0 0 0 1px ${game.accent}55` }}
+              >
+                <GameArt game={game} />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h3 className="text-sm font-semibold text-ink">{game.title}</h3>
+                <p className="mt-0.5 line-clamp-2 text-xs text-ink-muted">{game.tagline}</p>
+                <div className="mt-1 flex flex-wrap gap-1">
+                  {game.tags.map((tag) => (
+                    <span
+                      key={tag}
+                      className="rounded-full border border-edge px-1.5 py-px text-[10px] text-ink-faint"
+                    >
+                      {tag}
+                    </span>
+                  ))}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => goTo(game.screen)}
+                className="shrink-0 rounded-md px-3 py-1.5 text-xs font-semibold text-night transition-opacity hover:opacity-90"
+                style={{ background: game.accent }}
+                aria-label={`Play ${game.title}`}
+              >
+                Play
+              </button>
+            </article>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
