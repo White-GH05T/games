@@ -382,7 +382,186 @@ const paintCandy: Painter = (ctx, city, rand) => {
   }
 };
 
+// ── Desert ───────────────────────────────────────────────────────────────────
+
+const paintDesert: Painter = (ctx, city, rand) => {
+  ctx.fillStyle = '#e8c27a';
+  ctx.fillRect(0, 0, WORLD, WORLD);
+  laneLines(ctx, '#c99a5a', ROAD - 24);
+  laneLines(ctx, 'rgba(120,80,40,0.35)', 3, [14, 10]);
+  for (const b of city.blocks) {
+    const { cx, cy } = centre(b);
+    switch (b.kind) {
+      case 'oasis':
+        rounded(ctx, b.x + 6, b.y + 6, b.size - 12, b.size - 12, 80, '#e8cf8a');
+        disc(ctx, cx, cy, 92, '#8cc95f');
+        disc(ctx, cx, cy, 72, '#3d9be0');
+        disc(ctx, cx - 18, cy - 14, 26, 'rgba(255,255,255,0.25)');
+        break;
+      case 'canyon':
+        rounded(ctx, b.x + 6, b.y + 6, b.size - 12, b.size - 12, 40, '#d9864f');
+        dots(ctx, rand, b.x + 30, b.y + 30, b.size - 60, b.size - 60, 26, 18, [
+          'rgba(160,70,40,0.35)',
+          'rgba(240,170,110,0.35)',
+        ]);
+        break;
+      case 'pyramids':
+      case 'temple': {
+        rounded(ctx, b.x + 6, b.y + 6, b.size - 12, b.size - 12, 10, '#e3d0a0');
+        ctx.strokeStyle = 'rgba(150,120,70,0.35)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        for (let t = 6; t <= b.size - 6; t += 34) {
+          ctx.moveTo(b.x + t, b.y + 6);
+          ctx.lineTo(b.x + t, b.y + b.size - 6);
+          ctx.moveTo(b.x + 6, b.y + t);
+          ctx.lineTo(b.x + b.size - 6, b.y + t);
+        }
+        ctx.stroke();
+        break;
+      }
+      case 'camp':
+        rounded(ctx, b.x + 6, b.y + 6, b.size - 12, b.size - 12, 60, '#dcb072');
+        rounded(ctx, cx - 50, cy - 35, 100, 70, 8, '#c8483a');
+        rounded(ctx, cx - 40, cy - 25, 80, 50, 6, '#e8b04a');
+        break;
+      default: {
+        // Rippled dunes.
+        ctx.strokeStyle = 'rgba(190,140,70,0.45)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        for (let t = 20; t < b.size; t += 26) {
+          ctx.moveTo(b.x, b.y + t);
+          for (let x = 0; x <= b.size; x += 20)
+            ctx.lineTo(b.x + x, b.y + t + Math.sin((x + t) * 0.05) * 6);
+        }
+        ctx.stroke();
+      }
+    }
+  }
+};
+
+// ── Snowland ─────────────────────────────────────────────────────────────────
+
+const paintSnow: Painter = (ctx, city, rand) => {
+  ctx.fillStyle = '#f4f8fc';
+  ctx.fillRect(0, 0, WORLD, WORLD);
+  laneLines(ctx, '#d4e6f3', ROAD - 20);
+  laneLines(ctx, 'rgba(120,150,180,0.35)', 3, [20, 10]);
+  for (const b of city.blocks) {
+    const { cx, cy } = centre(b);
+    if (b.kind === 'lake') {
+      rounded(ctx, b.x + 6, b.y + 6, b.size - 12, b.size - 12, 120, '#a8d8f0');
+      ctx.strokeStyle = 'rgba(255,255,255,0.6)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      for (let i = 0; i < 14; i++) {
+        const x = b.x + 40 + rand() * (b.size - 80);
+        const y = b.y + 40 + rand() * (b.size - 80);
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + (rand() - 0.5) * 70, y + (rand() - 0.5) * 70);
+      }
+      ctx.stroke();
+      continue;
+    }
+    rounded(
+      ctx,
+      b.x + 6,
+      b.y + 6,
+      b.size - 12,
+      b.size - 12,
+      50,
+      b.kind === 'firs' ? '#e3edf5' : '#ffffff',
+    );
+    if (b.kind === 'village') {
+      ctx.fillStyle = '#d9e4ee';
+      ctx.fillRect(cx - 14, b.y + 10, 28, b.size - 20);
+      ctx.fillRect(b.x + 10, cy - 14, b.size - 20, 28);
+    }
+    dots(ctx, rand, b.x + 20, b.y + 20, b.size - 40, b.size - 40, 50, 10, [
+      'rgba(170,200,230,0.3)',
+      'rgba(255,255,255,0.8)',
+    ]);
+  }
+};
+
+// ── Space ────────────────────────────────────────────────────────────────────
+
+const SPACE: Record<string, string> = {
+  craters: '#8a8f9a',
+  crystals: '#7a7f9a',
+  aliens: '#7f9a86',
+  base: '#a7adb8',
+  launch: '#b8bcc4',
+  station: '#9aa0ad',
+};
+
+const paintSpace: Painter = (ctx, city, rand) => {
+  ctx.fillStyle = '#7d828d';
+  ctx.fillRect(0, 0, WORLD, WORLD);
+  // Glowing tracks between the zones.
+  laneLines(ctx, '#3d4a6a', ROAD - 16);
+  laneLines(ctx, '#5fd3ff', 4, [26, 18]);
+  // Craters everywhere.
+  for (let i = 0; i < 160; i++) {
+    const x = rand() * WORLD;
+    const y = rand() * WORLD;
+    const r = 6 + rand() * 26;
+    disc(ctx, x + r * 0.15, y + r * 0.15, r, 'rgba(255,255,255,0.12)');
+    disc(ctx, x, y, r, 'rgba(40,44,56,0.3)');
+  }
+  for (const b of city.blocks) {
+    const { cx, cy } = centre(b);
+    rounded(ctx, b.x + 6, b.y + 6, b.size - 12, b.size - 12, 40, SPACE[b.kind] ?? '#8a8f9a');
+    switch (b.kind) {
+      case 'launch':
+        disc(ctx, cx, cy, 70, '#f2c14e');
+        disc(ctx, cx, cy, 60, '#3a3d45');
+        disc(ctx, cx, cy, 44, '#b8bcc4');
+        break;
+      case 'base':
+      case 'station': {
+        ctx.strokeStyle = 'rgba(60,66,80,0.35)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        for (let t = 6; t <= b.size - 6; t += 40) {
+          ctx.moveTo(b.x + t, b.y + 6);
+          ctx.lineTo(b.x + t, b.y + b.size - 6);
+          ctx.moveTo(b.x + 6, b.y + t);
+          ctx.lineTo(b.x + b.size - 6, b.y + t);
+        }
+        ctx.stroke();
+        break;
+      }
+      case 'aliens':
+        dots(ctx, rand, b.x + 30, b.y + 30, b.size - 60, b.size - 60, 18, 20, [
+          'rgba(122,224,90,0.45)',
+          'rgba(95,211,255,0.35)',
+        ]);
+        break;
+      case 'crystals':
+        dots(ctx, rand, b.x + 20, b.y + 20, b.size - 40, b.size - 40, 80, 3, [
+          '#7fdcff',
+          '#ff8ac0',
+          '#b77dff',
+        ]);
+        break;
+      default:
+        for (let i = 0; i < 6; i++) {
+          const x = b.x + 50 + rand() * (b.size - 100);
+          const y = b.y + 50 + rand() * (b.size - 100);
+          const r = 20 + rand() * 30;
+          disc(ctx, x + 4, y + 4, r, 'rgba(255,255,255,0.18)');
+          disc(ctx, x, y, r, 'rgba(50,54,66,0.35)');
+        }
+    }
+  }
+};
+
 const PAINTERS: Record<ThemeId, Painter> = {
+  desert: paintDesert,
+  snow: paintSnow,
+  space: paintSpace,
   city: paintCity,
   forest: paintForest,
   sea: paintSea,

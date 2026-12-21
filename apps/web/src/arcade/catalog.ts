@@ -34,7 +34,7 @@ export const GAMES: readonly GameEntry[] = [
     id: 'hole-it',
     title: 'Hole It',
     tagline:
-      'Steer a hungry black hole through a city, forest, sea, fruit picnic, farm and candy land.',
+      'Steer a hungry black hole through nine worlds, from the city and the desert to outer space.',
     tags: ['Arcade', 'Stages'],
     screen: 'holeIt',
     accent: '#9b7bf0',

@@ -100,7 +100,47 @@ export type ObjectKind =
   | 'chocolate'
   | 'cake'
   | 'gingerhouse'
-  | 'candytower';
+  | 'candytower'
+  // Desert
+  | 'scorpion'
+  | 'lizard'
+  | 'skull'
+  | 'pot'
+  | 'tumbleweed'
+  | 'cactus'
+  | 'well'
+  | 'camel'
+  | 'jeep'
+  | 'obelisk'
+  | 'sphinx'
+  | 'mesa'
+  | 'pyramid'
+  // Snow
+  | 'snowball'
+  | 'gift'
+  | 'penguin'
+  | 'seal'
+  | 'snowman'
+  | 'sled'
+  | 'snowmobile'
+  | 'fir'
+  | 'reindeer'
+  | 'polarbear'
+  | 'igloo'
+  | 'chalet'
+  | 'iceberg'
+  // Space
+  | 'crystal'
+  | 'alien'
+  | 'astronaut'
+  | 'meteor'
+  | 'rover'
+  | 'satellite'
+  | 'ufo'
+  | 'dish'
+  | 'dome'
+  | 'rocket'
+  | 'station';
 
 export interface KindSpec {
   w: number;
@@ -212,6 +252,46 @@ export const SPECS: Record<ObjectKind, KindSpec> = {
   cake: s(86, 86, 64, ['#ffd1e8', '#fff3d6'], true),
   gingerhouse: s(100, 88, 84, ['#c8843f'], true),
   candytower: s(180, 180, 210, ['#ffb3d9', '#c8b8ff'], true),
+  // Desert
+  scorpion: s(11, 9, 6, ['#3a2a20', '#b0703a']),
+  lizard: s(15, 6, 4, ['#7fa64a', '#c9a24a', '#4fae8a']),
+  skull: s(11, 11, 7, ['#f2ead8']),
+  pot: s(12, 12, 15, ['#c8703a', '#b8562e', '#d98a4a']),
+  tumbleweed: s(15, 15, 13, ['#b8935a', '#a8834a']),
+  cactus: s(16, 16, 40, ['#3f9a4a', '#4caf50', '#2f8a45']),
+  well: s(32, 32, 26, ['#b8a68a']),
+  camel: s(40, 15, 32, ['#d9a865', '#c99555']),
+  jeep: s(44, 24, 22, ['#d9c08a', '#8a9a5a', '#c8483a']),
+  obelisk: s(24, 24, 96, ['#d9b97a'], true),
+  sphinx: s(140, 64, 72, ['#d9b070'], true),
+  mesa: s(150, 130, 90, ['#c8643a', '#b85a32'], true),
+  pyramid: s(210, 210, 160, ['#e3c07a'], true),
+  // Snow
+  snowball: s(8, 8, 8, ['#ffffff', '#f2f8ff']),
+  gift: s(12, 12, 11, ['#e8262e', '#3fae4a', '#3d7fd9', '#ffb020']),
+  penguin: s(10, 9, 15, ['#1f2a36']),
+  seal: s(24, 11, 9, ['#8a96a3', '#a3adb8']),
+  snowman: s(18, 18, 32, ['#ffffff']),
+  sled: s(26, 12, 8, ['#c8342a', '#3d7fd9']),
+  snowmobile: s(32, 15, 13, ['#ff5a1f', '#3d7fd9', '#ffd84d']),
+  fir: s(30, 30, 50, ['#2f6e4f', '#2a6347']),
+  reindeer: s(28, 11, 24, ['#8a5a35', '#a8723f']),
+  polarbear: s(38, 21, 24, ['#f4f1ea']),
+  igloo: s(62, 62, 34, ['#f4f8ff'], true),
+  chalet: s(100, 80, 72, ['#8a5a35', '#9c6a40'], true),
+  iceberg: s(150, 120, 110, ['#cfeeff', '#bfe6ff'], true),
+  // Space
+  crystal: s(8, 8, 12, ['#7fdcff', '#ff8ac0', '#b77dff', '#7ae05a']),
+  alien: s(10, 10, 14, ['#7ae05a', '#5fd3ff', '#c87aff']),
+  astronaut: s(10, 10, 15, ['#ffffff']),
+  meteor: s(15, 15, 11, ['#6b5f55', '#7a6a5a']),
+  rover: s(32, 22, 18, ['#e8e2d4', '#d9d0bd']),
+  satellite: s(30, 30, 14, ['#d9a83a']),
+  ufo: s(44, 44, 20, ['#9aa2ab', '#b8c0c8']),
+  dish: s(42, 42, 42, ['#e8ecf0'], true),
+  dome: s(84, 84, 42, ['#bfe9ff', '#c8f2d8'], true),
+  rocket: s(44, 44, 160, ['#f4f6f8'], true),
+  station: s(190, 190, 70, ['#c9ccd1'], true),
 };
 
 /** Score for eating something: grows with its footprint. */

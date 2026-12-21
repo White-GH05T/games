@@ -5,7 +5,8 @@ import type { ObjectKind } from './kinds';
  * eat and a mission on top of the devour target.
  */
 
-export type ThemeId = 'city' | 'forest' | 'sea' | 'fruit' | 'farm' | 'candy';
+export type ThemeId =
+  'city' | 'forest' | 'sea' | 'desert' | 'fruit' | 'farm' | 'snow' | 'candy' | 'space';
 
 export interface Mission {
   /** What counts towards the mission. */
@@ -85,6 +86,31 @@ export const THEMES: readonly Theme[] = [
     ],
   },
   {
+    id: 'desert',
+    name: 'Desert',
+    emoji: '🏜️',
+    blurb: 'Dunes, cacti, camel caravans, an oasis and the great pyramids.',
+    sky: '#ffe2b0',
+    outer: '#e3b36a',
+    missions: [
+      { kinds: ['cactus'], label: 'cacti', emoji: '🌵', share: 0.5, max: 30 },
+      {
+        kinds: ['scorpion', 'lizard', 'camel'],
+        label: 'desert creatures',
+        emoji: '🦂',
+        share: 0.5,
+        max: 30,
+      },
+      {
+        kinds: ['pyramid', 'sphinx', 'obelisk'],
+        label: 'ancient wonders',
+        emoji: '🔺',
+        share: 0.5,
+        max: 10,
+      },
+    ],
+  },
+  {
     id: 'fruit',
     name: 'Fruit Picnic',
     emoji: '🍓',
@@ -129,6 +155,19 @@ export const THEMES: readonly Theme[] = [
     ],
   },
   {
+    id: 'snow',
+    name: 'Snowland',
+    emoji: '❄️',
+    blurb: 'Snowmen, penguins, igloos, reindeer and icebergs on a frozen lake.',
+    sky: '#e6f2ff',
+    outer: '#f4f8fc',
+    missions: [
+      { kinds: ['snowman'], label: 'snowmen', emoji: '⛄', share: 0.6, max: 20 },
+      { kinds: ['penguin'], label: 'penguins', emoji: '🐧', share: 0.5, max: 30 },
+      { kinds: ['igloo', 'chalet'], label: 'igloos and chalets', emoji: '🏔️', share: 0.5, max: 10 },
+    ],
+  },
+  {
     id: 'candy',
     name: 'Candy Land',
     emoji: '🍭',
@@ -139,6 +178,31 @@ export const THEMES: readonly Theme[] = [
       { kinds: ['lollipop', 'candycane'], label: 'lollipops', emoji: '🍭', share: 0.55, max: 40 },
       { kinds: ['gummy'], label: 'gummy bears', emoji: '🐻', share: 0.5, max: 25 },
       { kinds: ['cupcake', 'donut', 'cake'], label: 'cakes', emoji: '🧁', share: 0.55, max: 25 },
+    ],
+  },
+  {
+    id: 'space',
+    name: 'Space',
+    emoji: '🚀',
+    blurb: 'A moon base with aliens, rovers, UFOs and a rocket on the launch pad.',
+    sky: '#0c1030',
+    outer: '#6b707c',
+    missions: [
+      { kinds: ['alien'], label: 'aliens', emoji: '👽', share: 0.5, max: 30 },
+      {
+        kinds: ['ufo', 'satellite'],
+        label: 'UFOs and satellites',
+        emoji: '🛸',
+        share: 0.5,
+        max: 15,
+      },
+      {
+        kinds: ['rocket', 'station', 'dome'],
+        label: 'rockets and bases',
+        emoji: '🚀',
+        share: 0.5,
+        max: 8,
+      },
     ],
   },
 ];

@@ -39,16 +39,19 @@ describe('hole it stages', () => {
   });
 
   it('takes every stage to a new world, then laps with new missions', () => {
-    expect([1, 2, 3, 4, 5, 6].map((n) => stage(n).theme.id)).toEqual([
+    expect([1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => stage(n).theme.id)).toEqual([
       'city',
       'forest',
       'sea',
+      'desert',
       'fruit',
       'farm',
+      'snow',
       'candy',
+      'space',
     ]);
-    expect(stage(7).theme.id).toBe('city');
-    expect(stage(7).mission.label).not.toBe(stage(1).mission.label);
+    expect(stage(10).theme.id).toBe('city');
+    expect(stage(10).mission.label).not.toBe(stage(1).mission.label);
   });
 
   it('asks for a share of the mission things that exist', () => {
