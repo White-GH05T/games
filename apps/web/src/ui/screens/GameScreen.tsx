@@ -181,7 +181,7 @@ export default function GameScreen() {
             onSetAutoSkip={(enabled) => clientRef.current?.setAutoSkipNight(enabled)}
           />
           <ResourceBar />
-          <Notifications />
+          <Notifications onFocus={(x, z) => clientRef.current?.focusCamera(x, z)} />
           <Minimap onNavigate={(x, z) => clientRef.current?.focusCamera(x, z)} />
           <LedgerPanel />
           <ExpeditionsPanel send={(command) => clientRef.current?.send(command)} />

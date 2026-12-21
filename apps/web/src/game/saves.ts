@@ -15,6 +15,10 @@ export interface SaveSummary {
   readonly worldSize: WorldSizeId;
   readonly tick: number;
   readonly survivors: number;
+  /** Food in store, in whole units (absent in saves listed before it was recorded). */
+  readonly food?: number;
+  /** Completed buildings (absent in older index entries). */
+  readonly buildings?: number;
   /** Real time of the save, in ms since the epoch. */
   readonly savedAt: number;
 }
@@ -61,6 +65,17 @@ export function listSaves(storage: SaveStorage | null = browserStorage()): SaveS
 const writeIndex = (storage: SaveStorage, saves: readonly SaveSummary[]) =>
   storage.setItem(INDEX_KEY, JSON.stringify(saves));
 
+/** Whole units of every food resource in a save's stores. */
+function foodInStore(save: SaveGame): number {
+  let milli = 0;
+  for (const [id, amount] of Object.entries(save.state.economy.stock)) {
+    if (gameData.resources[id as keyof typeof gameData.resources]?.category === 'food') {
+      milli += amount;
+    }
+  }
+  return Math.floor(milli / 1000);
+}
+
 /** Writes a game to its slot (replacing the previous save of that game). */
 export function writeSave(
   id: string,
@@ -76,6 +91,8 @@ export function writeSave(
     worldSize: save.state.worldSize,
     tick: save.state.tick,
     survivors: save.state.survivors.list.length,
+    food: foodInStore(save),
+    buildings: save.state.buildings.list.filter((b) => b.level > 0).length,
     savedAt,
   };
   try {

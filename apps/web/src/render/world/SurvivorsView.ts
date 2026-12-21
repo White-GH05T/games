@@ -69,6 +69,13 @@ export class SurvivorsView {
   private readonly leg: Mesh;
   private readonly ring: Mesh;
   private readonly ringMaterial: StandardMaterial;
+  /** Rings under the highlighted survivors (e.g. the selected building's workers). */
+  private readonly marks: Mesh;
+  private readonly marksMaterial: StandardMaterial;
+  private marked: ReadonlySet<number> = new Set();
+  private markMatrices = new Float32Array(16 * 16);
+  private readonly scratch = new Matrix();
+  private readonly identityQ = new Quaternion();
   private survivors: SurvivorView[] = [];
   private capacity = 0;
   private torsoMatrices = new Float32Array(0);
@@ -142,6 +149,22 @@ export class SurvivorsView {
     this.ring.scaling.setAll(FIGURE_SCALE);
     this.ring.isPickable = false;
     this.ring.setEnabled(false);
+
+    this.marksMaterial = new StandardMaterial('survivor-mark-mat', scene);
+    this.marksMaterial.specularColor = Color3.Black();
+    this.marksMaterial.emissiveColor = new Color3(0.35, 0.85, 1);
+    this.marksMaterial.disableLighting = true;
+    this.marksMaterial.alpha = 0.9;
+    this.marks = new Mesh('survivor-marks', scene);
+    mergeParts([
+      { data: disc(0.26, 20), color: [1, 1, 1], rotation: [Math.PI / 2, 0, 0] },
+      // A thin beam above the head, so workers stand out among a crowd or behind a roof.
+      { data: box(0.035, 1.2, 0.035), color: [1, 1, 1], at: [0, 1.15, 0] },
+    ]).applyToMesh(this.marks);
+    this.marks.material = this.marksMaterial;
+    this.marks.isPickable = false;
+    this.marks.alwaysSelectAsActiveMesh = true;
+    this.marks.thinInstanceSetBuffer('matrix', new Float32Array(0), 16, false);
   }
 
   /** Replaces the survivors drawn. Cheap: only colours are rebuilt here. */
@@ -182,6 +205,11 @@ export class SurvivorsView {
     this.selected = id;
   }
 
+  /** Survivors to mark with a beacon (e.g. the selected building's workers). */
+  setHighlighted(ids: ReadonlySet<number>): void {
+    this.marked = ids;
+  }
+
   setShadowGenerator(shadows: ShadowGenerator | null): void {
     if (!shadows) return;
     for (const mesh of [this.torso, this.head, this.arm, this.leg])
@@ -194,6 +222,11 @@ export class SurvivorsView {
     const n = this.survivors.length;
     const drawn: DrawnSurvivor[] = [];
     let ring: { x: number; y: number; z: number } | null = null;
+    let marks = 0;
+    if (this.markMatrices.length < this.marked.size * 16) {
+      this.markMatrices = new Float32Array(this.marked.size * 32);
+    }
+    const pulse = 1 + Math.sin(this.time * 4) * 0.08;
     for (let i = 0; i < n; i++) {
       const s = this.survivors[i] as SurvivorView;
       const at = s.route ? positionAt(s.route, tick) : { x: s.x, z: s.z };
@@ -205,6 +238,16 @@ export class SurvivorsView {
       const visible = pose.kind !== 'hidden';
       drawn.push({ id: s.id, x, y, z, visible });
       if (s.id === this.selected && visible) ring = { x, y, z };
+      if (visible && this.marked.has(s.id)) {
+        Matrix.ComposeToRef(
+          new Vector3(FIGURE_SCALE * pulse, FIGURE_SCALE, FIGURE_SCALE * pulse),
+          this.identityQ,
+          new Vector3(x, y + 0.03, z),
+          this.scratch,
+        );
+        this.scratch.copyToArray(this.markMatrices, marks * 16);
+        marks++;
+      }
       this.place(i, s, x, y, z, tick, pose);
     }
     this.drawn = drawn;
@@ -216,6 +259,12 @@ export class SurvivorsView {
     ] as const) {
       mesh.thinInstanceSetBuffer('matrix', buffer.subarray(0, n * 16 * per), 16, false);
     }
+    this.marks.thinInstanceSetBuffer(
+      'matrix',
+      this.markMatrices.subarray(0, marks * 16),
+      16,
+      false,
+    );
     if (ring) {
       this.ring.setEnabled(true);
       this.ring.position.set(ring.x, ring.y + 0.02, ring.z);
@@ -230,9 +279,11 @@ export class SurvivorsView {
   }
 
   dispose(): void {
-    for (const mesh of [this.torso, this.head, this.arm, this.leg, this.ring]) mesh.dispose();
+    for (const mesh of [this.torso, this.head, this.arm, this.leg, this.ring, this.marks])
+      mesh.dispose();
     this.material.dispose();
     this.ringMaterial.dispose();
+    this.marksMaterial.dispose();
   }
 
   private allocate(capacity: number): void {

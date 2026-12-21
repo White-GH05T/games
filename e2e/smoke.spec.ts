@@ -180,6 +180,11 @@ test('saving: a saved game continues from the main menu', async ({ page }) => {
   await page.getByTestId('load-game').click();
   await expect(page.getByTestId('save-row')).toHaveCount(1);
   await expect(page.getByTestId('save-row')).toContainText('Settlement “e2e-save”');
+  // Each save says what it holds: people, food and buildings.
+  const contents = page.getByTestId('save-contents');
+  await expect(contents).toContainText(/\d+ survivors/);
+  await expect(contents).toContainText(/\d+ food/);
+  await expect(contents).toContainText(/\d+ building/);
   await page.getByRole('button', { name: 'Delete', exact: true }).click();
   await page.getByRole('button', { name: 'Delete for good' }).click();
   await expect(page.getByTestId('no-saves')).toBeVisible();
@@ -224,8 +229,10 @@ test('construction: place a building, watch it built, then put it to work', asyn
   await expect(page.getByTestId('build-menu')).toBeVisible();
   // The menu counts what is already built; there is no woodcutter's hut yet.
   await expect(page.getByTestId('build-count-woodcutter')).toHaveCount(0);
-  // Outposts claim more land to build on.
+  // Buildings sit in tabs by category. Outposts claim more land to build on.
+  await page.getByTestId('build-tab-territory').click();
   await expect(page.getByTestId('build-outpost')).toContainText('Outpost');
+  await page.getByTestId('build-tab-gathering').click();
   await page.getByTestId('build-woodcutter').click();
   const hint = page.getByTestId('placement-hint');
   await expect(hint).toBeVisible();

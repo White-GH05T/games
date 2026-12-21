@@ -50,7 +50,7 @@ export function InGameMenu(props: {
           </Button>
           <p className="mt-2 text-xs text-ink-faint" data-testid="save-status">
             {canSave
-              ? `${lastSaved ? `Last saved ${savedAgo(lastSaved, now)}.` : 'Not saved yet.'} The game also saves itself every midnight. Saves stay in this browser.`
+              ? `${lastSaved ? `Last saved ${savedAgo(lastSaved, now)}.` : 'Not saved yet.'} The game also saves itself every two in-game hours and when you leave the tab. Saves stay in this browser.`
               : 'Games hosted on the game server cannot be saved yet.'}
           </p>
         </div>
