@@ -1350,5 +1350,638 @@ const THEME_PARTS: Partial<Record<ObjectKind, PartSpec[]>> = {
   ],
 };
 
+const SAND_PARTS: Partial<Record<ObjectKind, PartSpec[]>> = {
+  scorpion: [
+    { build: (s) => egg(s, 0.6, 0.6, 0.62, -0.02, 0.3, 0, 5), color: 'tint' },
+    {
+      build: (s) =>
+        merge([
+          egg(s, 0.22, 0.3, 0.2, -0.32, 0.45, 0, 3),
+          egg(s, 0.2, 0.3, 0.18, -0.42, 0.72, 0, 3),
+          egg(s, 0.18, 0.26, 0.16, -0.34, 0.95, 0, 3),
+          cone(s, 0.12, 0.2, -0.2, 0.92, 0, 4),
+        ]),
+      color: 'tint',
+    },
+    {
+      build: (s) =>
+        merge([
+          egg(s, 0.28, 0.3, 0.2, 0.42, 0.3, 0.3, 3),
+          egg(s, 0.28, 0.3, 0.2, 0.42, 0.3, -0.3, 3),
+          box(s, 0.5, 0.08, 1, 0, 0.05),
+        ]),
+      color: shade(0.75),
+    },
+  ],
+  lizard: [
+    { build: (s) => egg(s, 0.55, 0.8, 0.7, 0.05, 0.4, 0, 5), color: 'tint' },
+    { build: (s) => egg(s, 0.25, 0.6, 0.45, 0.38, 0.45, 0, 4), color: 'tint' },
+    {
+      build: (s) => {
+        const m = cone(s, 0.4, 0.5, 0, 0, 0, 5);
+        m.rotation.z = Math.PI / 2;
+        m.position.set(-0.22, 0.35, 0);
+        m.bakeCurrentTransformIntoVertices();
+        return m;
+      },
+      color: 'tint',
+    },
+    {
+      build: (s) => merge([box(s, 0.08, 0.2, 1, 0.15, 0), box(s, 0.08, 0.2, 1, -0.1, 0)]),
+      color: shade(0.7),
+    },
+  ],
+  skull: [
+    { build: (s) => egg(s, 0.75, 0.8, 0.7, -0.05, 0.42, 0, 5), color: 'tint' },
+    { build: (s) => egg(s, 0.45, 0.45, 0.45, 0.25, 0.28, 0, 4), color: 'tint' },
+    { build: (s) => lyingZ(s, 0.14, 1, -0.1, 0.65, 0, 6), color: hex('#e3d6b8') },
+    {
+      build: (s) =>
+        merge([
+          egg(s, 0.12, 0.16, 0.14, 0.26, 0.55, 0.15, 3),
+          egg(s, 0.12, 0.16, 0.14, 0.26, 0.55, -0.15, 3),
+        ]),
+      color: BLACK,
+    },
+  ],
+  pot: [
+    {
+      build: (s) =>
+        merge([
+          egg(s, 1, 0.75, 1, 0, 0.38, 0, 8, false),
+          cylinder(s, 0.45, 0.5, 0.3, 0, 0.68, 0, 10),
+        ]),
+      color: 'tint',
+    },
+    { build: (s) => ring(s, 0.5, 0.08, 0, 0.98, 0), color: shade(0.75) },
+    { build: (s) => ring(s, 0.98, 0.05, 0, 0.42, 0), color: hex('#3a2a20') },
+  ],
+  tumbleweed: [
+    { build: (s) => egg(s, 1, 1, 1, 0, 0.5, 0, 4), color: 'tint' },
+    { build: (s) => egg(s, 0.85, 0.85, 0.85, 0.05, 0.55, 0.05, 3), color: shade(0.7) },
+  ],
+  cactus: [
+    {
+      build: (s) =>
+        merge([
+          cylinder(s, 0.32, 0.36, 0.86, 0, 0, 0, 8),
+          egg(s, 0.32, 0.2, 0.32, 0, 0.86, 0, 6, false),
+          box(s, 0.24, 0.14, 0.16, -0.22, 0.38),
+          cylinder(s, 0.18, 0.18, 0.3, -0.33, 0.38, 0, 6),
+          egg(s, 0.18, 0.12, 0.18, -0.33, 0.68, 0, 4, false),
+          box(s, 0.24, 0.14, 0.16, 0.22, 0.52),
+          cylinder(s, 0.18, 0.18, 0.24, 0.33, 0.52, 0, 6),
+          egg(s, 0.18, 0.12, 0.18, 0.33, 0.76, 0, 4, false),
+        ]),
+      color: 'tint',
+    },
+    { build: (s) => egg(s, 0.18, 0.1, 0.18, 0, 0.96, 0, 4), color: hex('#ff6fa8') },
+  ],
+  well: [
+    { build: (s) => cylinder(s, 1, 1, 0.45, 0, 0, 0, 12), color: 'tint' },
+    { build: (s) => cylinder(s, 0.78, 0.78, 0.02, 0, 0.44, 0, 12), color: hex('#3d8fd9') },
+    {
+      build: (s) =>
+        merge([box(s, 0.08, 0.5, 0.08, 0, 0.45, 0.42), box(s, 0.08, 0.5, 0.08, 0, 0.45, -0.42)]),
+      color: BROWN,
+    },
+    { build: (s) => gable(s, 0.5, 0.18, 1.05, 0.92), color: hex('#b5533c') },
+  ],
+  camel: beast(
+    0.62,
+    0.95,
+    0.24,
+    0.52,
+    [
+      {
+        build: (s) =>
+          merge([
+            egg(s, 0.3, 0.36, 0.42, -0.2, 0.9, 0, 4, false),
+            egg(s, 0.28, 0.32, 0.38, 0.1, 0.88, 0, 4, false),
+          ]),
+        color: 'tint',
+      },
+      { build: (s) => box(s, 0.12, 0.36, 0.18, 0.36, 0.6), color: 'tint' },
+    ],
+    shade(0.8),
+  ),
+  jeep: [
+    { build: (s) => box(s, 1, 0.42, 0.9, 0, 0.18), color: 'tint' },
+    { build: (s) => box(s, 0.06, 0.3, 0.86, 0.12, 0.6), color: GLASS },
+    {
+      build: (s) =>
+        merge([
+          box(s, 0.05, 0.36, 0.05, -0.4, 0.6, 0.4),
+          box(s, 0.05, 0.36, 0.05, -0.4, 0.6, -0.4),
+          box(s, 0.05, 0.05, 0.85, -0.4, 0.94),
+        ]),
+      color: hex('#2c2f36'),
+    },
+    { build: (s) => wheels(s, 0.18), color: TYRE },
+    { build: (s) => lying(s, 0.3, 0.1, -0.52, 0.42, 0, 10), color: TYRE },
+  ],
+  obelisk: [
+    {
+      build: (s) => {
+        const m = cylinder(s, 0.55, 0.95, 0.88, 0, 0, 0, 4);
+        m.rotation.y = Math.PI / 4;
+        m.bakeCurrentTransformIntoVertices();
+        m.convertToFlatShadedMesh();
+        return m;
+      },
+      color: 'tint',
+    },
+    {
+      build: (s) => {
+        const m = cone(s, 0.55, 0.12, 0, 0.88, 0, 4);
+        m.rotation.y = Math.PI / 4;
+        m.bakeCurrentTransformIntoVertices();
+        return m;
+      },
+      color: GOLD,
+      material: 'glow',
+    },
+  ],
+  sphinx: [
+    {
+      build: (s) =>
+        merge([
+          box(s, 0.75, 0.42, 0.62, -0.12, 0),
+          box(s, 0.35, 0.16, 0.22, 0.3, 0, 0.2),
+          box(s, 0.35, 0.16, 0.22, 0.3, 0, -0.2),
+        ]),
+      color: 'tint',
+    },
+    { build: (s) => box(s, 0.24, 0.42, 0.34, 0.2, 0.42), color: 'tint' },
+    {
+      build: (s) =>
+        merge([box(s, 0.28, 0.36, 0.5, 0.17, 0.45), cone(s, 0.36, 0.2, 0.17, 0.8, 0, 4)]),
+      color: hex('#3d6fd9'),
+    },
+    {
+      build: (s) =>
+        merge([box(s, 0.29, 0.04, 0.51, 0.17, 0.55), box(s, 0.29, 0.04, 0.51, 0.17, 0.68)]),
+      color: GOLD,
+    },
+  ],
+  mesa: [
+    {
+      build: (s) =>
+        merge([
+          cylinder(s, 0.86, 1, 0.55, 0, 0, 0, 7),
+          cylinder(s, 0.66, 0.82, 0.45, 0, 0.55, 0, 7),
+        ]),
+      color: 'tint',
+    },
+    {
+      build: (s) =>
+        merge([
+          cylinder(s, 0.93, 0.95, 0.06, 0, 0.25, 0, 7),
+          cylinder(s, 0.75, 0.77, 0.06, 0, 0.75, 0, 7),
+        ]),
+      color: hex('#e8a070'),
+    },
+  ],
+  pyramid: [
+    {
+      build: (s) => {
+        const m = cone(s, 1.4, 1, 0, 0, 0, 4);
+        m.rotation.y = Math.PI / 4;
+        m.bakeCurrentTransformIntoVertices();
+        m.convertToFlatShadedMesh();
+        return m;
+      },
+      color: 'tint',
+    },
+    {
+      build: (s) => {
+        const m = cone(s, 0.17, 0.12, 0, 0.88, 0, 4);
+        m.rotation.y = Math.PI / 4;
+        m.bakeCurrentTransformIntoVertices();
+        return m;
+      },
+      color: GOLD,
+      material: 'glow',
+    },
+    { build: (s) => box(s, 0.04, 0.16, 0.12, 0.47, 0), color: hex('#3a2a20') },
+  ],
+};
+
+const SNOW = hex('#ffffff');
+const ORANGE = hex('#ff8a1f');
+
+const SNOW_PARTS: Partial<Record<ObjectKind, PartSpec[]>> = {
+  snowball: [{ build: (s) => egg(s, 1, 1, 1, 0, 0.5, 0, 5, false), color: 'tint' }],
+  gift: [
+    { build: (s) => box(s, 1, 0.8, 1), color: 'tint' },
+    {
+      build: (s) => merge([box(s, 0.2, 0.82, 1.02, 0, 0), box(s, 1.02, 0.82, 0.2, 0, 0)]),
+      color: GOLD,
+    },
+    {
+      build: (s) =>
+        merge([egg(s, 0.4, 0.3, 0.25, -0.15, 0.9, 0, 3), egg(s, 0.4, 0.3, 0.25, 0.15, 0.9, 0, 3)]),
+      color: GOLD,
+    },
+  ],
+  penguin: [
+    { build: (s) => egg(s, 0.8, 0.8, 0.8, 0, 0.42, 0, 6, false), color: 'tint' },
+    { build: (s) => egg(s, 0.4, 0.62, 0.6, 0.22, 0.4, 0, 6, false), color: SNOW },
+    { build: (s) => egg(s, 0.55, 0.42, 0.55, 0.04, 0.84, 0, 6, false), color: 'tint' },
+    { build: (s) => cone(s, 0.16, 0.22, 0.3, 0.78, 0, 4), color: ORANGE },
+    {
+      build: (s) =>
+        merge([box(s, 0.3, 0.06, 0.18, 0.12, 0, 0.18), box(s, 0.3, 0.06, 0.18, 0.12, 0, -0.18)]),
+      color: ORANGE,
+    },
+  ],
+  seal: [
+    { build: (s) => egg(s, 0.9, 0.7, 0.85, -0.05, 0.35, 0, 6, false), color: 'tint' },
+    { build: (s) => egg(s, 0.32, 0.55, 0.6, 0.38, 0.6, 0, 5, false), color: 'tint' },
+    { build: (s) => box(s, 0.14, 0.08, 1, -0.48, 0.05), color: shade(0.75) },
+    {
+      build: (s) =>
+        merge([
+          egg(s, 0.06, 0.1, 0.1, 0.5, 0.72, 0.16, 2),
+          egg(s, 0.06, 0.1, 0.1, 0.5, 0.72, -0.16, 2),
+        ]),
+      color: BLACK,
+    },
+  ],
+  snowman: [
+    {
+      build: (s) =>
+        merge([
+          egg(s, 1, 0.5, 1, 0, 0.24, 0, 7, false),
+          egg(s, 0.72, 0.36, 0.72, 0, 0.6, 0, 7, false),
+          egg(s, 0.52, 0.26, 0.52, 0, 0.84, 0, 7, false),
+        ]),
+      color: 'tint',
+    },
+    {
+      build: (s) =>
+        merge([
+          cylinder(s, 0.42, 0.42, 0.02, 0, 0.94, 0, 10),
+          cylinder(s, 0.26, 0.28, 0.14, 0, 0.94, 0, 10),
+        ]),
+      color: BLACK,
+    },
+    {
+      build: (s) => {
+        const m = cone(s, 0.1, 0.3, 0, 0, 0, 5);
+        m.rotation.z = -Math.PI / 2;
+        m.position.set(0.24, 0.84, 0);
+        m.bakeCurrentTransformIntoVertices();
+        return m;
+      },
+      color: ORANGE,
+    },
+    { build: (s) => ring(s, 0.56, 0.1, 0, 0.72, 0), color: RED },
+    {
+      build: (s) =>
+        merge([
+          egg(s, 0.07, 0.05, 0.07, 0.36, 0.55, 0, 2),
+          egg(s, 0.07, 0.05, 0.07, 0.35, 0.62, 0, 2),
+          egg(s, 0.07, 0.06, 0.07, 0.22, 0.88, 0.1, 2),
+          egg(s, 0.07, 0.06, 0.07, 0.22, 0.88, -0.1, 2),
+        ]),
+      color: BLACK,
+    },
+  ],
+  sled: [
+    { build: (s) => box(s, 0.85, 0.3, 0.8, -0.05, 0.35), color: 'tint' },
+    {
+      build: (s) =>
+        merge([
+          box(s, 1, 0.1, 0.08, 0, 0, 0.36),
+          box(s, 1, 0.1, 0.08, 0, 0, -0.36),
+          box(s, 0.08, 0.3, 0.08, 0.3, 0.05, 0.36),
+          box(s, 0.08, 0.3, 0.08, 0.3, 0.05, -0.36),
+          box(s, 0.08, 0.3, 0.08, -0.3, 0.05, 0.36),
+          box(s, 0.08, 0.3, 0.08, -0.3, 0.05, -0.36),
+        ]),
+      color: hex('#5a3b28'),
+    },
+  ],
+  snowmobile: [
+    {
+      build: (s) =>
+        merge([box(s, 0.75, 0.45, 0.7, -0.05, 0.25), cone(s, 0.7, 0.3, 0.35, 0.25, 0, 3)]),
+      color: 'tint',
+    },
+    { build: (s) => box(s, 0.06, 0.35, 0.6, 0.2, 0.68), color: GLASS },
+    { build: (s) => box(s, 0.45, 0.15, 0.55, -0.2, 0.68), color: BLACK },
+    {
+      build: (s) =>
+        merge([
+          box(s, 1, 0.08, 0.14, 0, 0, 0.36),
+          box(s, 1, 0.08, 0.14, 0, 0, -0.36),
+          box(s, 0.6, 0.2, 0.6, -0.15, 0),
+        ]),
+      color: hex('#2c2f36'),
+    },
+  ],
+  fir: [
+    { build: (s) => cylinder(s, 0.1, 0.14, 0.24, 0, 0, 0, 6), color: BROWN },
+    {
+      build: (s) =>
+        merge([
+          cone(s, 1, 0.45, 0, 0.18, 0, 7),
+          cone(s, 0.8, 0.4, 0, 0.42, 0, 7),
+          cone(s, 0.55, 0.36, 0, 0.64, 0, 7),
+        ]),
+      color: 'tint',
+    },
+    {
+      build: (s) =>
+        merge([
+          cone(s, 0.62, 0.2, 0, 0.44, 0, 7),
+          cone(s, 0.46, 0.18, 0, 0.66, 0, 7),
+          cone(s, 0.34, 0.22, 0, 0.8, 0, 7),
+        ]),
+      color: SNOW,
+    },
+  ],
+  reindeer: beast(0.6, 0.86, 0.3, 0.5, [
+    {
+      build: (s) =>
+        merge([
+          cylinder(s, 0.03, 0.04, 0.3, 0.38, 0.98, 0.1, 4),
+          cylinder(s, 0.03, 0.04, 0.3, 0.38, 0.98, -0.1, 4),
+          box(s, 0.03, 0.03, 0.26, 0.38, 1.18, 0.18),
+          box(s, 0.03, 0.03, 0.26, 0.38, 1.18, -0.18),
+          box(s, 0.2, 0.03, 0.03, 0.3, 1.1, 0.22),
+          box(s, 0.2, 0.03, 0.03, 0.3, 1.1, -0.22),
+        ]),
+      color: hex('#e3c9a0'),
+    },
+    { build: (s) => egg(s, 0.1, 0.1, 0.1, 0.56, 0.84, 0, 3), color: RED, material: 'glow' },
+    { build: (s) => egg(s, 0.5, 0.2, 0.9, -0.05, 0.86, 0, 4), color: SNOW },
+  ]),
+  polarbear: beast(
+    0.5,
+    0.68,
+    0.42,
+    0.32,
+    [
+      {
+        build: (s) =>
+          merge([
+            egg(s, 0.12, 0.12, 0.12, 0.38, 0.9, 0.14, 3),
+            egg(s, 0.12, 0.12, 0.12, 0.38, 0.9, -0.14, 3),
+          ]),
+        color: 'tint',
+      },
+      { build: (s) => egg(s, 0.08, 0.08, 0.08, 0.62, 0.66, 0, 3), color: BLACK },
+    ],
+    shade(0.9),
+  ),
+  igloo: [
+    { build: (s) => egg(s, 1, 2, 1, 0, 0, 0, 10, false), color: 'tint' },
+    {
+      build: (s) => merge([ring(s, 0.94, 0.04, 0, 0.35), ring(s, 0.72, 0.04, 0, 0.7)]),
+      color: hex('#c8dcef'),
+    },
+    {
+      build: (s) => merge([lying(s, 0.5, 0.32, 0.5, 0.2, 0, 10), box(s, 0.32, 0.25, 0.5, 0.5, 0)]),
+      color: 'tint',
+    },
+    { build: (s) => lying(s, 0.34, 0.02, 0.67, 0.18, 0, 10), color: hex('#1f2a36') },
+  ],
+  chalet: [
+    { build: (s) => box(s, 1, 0.58, 0.9), color: 'tint' },
+    { build: (s) => gable(s, 1.12, 0.45, 1.08, 0.58), color: SNOW },
+    { build: (s) => box(s, 0.14, 0.32, 0.14, -0.25, 0.8, 0.22), color: hex('#7a7f87') },
+    { build: (s) => box(s, 0.2, 0.34, 0.04, 0, 0, 0.46), color: hex('#3a2616') },
+    {
+      build: (s) =>
+        merge([
+          box(s, 0.18, 0.16, 0.03, -0.3, 0.28, 0.46),
+          box(s, 0.18, 0.16, 0.03, 0.3, 0.28, 0.46),
+        ]),
+      color: hex('#ffd98a'),
+      material: 'glow',
+    },
+  ],
+  iceberg: [
+    {
+      build: (s) =>
+        merge([
+          egg(s, 1, 0.9, 0.95, 0, 0.2, 0, 3),
+          egg(s, 0.6, 1.3, 0.55, 0.15, 0.4, 0.1, 3),
+          egg(s, 0.45, 1, 0.45, -0.2, 0.45, -0.15, 3),
+        ]),
+      color: 'tint',
+    },
+    { build: (s) => egg(s, 0.4, 0.5, 0.4, 0.15, 0.85, 0.1, 3), color: SNOW },
+  ],
+};
+
+const STEEL = hex('#9aa2ab');
+const PANEL = hex('#2f5fb8');
+
+const SPACE_PARTS: Partial<Record<ObjectKind, PartSpec[]>> = {
+  crystal: [
+    {
+      build: (s) => {
+        const a = cone(s, 0.45, 1, 0, 0, 0, 5);
+        const b = cone(s, 0.3, 0.6, 0, 0, 0, 5);
+        b.rotation.z = 0.45;
+        b.position.set(0.18, 0, 0.1);
+        b.bakeCurrentTransformIntoVertices();
+        const c = cone(s, 0.28, 0.55, 0, 0, 0, 5);
+        c.rotation.x = -0.5;
+        c.position.set(-0.1, 0, -0.15);
+        c.bakeCurrentTransformIntoVertices();
+        const m = merge([a, b, c]);
+        m.convertToFlatShadedMesh();
+        return m;
+      },
+      color: 'tint',
+    },
+  ],
+  alien: [
+    { build: (s) => egg(s, 0.55, 0.6, 0.55, 0, 0.3, 0, 6, false), color: 'tint' },
+    { build: (s) => egg(s, 0.75, 0.55, 0.8, 0, 0.75, 0, 6, false), color: 'tint' },
+    {
+      build: (s) =>
+        merge([
+          egg(s, 0.16, 0.24, 0.2, 0.32, 0.78, 0.18, 4),
+          egg(s, 0.16, 0.24, 0.2, 0.32, 0.78, -0.18, 4),
+        ]),
+      color: BLACK,
+    },
+    {
+      build: (s) =>
+        merge([
+          cylinder(s, 0.03, 0.03, 0.25, 0, 0.98, 0.15, 4),
+          cylinder(s, 0.03, 0.03, 0.25, 0, 0.98, -0.15, 4),
+          egg(s, 0.1, 0.1, 0.1, 0, 1.24, 0.15, 3),
+          egg(s, 0.1, 0.1, 0.1, 0, 1.24, -0.15, 3),
+        ]),
+      color: GOLD,
+      material: 'glow',
+    },
+  ],
+  astronaut: [
+    {
+      build: (s) =>
+        merge([egg(s, 0.62, 0.55, 0.62, 0, 0.42, 0, 6, false), legs(s, 0.3, 0.12, 0.14, 0.22)]),
+      color: 'tint',
+    },
+    { build: (s) => egg(s, 0.58, 0.48, 0.58, 0, 0.84, 0, 6, false), color: 'tint' },
+    { build: (s) => egg(s, 0.2, 0.3, 0.42, 0.22, 0.84, 0, 5, false), color: hex('#ffb020') },
+    { build: (s) => box(s, 0.22, 0.4, 0.45, -0.36, 0.32), color: STEEL },
+  ],
+  meteor: [
+    { build: (s) => egg(s, 1, 1, 1, 0, 0.5, 0, 3), color: 'tint' },
+    {
+      build: (s) => egg(s, 0.6, 0.6, 0.55, -0.35, 0.5, 0, 4),
+      color: hex('#ff8a3d'),
+      material: 'glow',
+    },
+  ],
+  rover: [
+    { build: (s) => box(s, 0.8, 0.35, 0.7, 0, 0.3), color: 'tint' },
+    { build: (s) => box(s, 0.9, 0.04, 0.95, -0.05, 0.66), color: PANEL },
+    {
+      build: (s) =>
+        merge([cylinder(s, 0.05, 0.05, 0.32, 0.3, 0.66, 0, 4), box(s, 0.12, 0.1, 0.2, 0.32, 0.95)]),
+      color: STEEL,
+    },
+    {
+      build: (s) =>
+        merge(
+          [-0.35, 0, 0.35].flatMap((x) => [
+            lyingZ(s, 0.32, 0.12, x, 0.16, 0.42, 10),
+            lyingZ(s, 0.32, 0.12, x, 0.16, -0.42, 10),
+          ]),
+        ),
+      color: TYRE,
+    },
+  ],
+  satellite: [
+    { build: (s) => box(s, 0.3, 0.6, 0.3, 0, 0.2), color: 'tint' },
+    {
+      build: (s) =>
+        merge([box(s, 0.3, 0.04, 0.32, 0, 0.5, 0.35), box(s, 0.3, 0.04, 0.32, 0, 0.5, -0.35)]),
+      color: PANEL,
+    },
+    {
+      build: (s) =>
+        merge([cylinder(s, 0.05, 0.05, 0.2, 0, 0, 0, 4), egg(s, 0.3, 0.1, 0.3, 0, 0.9, 0, 6)]),
+      color: STEEL,
+    },
+  ],
+  ufo: [
+    { build: (s) => egg(s, 1, 0.4, 1, 0, 0.45, 0, 10, false), color: 'tint' },
+    { build: (s) => egg(s, 0.46, 0.5, 0.46, 0, 0.62, 0, 8, false), color: hex('#7fe8ff') },
+    {
+      build: (s) =>
+        merge(
+          [0, 1, 2, 3, 4, 5, 6, 7].map((i) => {
+            const a = (i / 8) * Math.PI * 2;
+            return egg(s, 0.08, 0.1, 0.08, Math.cos(a) * 0.44, 0.42, Math.sin(a) * 0.44, 3);
+          }),
+        ),
+      color: GOLD,
+      material: 'glow',
+    },
+    {
+      build: (s) =>
+        merge(
+          [0, 1, 2].map((i) => {
+            const a = (i / 3) * Math.PI * 2;
+            return cylinder(s, 0.04, 0.06, 0.3, Math.cos(a) * 0.28, 0, Math.sin(a) * 0.28, 4);
+          }),
+        ),
+      color: STEEL,
+    },
+  ],
+  dish: [
+    {
+      build: (s) =>
+        merge([cylinder(s, 0.3, 0.4, 0.3, 0, 0, 0, 8), cylinder(s, 0.08, 0.1, 0.4, 0, 0.3, 0, 6)]),
+      color: STEEL,
+    },
+    {
+      build: (s) => {
+        const m = egg(s, 1, 0.3, 1, 0, 0, 0, 10, false);
+        m.rotation.z = 0.6;
+        m.position.set(0, 0.72, 0);
+        m.bakeCurrentTransformIntoVertices();
+        return m;
+      },
+      color: 'tint',
+    },
+    { build: (s) => cylinder(s, 0.04, 0.04, 0.35, 0.12, 0.75, 0, 4), color: RED },
+  ],
+  dome: [
+    { build: (s) => cylinder(s, 1, 1, 0.12, 0, 0, 0, 16), color: STEEL },
+    { build: (s) => egg(s, 0.94, 1.7, 0.94, 0, 0.1, 0, 12, false), color: 'tint' },
+    {
+      build: (s) =>
+        merge(
+          [0, 1, 2, 3].map((i) => {
+            const m = ring(s, 0.95, 0.03, 0, 0.1, 0, true);
+            m.rotation.y = (i / 4) * Math.PI;
+            m.bakeCurrentTransformIntoVertices();
+            return m;
+          }),
+        ),
+      color: hex('#e8ecf0'),
+    },
+    { build: (s) => box(s, 0.25, 0.4, 0.3, 0.5, 0), color: STEEL },
+  ],
+  rocket: [
+    { build: (s) => cylinder(s, 1, 1, 0.04, 0, 0, 0, 12), color: hex('#5a5f6a') },
+    { build: (s) => cylinder(s, 0.34, 0.38, 0.72, 0, 0.1, 0, 14), color: 'tint' },
+    { build: (s) => cone(s, 0.34, 0.2, 0, 0.82, 0, 14), color: RED },
+    {
+      build: (s) =>
+        merge(
+          [0, 1, 2, 3].map((i) => {
+            const a = (i / 4) * Math.PI * 2;
+            const fin = box(s, 0.03, 0.18, 0.24, 0, 0.1);
+            fin.position.set(Math.cos(a) * 0.22, 0, Math.sin(a) * 0.22);
+            fin.rotation.y = -a;
+            fin.bakeCurrentTransformIntoVertices();
+            return fin;
+          }),
+        ),
+      color: RED,
+    },
+    { build: (s) => lying(s, 0.12, 0.03, 0.18, 0.6, 0, 10), color: hex('#3db5ff') },
+    {
+      build: (s) => merge([box(s, 0.08, 0.86, 0.08, -0.4, 0), box(s, 0.2, 0.04, 0.04, -0.3, 0.6)]),
+      color: hex('#ffb020'),
+    },
+  ],
+  station: [
+    { build: (s) => cylinder(s, 0.3, 0.34, 0.7, 0, 0, 0, 12), color: 'tint' },
+    { build: (s) => ring(s, 0.82, 0.14, 0, 0.4, 0), color: 'tint' },
+    {
+      build: (s) => merge([box(s, 0.05, 0.12, 0.82, 0, 0.34), box(s, 0.82, 0.12, 0.05, 0, 0.34)]),
+      color: STEEL,
+    },
+    {
+      build: (s) =>
+        merge([box(s, 0.3, 0.03, 0.2, 0, 0.72, 0.3), box(s, 0.3, 0.03, 0.2, 0, 0.72, -0.3)]),
+      color: PANEL,
+    },
+    {
+      build: (s) => egg(s, 0.16, 0.16, 0.16, 0, 0.82, 0, 4),
+      color: hex('#ff4b4b'),
+      material: 'glow',
+    },
+  ],
+};
+
 /** Every kind's model: the city's and the themed worlds'. */
-export const PARTS = { ...CITY_PARTS, ...THEME_PARTS } as Record<ObjectKind, PartSpec[]>;
+export const PARTS = {
+  ...CITY_PARTS,
+  ...THEME_PARTS,
+  ...SAND_PARTS,
+  ...SNOW_PARTS,
+  ...SPACE_PARTS,
+} as Record<ObjectKind, PartSpec[]>;

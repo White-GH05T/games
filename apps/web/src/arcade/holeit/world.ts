@@ -659,6 +659,181 @@ function fillCandy(B: Builder, b: Block) {
   }
 }
 
+// ── Desert ───────────────────────────────────────────────────────────────────
+
+const desertZone: Zone = (dist, roll) => {
+  if (dist < 0.3) return roll < 0.5 ? 'pyramids' : 'temple';
+  if (dist < 0.6)
+    return roll < 0.3 ? 'canyon' : roll < 0.55 ? 'oasis' : roll < 0.8 ? 'camp' : 'dunes';
+  return roll < 0.5 ? 'dunes' : roll < 0.75 ? 'canyon' : 'oasis';
+};
+
+function fillDesert(B: Builder, b: Block) {
+  const { add, scatter, walkers, ring, rand } = B;
+  const cx = b.x + b.size / 2;
+  const cy = b.y + b.size / 2;
+  B.edges(b, null, ['rock', 'cactus', 'skull', 'pot'], 0.5);
+  switch (b.kind) {
+    case 'oasis':
+      ring(cx, cy, 'palm', 9, 100, 145);
+      add('well', cx + 120, cy - 120);
+      scatter(b, ['pot', 'cactus'], 6, 30);
+      walkers(b, 'camel', 3, [8, 16]);
+      walkers(b, 'person', 3);
+      break;
+    case 'canyon':
+      add('mesa', cx - 50, cy - 40, rand() * Math.PI);
+      add('boulder', cx + 100, cy + 100);
+      scatter(b, 'rock', 14);
+      scatter(b, 'cactus', 4);
+      walkers(b, 'scorpion', 4, [10, 22]);
+      walkers(b, 'lizard', 3, [16, 34]);
+      break;
+    case 'camp':
+      for (const [dx, dy] of [
+        [-90, -80],
+        [80, -90],
+        [-70, 90],
+      ] as const)
+        add('tent', cx + dx, cy + dy, rand() * Math.PI);
+      add('well', cx, cy);
+      add('jeep', cx + 100, cy + 90, rand() * Math.PI);
+      scatter(b, 'pot', 8);
+      walkers(b, 'camel', 3, [8, 16]);
+      walkers(b, 'person', 4);
+      break;
+    case 'pyramids':
+      add('pyramid', cx, cy);
+      for (const [dx, dy] of CORNERS) add('obelisk', cx + dx * 140, cy + dy * 140);
+      walkers(b, 'camel', 2, [8, 16]);
+      walkers(b, 'person', 3);
+      break;
+    case 'temple':
+      add('sphinx', cx, cy + 30);
+      add('obelisk', cx - 120, cy - 110);
+      add('obelisk', cx + 120, cy - 110);
+      scatter(b, 'pot', 8);
+      walkers(b, 'person', 5);
+      walkers(b, 'scorpion', 2, [10, 22]);
+      break;
+    case 'dunes':
+    default:
+      scatter(b, 'cactus', 8);
+      scatter(b, ['rock', 'skull', 'tumbleweed'], 16);
+      walkers(b, 'lizard', 5, [16, 34]);
+      walkers(b, 'scorpion', 6, [10, 22]);
+      break;
+  }
+}
+
+// ── Snowland ─────────────────────────────────────────────────────────────────
+
+const snowZone: Zone = (dist, roll) => {
+  if (dist < 0.3) return roll < 0.5 ? 'lake' : 'village';
+  if (dist < 0.6)
+    return roll < 0.3 ? 'village' : roll < 0.55 ? 'igloos' : roll < 0.8 ? 'firs' : 'park';
+  return roll < 0.45 ? 'firs' : roll < 0.7 ? 'igloos' : 'park';
+};
+
+function fillSnow(B: Builder, b: Block) {
+  const { add, scatter, walkers, rand } = B;
+  const cx = b.x + b.size / 2;
+  const cy = b.y + b.size / 2;
+  B.edges(b, null, ['snowball', 'snowball', 'gift', 'fir'], 0.5);
+  switch (b.kind) {
+    case 'village':
+      for (const [dx, dy] of CORNERS)
+        add('chalet', cx + dx * 85, cy + dy * 85, rand() < 0.5 ? 0 : Math.PI / 2);
+      scatter(b, 'gift', 8);
+      add('snowman', cx, cy);
+      walkers(b, 'person', 6);
+      walkers(b, 'reindeer', 2, [10, 22]);
+      break;
+    case 'igloos':
+      for (const [dx, dy] of CORNERS)
+        add('igloo', cx + dx * 80, cy + dy * 80, rand() * Math.PI * 2);
+      scatter(b, ['snowball', 'snowman'], 10);
+      walkers(b, 'penguin', 12, [8, 18]);
+      break;
+    case 'firs':
+      scatter(b, 'fir', 14, 34);
+      scatter(b, 'snowball', 8);
+      walkers(b, 'reindeer', 4, [10, 22]);
+      walkers(b, 'polarbear', 1, [8, 16]);
+      break;
+    case 'lake':
+      add('iceberg', cx, cy, rand() * Math.PI);
+      walkers(b, 'seal', 5, [6, 14]);
+      walkers(b, 'penguin', 8, [8, 18]);
+      walkers(b, 'polarbear', 2, [8, 16]);
+      break;
+    case 'park':
+    default:
+      scatter(b, 'snowman', 5, 40);
+      scatter(b, 'snowball', 22);
+      scatter(b, 'sled', 4);
+      walkers(b, 'person', 6);
+      walkers(b, 'penguin', 4, [8, 18]);
+      break;
+  }
+}
+
+// ── Space ────────────────────────────────────────────────────────────────────
+
+const spaceZone: Zone = (dist, roll) => {
+  if (dist < 0.3) return roll < 0.5 ? 'launch' : 'station';
+  if (dist < 0.6)
+    return roll < 0.3 ? 'base' : roll < 0.55 ? 'crystals' : roll < 0.8 ? 'aliens' : 'craters';
+  return roll < 0.45 ? 'craters' : roll < 0.7 ? 'crystals' : 'aliens';
+};
+
+function fillSpace(B: Builder, b: Block) {
+  const { add, scatter, walkers, ring } = B;
+  const cx = b.x + b.size / 2;
+  const cy = b.y + b.size / 2;
+  B.edges(b, null, ['crystal', 'rock', 'meteor'], 0.5);
+  switch (b.kind) {
+    case 'crystals':
+      scatter(b, 'crystal', 40);
+      walkers(b, 'alien', 4, [12, 26]);
+      break;
+    case 'aliens':
+      add('ufo', cx - 70, cy - 60);
+      add('ufo', cx + 80, cy + 70);
+      scatter(b, 'crystal', 8);
+      walkers(b, 'alien', 12, [12, 26]);
+      break;
+    case 'base':
+      add('dome', cx - 70, cy - 60);
+      add('dome', cx + 80, cy + 70);
+      add('dish', cx + 100, cy - 100);
+      walkers(b, 'rover', 3, [10, 20]);
+      walkers(b, 'astronaut', 6, [8, 18]);
+      break;
+    case 'launch':
+      add('rocket', cx, cy);
+      add('dish', cx - 120, cy + 120);
+      add('dish', cx + 120, cy - 120);
+      walkers(b, 'astronaut', 4, [8, 18]);
+      walkers(b, 'rover', 2, [10, 20]);
+      break;
+    case 'station':
+      add('station', cx, cy);
+      ring(cx, cy, 'crystal', 8, 120, 150);
+      walkers(b, 'astronaut', 4, [8, 18]);
+      walkers(b, 'alien', 2, [12, 26]);
+      break;
+    case 'craters':
+    default:
+      scatter(b, 'rock', 12);
+      scatter(b, ['crystal', 'meteor'], 12);
+      add('boulder', cx + 90, cy - 90);
+      walkers(b, 'astronaut', 4, [8, 18]);
+      walkers(b, 'alien', 3, [12, 26]);
+      break;
+  }
+}
+
 // ── World ────────────────────────────────────────────────────────────────────
 
 const WORLDS: Record<
@@ -753,6 +928,52 @@ const WORLDS: Record<
         ],
         [3, 5],
         [30, 60],
+      ),
+  },
+  desert: {
+    zone: desertZone,
+    start: 'dunes',
+    fill: fillDesert,
+    traffic: (B) =>
+      B.traffic(
+        [
+          ['jeep', 3],
+          ['camel', 3],
+          ['tumbleweed', 4],
+        ],
+        [2, 4],
+        [30, 70],
+      ),
+  },
+  snow: {
+    zone: snowZone,
+    start: 'park',
+    fill: fillSnow,
+    traffic: (B) =>
+      B.traffic(
+        [
+          ['snowmobile', 4],
+          ['sled', 3],
+          ['penguin', 2],
+          ['reindeer', 1],
+        ],
+        [2, 4],
+        [25, 70],
+      ),
+  },
+  space: {
+    zone: spaceZone,
+    start: 'craters',
+    fill: fillSpace,
+    traffic: (B) =>
+      B.traffic(
+        [
+          ['ufo', 3],
+          ['satellite', 2],
+          ['meteor', 4],
+        ],
+        [2, 4],
+        [40, 100],
       ),
   },
 };
