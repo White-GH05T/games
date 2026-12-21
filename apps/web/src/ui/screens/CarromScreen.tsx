@@ -203,14 +203,14 @@ export default function CarromScreen() {
 
       <div
         style={{ gridArea: 'msg' }}
-        className="flex min-h-11 items-center justify-center px-3 pt-1"
+        className="flex h-14 items-center justify-center overflow-hidden px-3 pt-1"
       >
         <p
-          className="rounded-full bg-black/25 px-4 py-1.5 text-center text-xs font-medium text-white shadow-inner sm:text-sm"
+          className="line-clamp-2 max-w-xl rounded-2xl bg-black/25 px-4 py-1.5 text-center text-xs leading-snug font-medium text-white shadow-inner sm:text-sm"
           aria-live="polite"
           data-testid="carrom-message"
         >
-          <span key={hud?.messageId} className="inline-block animate-[fadein_300ms_ease-out]">
+          <span key={hud?.messageId} className="animate-[fadein_300ms_ease-out]">
             {hud?.message}
           </span>
         </p>
@@ -257,7 +257,7 @@ export default function CarromScreen() {
             className="striker-rail w-full"
             aria-label="Striker position"
           />
-          <p className="text-center text-[11px] text-white/70">
+          <p className="line-clamp-2 h-8 text-center text-[11px] leading-4 text-white/70">
             {hud?.phase === 'cpu'
               ? 'Computer is thinking…'
               : hud?.blocked && playerTurn

@@ -50,6 +50,19 @@ interface Aim {
   power: number;
 }
 
+/** A disc on its way down a pocket: purely visual, the rules already count it. */
+interface Fall {
+  disc: Disc;
+  pocket: { x: number; y: number };
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  t: number;
+}
+
+const FALL_TIME = 0.8;
+
 export class CarromGame {
   private discs: Disc[] = [];
   private striker!: Disc;
@@ -60,6 +73,10 @@ export class CarromGame {
   private message = '';
   private messageId = 0;
   private shotDropped: Disc[] = [];
+  private falls: Fall[] = [];
+  /** Positions before the latest physics step, for drawing between steps. */
+  private prevX: number[] = [];
+  private prevY: number[] = [];
   private offAtShot: Record<Side, number> = { white: 0, black: 0 };
   private aim: Aim | null = null;
   private drag: { mode: 'move' } | { mode: 'aim'; startX: number; startY: number } | null = null;
@@ -111,6 +128,7 @@ export class CarromGame {
   newGame() {
     this.clearCpuTimers();
     this.discs = initialDiscs();
+    this.falls = [];
     this.striker = this.discs.find((d) => d.kind === 'striker')!;
     this.queen = { status: 'board' };
     this.winner = null;
@@ -161,6 +179,7 @@ export class CarromGame {
     if (strikerBlocked(this.discs, this.striker.x, this.striker.y)) return;
     this.offAtShot = this.offCounts();
     this.shotDropped = [];
+    this.snapshot();
     this.striker.vx = Math.cos(angle) * speed;
     this.striker.vy = Math.sin(angle) * speed;
     this.aim = null;
@@ -354,15 +373,67 @@ export class CarromGame {
       this.acc += dt;
       while (this.acc >= STEP) {
         this.acc -= STEP;
-        this.shotDropped.push(...step(this.discs));
+        this.snapshot();
+        for (const d of step(this.discs)) this.startFall(d);
       }
-      if (!isMoving(this.discs)) {
-        this.acc = 0;
-        this.endShot();
-      }
+    }
+    this.updateFalls(dt);
+    // The turn ends only once everything has stopped and every pocketed coin has dropped.
+    if (this.phase === 'moving' && !isMoving(this.discs) && this.falls.length === 0) {
+      this.acc = 0;
+      this.endShot();
     }
     this.draw();
   };
+
+  private snapshot() {
+    this.discs.forEach((d, i) => {
+      this.prevX[i] = d.x;
+      this.prevY[i] = d.y;
+    });
+  }
+
+  private startFall(d: Disc) {
+    this.shotDropped.push(d);
+    let pocket = POCKETS[0]!;
+    for (const p of POCKETS)
+      if (Math.hypot(d.x - p.x, d.y - p.y) < Math.hypot(d.x - pocket.x, d.y - pocket.y)) pocket = p;
+    // Keep the speed it arrived with (capped) so it carries on over the lip before dropping.
+    const speed = Math.hypot(d.vx, d.vy);
+    const k = speed > 520 ? 520 / speed : 1;
+    this.falls.push({ disc: d, pocket, x: d.x, y: d.y, vx: d.vx * k, vy: d.vy * k, t: 0 });
+    d.vx = 0;
+    d.vy = 0;
+  }
+
+  /** The coin is drawn into the pocket like a funnel: pulled to the centre, then sinks. */
+  private updateFalls(dt: number) {
+    if (this.falls.length === 0) return;
+    for (const f of this.falls) {
+      f.t += dt;
+      f.vx += (f.pocket.x - f.x) * 160 * dt;
+      f.vy += (f.pocket.y - f.y) * 160 * dt;
+      const damp = Math.exp(-8 * dt);
+      f.vx *= damp;
+      f.vy *= damp;
+      f.x += f.vx * dt;
+      f.y += f.vy * dt;
+      const dx = f.x - f.pocket.x;
+      const dy = f.y - f.pocket.y;
+      const dist = Math.hypot(dx, dy);
+      const room = POCKET_R - f.disc.r * 0.35;
+      if (dist > room) {
+        f.x = f.pocket.x + (dx / dist) * room;
+        f.y = f.pocket.y + (dy / dist) * room;
+      }
+    }
+    this.falls = this.falls.filter((f) => {
+      if (f.t < FALL_TIME) return true;
+      f.disc.x = f.pocket.x;
+      f.disc.y = f.pocket.y;
+      return false;
+    });
+  }
 
   private resize() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -375,7 +446,7 @@ export class CarromGame {
     this.originX = (w - BOARD * this.scale) / 2;
     this.originY = (h - BOARD * this.scale) / 2;
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    this.surface = null;
+    // The board art is painted once at a fixed resolution and scaled, so a resize never repaints it.
   }
 
   private draw() {
@@ -387,6 +458,7 @@ export class CarromGame {
     ctx.translate(this.originX, this.originY);
     ctx.scale(this.scale, this.scale);
     this.drawBoard();
+    this.drawFalls();
     this.drawDiscs();
     this.drawAim();
     ctx.restore();
@@ -413,14 +485,23 @@ export class CarromGame {
 
   private drawDiscs() {
     const { ctx } = this;
-    for (const d of this.discs) {
-      if (d.pocketed) continue;
+    // Between physics steps, draw each disc part-way along its path so motion stays even.
+    const moving = this.phase === 'moving';
+    const a = moving ? Math.min(1, this.acc / STEP) : 1;
+    this.discs.forEach((d, i) => {
+      if (d.pocketed) return;
+      const px = this.prevX[i];
+      const py = this.prevY[i];
+      const at =
+        moving && px !== undefined && py !== undefined
+          ? { ...d, x: px + (d.x - px) * a, y: py + (d.y - py) * a }
+          : d;
       drawDisc(
         ctx,
-        d,
+        at,
         d.kind === 'striker' && this.phase === 'aim' && strikerBlocked(this.discs, d.x, d.y),
       );
-    }
+    });
     // Glow under the striker on the shooter's turn.
     if (this.phase === 'aim' && this.turn === PLAYER) {
       const s = this.striker;
@@ -430,6 +511,24 @@ export class CarromGame {
       ctx.beginPath();
       ctx.arc(s.x, s.y, STRIKER_R + 6, 0, Math.PI * 2);
       ctx.stroke();
+    }
+  }
+
+  private drawFalls() {
+    const { ctx } = this;
+    for (const f of this.falls) {
+      const u = Math.min(1, f.t / FALL_TIME);
+      const sink = u * u * (3 - 2 * u);
+      ctx.save();
+      // Only what is over the hole can disappear into it.
+      ctx.beginPath();
+      ctx.arc(f.pocket.x, f.pocket.y, POCKET_R + f.disc.r * (1 - sink) * 1.2, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.globalAlpha = u > 0.75 ? 1 - (u - 0.75) / 0.25 : 1;
+      ctx.translate(f.x, f.y);
+      ctx.scale(1 - sink * 0.45, 1 - sink * 0.45);
+      drawDisc(ctx, { ...f.disc, x: 0, y: 0 }, false, sink);
+      ctx.restore();
     }
   }
 
@@ -486,19 +585,32 @@ const DISC_LOOK: Record<
 };
 
 /** Draws a coin or the striker as a glossy disc with a visible edge (thickness). */
-function drawDisc(ctx: CanvasRenderingContext2D, d: Disc, blocked: boolean) {
+function drawDisc(ctx: CanvasRenderingContext2D, d: Disc, blocked: boolean, sink = 0) {
   const thick = d.kind === 'striker' ? 4.5 : 3.5;
-  // Contact shadow.
-  ctx.fillStyle = 'rgba(40,15,0,0.35)';
-  ctx.beginPath();
-  ctx.ellipse(d.x + 2, d.y + thick + 3, d.r * 1.02, d.r * 0.98, 0, 0, Math.PI * 2);
-  ctx.fill();
+  // Contact shadow (gone once the disc is dropping into a pocket).
+  if (sink === 0) {
+    ctx.fillStyle = 'rgba(40,15,0,0.35)';
+    ctx.beginPath();
+    ctx.ellipse(d.x + 2, d.y + thick + 3, d.r * 1.02, d.r * 0.98, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   if (d.kind === 'striker') {
     drawStriker(ctx, d, blocked, thick);
-    return;
+  } else {
+    drawCoin(ctx, d, thick);
   }
-  const look = DISC_LOOK[d.kind];
+  // Falling into the dark pocket.
+  if (sink > 0) {
+    ctx.fillStyle = `rgba(0,0,0,${Math.min(0.92, sink * 1.1)})`;
+    ctx.beginPath();
+    ctx.arc(d.x, d.y + thick / 2, d.r + thick, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function drawCoin(ctx: CanvasRenderingContext2D, d: Disc, thick: number) {
+  const look = DISC_LOOK[d.kind === 'striker' ? 'white' : d.kind];
   // Edge.
   ctx.fillStyle = look.side;
   ctx.beginPath();
