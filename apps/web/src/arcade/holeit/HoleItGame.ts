@@ -1,6 +1,15 @@
 import { Engine } from '@babylonjs/core/Engines/engine';
 import { CityScene } from './CityScene';
-import { ROUND_SECONDS, START_RADIUS, canSwallow, grow, sizeLevel, speedFor } from './hole';
+import { START_RADIUS, canSwallow, grow, sizeLevel, speedFor } from './hole';
+import {
+  loadProgress,
+  recordStage,
+  saveProgress,
+  stage,
+  starsFor,
+  timeBonus,
+  type StageProgress,
+} from './stages';
 import { CELL, ROAD, WORLD, generateCity, type CityObject } from './world';
 
 export type HolePhase = 'ready' | 'playing' | 'paused' | 'over';
@@ -15,6 +24,13 @@ export interface HoleHud {
   devoured: number;
   best: number;
   newBest: boolean;
+  /** Current stage number, its time limit and its devour target (0–1). */
+  stage: number;
+  seconds: number;
+  target: number;
+  /** Stars earned when the stage ended (0 = not cleared). */
+  stars: number;
+  progress: StageProgress;
 }
 
 interface Falling {
@@ -52,7 +68,10 @@ export class HoleItGame {
   private hole = { x: 0, y: 0, r: START_RADIUS, targetR: START_RADIUS };
   private cam = { x: 0, y: 0, dist: cameraDistance(START_RADIUS) };
   private phase: HolePhase = 'ready';
-  private timeLeft = ROUND_SECONDS;
+  private progress = loadProgress();
+  private stageN = this.progress.unlocked;
+  private timeLeft = stage(this.stageN).seconds;
+  private stars = 0;
   private score = 0;
   private eaten = 0;
   private best = readBest();
@@ -127,7 +146,7 @@ export class HoleItGame {
 
   /** Builds a fresh city and waits on the start screen. */
   reset() {
-    const city = generateCity(Math.floor(Math.random() * 1e9));
+    const city = generateCity(stage(this.stageN).seed);
     this.city?.dispose();
     this.city = new CityScene(this.engine, city);
     this.standing = city.objects.slice();
@@ -142,12 +161,21 @@ export class HoleItGame {
       targetR: START_RADIUS,
     };
     this.cam = { x: this.hole.x, y: this.hole.y, dist: cameraDistance(START_RADIUS) };
-    this.timeLeft = ROUND_SECONDS;
+    this.timeLeft = stage(this.stageN).seconds;
+    this.stars = 0;
     this.score = 0;
     this.eaten = 0;
     this.newBest = false;
     this.phase = 'ready';
     this.emit();
+  }
+
+  /** Picks a stage on the start or end screen (only stages already unlocked). */
+  selectStage(n: number) {
+    if (this.phase === 'playing' || this.phase === 'paused') return;
+    if (n < 1 || n > this.progress.unlocked) return;
+    this.stageN = n;
+    this.reset();
   }
 
   start() {
@@ -173,6 +201,11 @@ export class HoleItGame {
       devoured: this.score / this.totalPoints,
       best: this.best,
       newBest: this.newBest,
+      stage: this.stageN,
+      seconds: stage(this.stageN).seconds,
+      target: stage(this.stageN).target,
+      stars: this.stars,
+      progress: this.progress,
     });
   }
 
@@ -333,8 +366,10 @@ export class HoleItGame {
         hole.targetR = grow(hole.targetR, f.obj.r);
         this.score += f.obj.points;
         this.eaten++;
+        const bonus = timeBonus(f.obj.points);
+        this.timeLeft += bonus;
         if (f.obj.points >= 20) {
-          this.popup(`+${f.obj.points}`);
+          this.popup(bonus > 0 ? `+${f.obj.points}  ⏱+${bonus}s` : `+${f.obj.points}`);
           this.shake = Math.min(1, this.shake + f.obj.points / 250);
         }
       } else city.fallObject(f.obj, f.t, f.sx, f.sy, hole.x, hole.y, hole.r);
@@ -346,6 +381,9 @@ export class HoleItGame {
     if (this.timeLeft <= 0) {
       this.timeLeft = 0;
       this.phase = 'over';
+      this.stars = starsFor(stage(this.stageN), this.score / this.totalPoints);
+      this.progress = recordStage(this.progress, this.stageN, this.stars);
+      saveProgress(this.progress);
       if (this.score > this.best) {
         this.best = this.score;
         this.newBest = true;

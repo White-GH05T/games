@@ -1,0 +1,529 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  CATEGORY_INFO,
+  FORGE,
+  FORGE_IDS,
+  MAX_WEAPON_LEVEL,
+  STAT_BOOSTS,
+  WEAPONS,
+  forgeCost,
+  weaponStats,
+  type WeaponId,
+} from '../../arcade/sticky/content';
+import { StickyGame, type StickyHud } from '../../arcade/sticky/StickyGame';
+import type { Choice } from '../../arcade/sticky/world';
+import { useApp } from '../../state/appStore';
+
+function formatTime(seconds: number) {
+  const s = Math.floor(seconds);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+/** What a weapon card says it will do at `level`. */
+function upgradeText(id: WeaponId, level: number): string {
+  if (level <= 1) return WEAPONS[id].blurb;
+  const a = weaponStats(id, level - 1);
+  const b = weaponStats(id, level);
+  const parts: string[] = [];
+  if (b.damage > a.damage)
+    parts.push(`+${Math.round(((b.damage - a.damage) / a.damage) * 100)}% damage`);
+  if (b.count > a.count) parts.push(`+${b.count - a.count} ${id === 'orbs' ? 'orb' : 'hit'}`);
+  if (b.cooldown < a.cooldown) parts.push('faster');
+  if (b.area > a.area) parts.push('bigger');
+  if (b.pierce > a.pierce && b.pierce < 50) parts.push('pierces more');
+  if (b.duration > a.duration && id === 'vortex') parts.push('lasts longer');
+  return parts.join(', ') || 'Stronger.';
+}
+
+function choiceView(c: Choice) {
+  switch (c.type) {
+    case 'weapon': {
+      const w = WEAPONS[c.id];
+      const cat = CATEGORY_INFO[w.category];
+      return {
+        icon: w.icon,
+        title: w.name,
+        tag: c.isNew ? `New ${cat.label.toLowerCase()}` : `Level ${c.level - 1} → ${c.level}`,
+        color: cat.color,
+        text: upgradeText(c.id, c.level),
+        isNew: c.isNew,
+      };
+    }
+    case 'stat': {
+      const s = STAT_BOOSTS[c.id];
+      return {
+        icon: s.icon,
+        title: s.name,
+        tag: `Upgrade ${c.level}/${s.max}`,
+        color: '#ff9bd0',
+        text: s.blurb,
+        isNew: false,
+      };
+    }
+    case 'heal':
+      return {
+        icon: '🍗',
+        title: 'Feast',
+        tag: 'Recover',
+        color: '#ff6b9a',
+        text: `Heal ${c.amount} health.`,
+        isNew: false,
+      };
+    case 'gold':
+      return {
+        icon: '🪙',
+        title: 'Gold pouch',
+        tag: 'Treasure',
+        color: '#ffd84d',
+        text: `+${c.amount} gold.`,
+        isNew: false,
+      };
+  }
+}
+
+function Bar({
+  value,
+  max,
+  from,
+  to,
+  label,
+  testId,
+}: {
+  value: number;
+  max: number;
+  from: string;
+  to: string;
+  label: ReactNode;
+  testId?: string;
+}) {
+  const pct = Math.max(0, Math.min(100, (value / Math.max(1, max)) * 100));
+  return (
+    <div className="relative h-4 overflow-hidden rounded-full border-2 border-white/25 bg-black/45 shadow-inner sm:h-5">
+      <div
+        className="h-full rounded-full transition-[width] duration-150"
+        style={{ width: `${pct}%`, background: `linear-gradient(90deg, ${from}, ${to})` }}
+      />
+      <span
+        className="absolute inset-0 grid place-items-center text-[10px] leading-none font-extrabold text-white [text-shadow:0_1px_2px_#000] sm:text-xs"
+        data-testid={testId}
+      >
+        {label}
+      </span>
+    </div>
+  );
+}
+
+function Pill({ children, testId }: { children: ReactNode; testId?: string }) {
+  return (
+    <div
+      className="flex items-center gap-1 rounded-full border-2 border-white/20 bg-black/45 px-2.5 py-0.5 text-sm font-extrabold text-white tabular-nums backdrop-blur sm:px-3 sm:text-base"
+      data-testid={testId}
+    >
+      {children}
+    </div>
+  );
+}
+
+function GlowButton({
+  children,
+  onClick,
+  tone = 'pink',
+  label,
+  autoFocus,
+}: {
+  children: ReactNode;
+  onClick: () => void;
+  tone?: 'pink' | 'cyan' | 'plain';
+  label?: string;
+  autoFocus?: boolean;
+}) {
+  const tones = {
+    pink: 'bg-gradient-to-b from-[#ff6bd6] to-[#c2189a] shadow-[0_5px_0_#7a0f62,0_0_24px_rgba(255,107,214,0.55)]',
+    cyan: 'bg-gradient-to-b from-[#5fe8ff] to-[#1f8fd6] shadow-[0_5px_0_#125a8a,0_0_24px_rgba(95,232,255,0.5)]',
+    plain: 'bg-white/15 shadow-[0_4px_0_rgba(0,0,0,0.35)]',
+  };
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={label}
+      autoFocus={autoFocus}
+      className={`rounded-2xl px-6 py-3 font-display text-lg font-extrabold tracking-wide text-white uppercase transition-transform active:translate-y-1 ${tones[tone]}`}
+    >
+      {children}
+    </button>
+  );
+}
+
+function Forge({
+  hud,
+  onBuy,
+}: {
+  hud: StickyHud;
+  onBuy: (id: (typeof FORGE_IDS)[number]) => void;
+}) {
+  return (
+    <div className="w-full">
+      <div className="mb-2 flex items-center justify-between">
+        <h2 className="font-display text-lg font-bold text-[#ffd84d]">The Forge</h2>
+        <span
+          className="rounded-full bg-black/40 px-3 py-0.5 text-sm font-extrabold text-[#ffd84d]"
+          data-testid="sticky-bank"
+        >
+          🪙 {hud.save.gold}
+        </span>
+      </div>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+        {FORGE_IDS.map((id) => {
+          const def = FORGE[id];
+          const level = hud.save.forge[id];
+          const maxed = level >= def.max;
+          const cost = forgeCost(id, level);
+          const afford = hud.save.gold >= cost;
+          return (
+            <button
+              key={id}
+              type="button"
+              disabled={maxed || !afford}
+              onClick={() => onBuy(id)}
+              className="flex flex-col items-start gap-0.5 rounded-xl border-2 border-white/15 bg-white/10 p-2 text-left transition-colors enabled:hover:bg-white/20 disabled:opacity-60"
+              aria-label={`Buy ${def.name}`}
+            >
+              <span className="flex w-full items-center justify-between text-sm font-bold text-white">
+                <span>
+                  {def.icon} {def.name}
+                </span>
+                <span className="text-[10px] text-white/60">
+                  {level}/{def.max}
+                </span>
+              </span>
+              <span className="text-[11px] leading-tight text-white/70">{def.blurb}</span>
+              <span
+                className={`text-xs font-extrabold ${maxed ? 'text-[#7dffb2]' : afford ? 'text-[#ffd84d]' : 'text-white/50'}`}
+              >
+                {maxed ? 'Maxed' : `🪙 ${cost}`}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function Overlay({ children }: { children: ReactNode }) {
+  return (
+    <div className="safe-area absolute inset-0 z-20 grid place-items-center overflow-y-auto bg-[#12082b]/70 p-3 backdrop-blur-sm">
+      <div className="sticky-pop flex w-full max-w-xl flex-col items-center gap-4 rounded-3xl border-2 border-white/15 bg-gradient-to-b from-[#3b1a7a]/95 to-[#1d0d44]/95 p-5 text-center shadow-[0_0_60px_rgba(177,92,255,0.45)] sm:p-7">
+        {children}
+      </div>
+    </div>
+  );
+}
+
+export default function StickyScreen() {
+  const goTo = useApp((s) => s.goTo);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const gameRef = useRef<StickyGame | null>(null);
+  const [hud, setHud] = useState<StickyHud | null>(null);
+  const [touch] = useState(() => window.matchMedia('(pointer: coarse)').matches);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const game = new StickyGame(canvas, setHud);
+    gameRef.current = game;
+    return () => {
+      game.dispose();
+      gameRef.current = null;
+    };
+  }, []);
+
+  // 1/2/3 pick a level-up card, Enter claims treasure.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const g = gameRef.current;
+      if (!g || !hud) return;
+      if (hud.phase === 'levelup' && ['1', '2', '3'].includes(e.key)) g.choose(Number(e.key) - 1);
+      if (hud.phase === 'treasure' && e.key === 'Enter') g.claimTreasure();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [hud]);
+
+  const game = () => gameRef.current;
+  const inRun = hud && hud.phase !== 'ready' && hud.phase !== 'over';
+
+  return (
+    <div className="relative h-full overflow-hidden bg-[#1a0f3d]" data-testid="sticky-screen">
+      <div className="absolute inset-0">
+        <canvas
+          ref={canvasRef}
+          tabIndex={0}
+          className="block h-full w-full touch-none outline-none"
+          aria-label="Sticky Fight arena. Move with WASD or the arrow keys, or drag anywhere on touch screens. Space dashes. Your weapons attack on their own."
+          data-testid="sticky-canvas"
+        />
+      </div>
+
+      {inRun ? (
+        <div className="safe-area pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-col gap-1.5 p-2 sm:p-3">
+          <div className="flex items-center gap-2">
+            <div className="pointer-events-auto flex gap-1.5">
+              <button
+                type="button"
+                onClick={() => goTo('menu')}
+                aria-label="Back to games"
+                className="grid h-9 w-9 place-items-center rounded-full bg-black/45 text-lg text-white backdrop-blur"
+              >
+                ←
+              </button>
+              <button
+                type="button"
+                onClick={() => game()?.togglePause()}
+                aria-label={hud.phase === 'paused' ? 'Resume' : 'Pause'}
+                className="grid h-9 w-9 place-items-center rounded-full bg-black/45 text-sm text-white backdrop-blur"
+              >
+                {hud.phase === 'paused' ? '▶' : '❚❚'}
+              </button>
+            </div>
+            <div className="flex flex-1 justify-center">
+              <Pill testId="sticky-time">⏱ {formatTime(hud.time)}</Pill>
+            </div>
+            <Pill testId="sticky-kills">💀 {hud.kills}</Pill>
+            <Pill>🪙 {hud.gold}</Pill>
+          </div>
+          <Bar
+            value={hud.hp}
+            max={hud.maxHp}
+            from="#ff3b6b"
+            to="#ff8fb0"
+            label={`❤ ${Math.ceil(hud.hp)} / ${Math.round(hud.maxHp)}`}
+            testId="sticky-hp"
+          />
+          <Bar
+            value={hud.xp}
+            max={hud.xpNeeded}
+            from="#3be8ff"
+            to="#b15cff"
+            label={`LEVEL ${hud.level}`}
+            testId="sticky-level"
+          />
+          <div className="flex flex-wrap gap-1">
+            {hud.weapons.map((w) => (
+              <div
+                key={w.id}
+                className="flex items-center gap-1 rounded-lg border border-white/20 bg-black/45 px-1.5 py-0.5 backdrop-blur"
+                title={WEAPONS[w.id].name}
+                style={{ boxShadow: `0 0 10px ${CATEGORY_INFO[WEAPONS[w.id].category].color}55` }}
+              >
+                <span className="text-sm leading-none">{WEAPONS[w.id].icon}</span>
+                <span className="flex gap-px">
+                  {Array.from({ length: MAX_WEAPON_LEVEL }, (_, i) => (
+                    <span
+                      key={i}
+                      className="h-2.5 w-1 rounded-sm"
+                      style={{
+                        background:
+                          i < w.level
+                            ? CATEGORY_INFO[WEAPONS[w.id].category].color
+                            : 'rgba(255,255,255,0.18)',
+                      }}
+                    />
+                  ))}
+                </span>
+              </div>
+            ))}
+          </div>
+          {hud.boss !== null ? (
+            <div className="mx-auto w-full max-w-md">
+              <Bar value={hud.boss} max={1} from="#ff2e97" to="#ffd84d" label="👑 WARLORD" />
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {hud?.phase === 'playing' ? (
+        <button
+          type="button"
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            game()?.dash();
+          }}
+          aria-label="Dash"
+          className="absolute right-4 z-10 grid h-20 w-20 place-items-center rounded-full border-4 border-white/40 font-display text-sm font-extrabold text-white uppercase sm:h-16 sm:w-16"
+          style={{
+            bottom: 'calc(env(safe-area-inset-bottom) + 1.5rem)',
+            background: `conic-gradient(#5fe8ff ${hud.dash * 360}deg, rgba(0,0,0,0.45) 0deg)`,
+            opacity: hud.dash >= 1 ? 1 : 0.7,
+          }}
+        >
+          <span className="grid h-full w-full place-items-center rounded-full bg-[#1d0d44]/70">
+            Dash
+          </span>
+        </button>
+      ) : null}
+
+      {hud?.phase === 'ready' ? (
+        <Overlay>
+          <h1 className="sticky-title font-display text-5xl font-black tracking-tight sm:text-6xl">
+            Sticky Fight
+          </h1>
+          <p className="max-w-md text-sm text-white/80">
+            One stick fighter against an endless horde. Your weapons strike on their own — keep
+            moving, grab glowing energy to level up, and crack open treasure chests for ancient
+            blades, modern guns, magic and supernatural powers. No time limit: how long can you
+            last?
+          </p>
+          <GlowButton onClick={() => game()?.start()} label="Start fighting" autoFocus={!touch}>
+            ⚔️ Fight!
+          </GlowButton>
+          <p className="text-xs text-white/60">
+            {touch
+              ? 'Drag anywhere to move. Tap Dash to slip through the crowd.'
+              : 'Move with WASD or arrow keys · Space to dash · Esc to pause'}
+          </p>
+          {hud.save.bestTime > 0 ? (
+            <p className="text-xs font-bold text-[#ffd84d]">
+              Best: survived {formatTime(hud.save.bestTime)} · {hud.save.bestKills} kills
+            </p>
+          ) : null}
+          <Forge hud={hud} onBuy={(id) => game()?.buy(id)} />
+          <button
+            type="button"
+            className="text-sm text-white/60 underline"
+            onClick={() => goTo('menu')}
+          >
+            Back to games
+          </button>
+        </Overlay>
+      ) : null}
+
+      {hud?.phase === 'paused' ? (
+        <Overlay>
+          <h2 className="font-display text-4xl font-black text-white">Paused</h2>
+          <div className="flex flex-wrap justify-center gap-3">
+            <GlowButton onClick={() => game()?.togglePause()} tone="cyan" autoFocus={!touch}>
+              Resume
+            </GlowButton>
+            <GlowButton onClick={() => goTo('menu')} tone="plain">
+              Quit
+            </GlowButton>
+          </div>
+        </Overlay>
+      ) : null}
+
+      {hud?.phase === 'levelup' && hud.choices ? (
+        <Overlay>
+          <h2 className="sticky-title font-display text-4xl font-black sm:text-5xl">Level up!</h2>
+          <p className="-mt-2 text-sm text-white/70">Choose one power-up</p>
+          <div className="grid w-full gap-2.5">
+            {hud.choices.map((c, i) => {
+              const v = choiceView(c);
+              return (
+                <button
+                  key={`${c.type}-${'id' in c ? c.id : i}`}
+                  type="button"
+                  onClick={() => game()?.choose(i)}
+                  className="group flex items-center gap-3 rounded-2xl border-2 bg-black/30 p-3 text-left transition-transform hover:scale-[1.02] active:scale-[0.98]"
+                  style={{ borderColor: v.color, boxShadow: `0 0 18px ${v.color}55` }}
+                  data-testid="sticky-choice"
+                >
+                  <span
+                    className="grid h-12 w-12 shrink-0 place-items-center rounded-xl text-2xl"
+                    style={{ background: `${v.color}33` }}
+                  >
+                    {v.icon}
+                  </span>
+                  <span className="flex min-w-0 flex-col">
+                    <span className="flex items-center gap-2">
+                      <span className="font-display text-base font-extrabold text-white">
+                        {v.title}
+                      </span>
+                      {v.isNew ? (
+                        <span className="rounded-full bg-[#ffd84d] px-1.5 text-[10px] font-black text-[#5a2a00]">
+                          NEW!
+                        </span>
+                      ) : null}
+                    </span>
+                    <span className="text-[11px] font-bold uppercase" style={{ color: v.color }}>
+                      {v.tag}
+                    </span>
+                    <span className="text-xs text-white/75">{v.text}</span>
+                  </span>
+                  <span className="ml-auto hidden text-xs text-white/40 sm:block">{i + 1}</span>
+                </button>
+              );
+            })}
+          </div>
+        </Overlay>
+      ) : null}
+
+      {hud?.phase === 'treasure' && hud.treasure ? (
+        <Overlay>
+          <div className="sticky-chest text-6xl">{hud.treasure.boss ? '👑' : '🎁'}</div>
+          <h2 className="sticky-title font-display text-4xl font-black">
+            {hud.treasure.boss ? 'Legendary treasure!' : 'Treasure!'}
+          </h2>
+          <div className="grid w-full gap-2">
+            {hud.treasure.rewards.map((c, i) => {
+              const v = choiceView(c);
+              return (
+                <div
+                  key={i}
+                  className="flex items-center gap-3 rounded-2xl border-2 bg-black/30 p-3 text-left"
+                  style={{ borderColor: v.color, boxShadow: `0 0 18px ${v.color}66` }}
+                >
+                  <span className="text-3xl">{v.icon}</span>
+                  <span className="flex flex-col">
+                    <span className="font-display font-extrabold text-white">{v.title}</span>
+                    <span className="text-[11px] font-bold uppercase" style={{ color: v.color }}>
+                      {v.tag}
+                    </span>
+                    <span className="text-xs text-white/75">{v.text}</span>
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+          <p className="font-extrabold text-[#ffd84d]">+{hud.treasure.gold} gold</p>
+          <GlowButton onClick={() => game()?.claimTreasure()} autoFocus={!touch}>
+            Claim
+          </GlowButton>
+        </Overlay>
+      ) : null}
+
+      {hud?.phase === 'over' ? (
+        <Overlay>
+          <h2 className="font-display text-4xl font-black text-white">
+            {hud.newBest ? '🏆 New record!' : 'You fell!'}
+          </h2>
+          <div className="grid w-full grid-cols-2 gap-2 sm:grid-cols-4">
+            {[
+              ['Survived', formatTime(hud.time)],
+              ['Kills', String(hud.kills)],
+              ['Level', String(hud.level)],
+              ['Gold earned', `🪙 ${hud.earned}`],
+            ].map(([label, value]) => (
+              <div key={label} className="rounded-xl bg-black/30 p-2">
+                <div className="text-[10px] tracking-wide text-white/60 uppercase">{label}</div>
+                <div className="font-display text-xl font-extrabold text-white">{value}</div>
+              </div>
+            ))}
+          </div>
+          <GlowButton onClick={() => game()?.start()} autoFocus={!touch}>
+            Fight again
+          </GlowButton>
+          <Forge hud={hud} onBuy={(id) => game()?.buy(id)} />
+          <button
+            type="button"
+            className="text-sm text-white/60 underline"
+            onClick={() => goTo('menu')}
+          >
+            Back to games
+          </button>
+        </Overlay>
+      ) : null}
+    </div>
+  );
+}

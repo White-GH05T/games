@@ -194,3 +194,61 @@
     }
   }
 }
+
+/* ── Sticky Fight ─────────────────────────────────────────────────────────── */
+.sticky-stick {
+  display: none;
+  position: absolute;
+  left: -60px;
+  top: -60px;
+  z-index: 5;
+  width: 120px;
+  height: 120px;
+  border-radius: 50%;
+  border: 3px solid rgb(95 232 255 / 0.6);
+  background: radial-gradient(circle, rgb(95 232 255 / 0.12), rgb(177 92 255 / 0.18));
+  box-shadow: 0 0 24px rgb(95 232 255 / 0.35);
+  pointer-events: none;
+}
+.sticky-knob {
+  position: absolute;
+  left: 36px;
+  top: 36px;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #ffffff, #5fe8ff 55%, #1f8fd6);
+  box-shadow: 0 0 16px rgb(95 232 255 / 0.8);
+}
+.sticky-title {
+  background: linear-gradient(180deg, #fff6a8 0%, #ffd84d 35%, #ff6bd6 70%, #b15cff 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 3px 0 #3b0a5e) drop-shadow(0 0 18px rgb(255 107 214 / 0.55));
+}
+.sticky-pop {
+  animation: sticky-pop 260ms cubic-bezier(0.2, 1.4, 0.4, 1) both;
+}
+@keyframes sticky-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+.sticky-chest {
+  animation: sticky-chest 900ms ease-in-out infinite alternate;
+  filter: drop-shadow(0 0 22px rgb(255 216 77 / 0.8));
+}
+@keyframes sticky-chest {
+  from {
+    transform: translateY(0) rotate(-6deg) scale(1);
+  }
+  to {
+    transform: translateY(-8px) rotate(6deg) scale(1.08);
+  }
+}

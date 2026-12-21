@@ -1,0 +1,387 @@
+import { weaponStats, type ForgeId, type StatId, type WeaponId } from './content';
+import { buyForge, loadSave, startingStats, writeSave, type StickySave } from './meta';
+import { StickyRenderer, type Quality } from './render';
+import { STEP, World, type Choice, type Treasure } from './world';
+
+export type StickyPhase = 'ready' | 'playing' | 'paused' | 'levelup' | 'treasure' | 'over';
+
+export interface StickyHud {
+  phase: StickyPhase;
+  hp: number;
+  maxHp: number;
+  xp: number;
+  xpNeeded: number;
+  level: number;
+  time: number;
+  kills: number;
+  /** Gold picked up this run. */
+  gold: number;
+  weapons: { id: WeaponId; level: number; cooldown: number }[];
+  statLevels: Record<StatId, number>;
+  choices: Choice[] | null;
+  treasure: Treasure | null;
+  /** Boss health 0..1, or null when no boss is on the field. */
+  boss: number | null;
+  /** 0..1, how charged the dash is. */
+  dash: number;
+  save: StickySave;
+  /** Gold banked at the end of the last run. */
+  earned: number;
+  newBest: boolean;
+  revived: boolean;
+  enemies: number;
+  quality: Quality;
+}
+
+const MAX_STEPS_PER_FRAME = 4;
+
+export class StickyGame {
+  private world: World;
+  private readonly renderer: StickyRenderer;
+  private readonly ctx: CanvasRenderingContext2D;
+  private phase: StickyPhase = 'ready';
+  private save: StickySave = loadSave();
+  private earned = 0;
+  private newBest = false;
+  private raf = 0;
+  private last = 0;
+  private acc = 0;
+  private time = 0;
+  private camX = 0;
+  private camY = 0;
+  private zoom = 1;
+  private w = 1;
+  private h = 1;
+  private lastHud = 0;
+  private frameMs = 16;
+  private slowFrames = 0;
+  private fastFrames = 0;
+  private readonly keys = new Set<string>();
+  private stick: { id: number; ox: number; oy: number; x: number; y: number } | null = null;
+  private readonly stickEl: HTMLDivElement;
+  private readonly knobEl: HTMLDivElement;
+  private readonly resizeObserver: ResizeObserver;
+
+  constructor(
+    private readonly canvas: HTMLCanvasElement,
+    private readonly onHud: (hud: StickyHud) => void,
+  ) {
+    const ctx = canvas.getContext('2d', { alpha: false });
+    if (!ctx) throw new Error('Canvas 2D is not available');
+    this.ctx = ctx;
+    this.renderer = new StickyRenderer(ctx);
+    this.world = this.newWorld();
+
+    // On-screen joystick, shown wherever a finger (or mouse) goes down.
+    this.stickEl = document.createElement('div');
+    this.stickEl.className = 'sticky-stick';
+    this.knobEl = document.createElement('div');
+    this.knobEl.className = 'sticky-knob';
+    this.stickEl.appendChild(this.knobEl);
+    canvas.parentElement?.appendChild(this.stickEl);
+
+    canvas.addEventListener('pointerdown', this.onPointerDown);
+    canvas.addEventListener('pointermove', this.onPointerMove);
+    canvas.addEventListener('pointerup', this.onPointerUp);
+    canvas.addEventListener('pointercancel', this.onPointerUp);
+    window.addEventListener('keydown', this.onKeyDown);
+    window.addEventListener('keyup', this.onKeyUp);
+    window.addEventListener('blur', this.onBlur);
+    document.addEventListener('visibilitychange', this.onVisibility);
+    this.resizeObserver = new ResizeObserver(() => this.resize());
+    this.resizeObserver.observe(canvas);
+    this.resize();
+    this.emit(true);
+    this.raf = requestAnimationFrame(this.frame);
+  }
+
+  dispose() {
+    cancelAnimationFrame(this.raf);
+    this.resizeObserver.disconnect();
+    this.canvas.removeEventListener('pointerdown', this.onPointerDown);
+    this.canvas.removeEventListener('pointermove', this.onPointerMove);
+    this.canvas.removeEventListener('pointerup', this.onPointerUp);
+    this.canvas.removeEventListener('pointercancel', this.onPointerUp);
+    window.removeEventListener('keydown', this.onKeyDown);
+    window.removeEventListener('keyup', this.onKeyUp);
+    window.removeEventListener('blur', this.onBlur);
+    document.removeEventListener('visibilitychange', this.onVisibility);
+    this.stickEl.remove();
+  }
+
+  // ── Commands from the screen ───────────────────────────────────────────────
+
+  start() {
+    this.world = this.newWorld();
+    this.camX = 0;
+    this.camY = 0;
+    this.acc = 0;
+    this.earned = 0;
+    this.newBest = false;
+    this.phase = 'playing';
+    this.canvas.focus();
+    this.emit(true);
+  }
+
+  togglePause() {
+    if (this.phase === 'playing') this.phase = 'paused';
+    else if (this.phase === 'paused') {
+      this.phase = 'playing';
+      this.last = 0;
+    }
+    this.emit(true);
+  }
+
+  choose(index: number) {
+    if (this.phase !== 'levelup') return;
+    this.world.choose(index);
+    this.afterChoice();
+  }
+
+  claimTreasure() {
+    if (this.phase !== 'treasure') return;
+    this.world.claimTreasure();
+    this.afterChoice();
+  }
+
+  dash() {
+    if (this.phase === 'playing') this.world.dash();
+  }
+
+  buy(id: ForgeId) {
+    if (this.phase === 'playing') return;
+    if (buyForge(this.save, id)) {
+      writeSave(this.save);
+      this.emit(true);
+    }
+  }
+
+  // ── Internals ──────────────────────────────────────────────────────────────
+
+  private newWorld() {
+    const world = new World({
+      seed: (Date.now() ^ Math.floor(Math.random() * 1e9)) >>> 0,
+      stats: startingStats(this.save),
+      revive: this.save.forge.revive > 0,
+    });
+    this.applyView(world);
+    return world;
+  }
+
+  private afterChoice() {
+    this.last = 0;
+    // More level-ups may be queued; the world rolls them on its next step.
+    this.world.step(0);
+    this.syncPhase();
+    this.emit(true);
+  }
+
+  private syncPhase() {
+    const w = this.world;
+    if (w.dead) {
+      if (this.phase !== 'over') this.finishRun();
+      return;
+    }
+    if (w.treasure) this.phase = 'treasure';
+    else if (w.choices) this.phase = 'levelup';
+    else if (this.phase === 'levelup' || this.phase === 'treasure') this.phase = 'playing';
+  }
+
+  private finishRun() {
+    const w = this.world;
+    this.phase = 'over';
+    this.earned = w.gold + Math.floor(w.t / 6) + Math.floor(w.kills / 20);
+    this.save.gold += this.earned;
+    this.newBest = w.t > this.save.bestTime;
+    this.save.bestTime = Math.max(this.save.bestTime, w.t);
+    this.save.bestKills = Math.max(this.save.bestKills, w.kills);
+    writeSave(this.save);
+    this.stick = null;
+    this.stickEl.style.display = 'none';
+  }
+
+  private readonly frame = (now: number) => {
+    this.raf = requestAnimationFrame(this.frame);
+    const dt = this.last ? Math.min(0.1, (now - this.last) / 1000) : 0;
+    this.last = now;
+    this.time += dt;
+    const t0 = performance.now();
+
+    const phaseBefore = this.phase;
+    if (this.phase === 'playing') {
+      this.readInput();
+      this.acc += dt;
+      let steps = 0;
+      while (this.acc >= STEP && steps < MAX_STEPS_PER_FRAME) {
+        this.world.step(STEP);
+        this.acc -= STEP;
+        steps++;
+        if (this.world.paused) break;
+      }
+      // If the device can't keep up, slow the game down instead of piling up work.
+      if (steps === MAX_STEPS_PER_FRAME) this.acc = 0;
+      this.syncPhase();
+    }
+    const p = this.world.player;
+    const follow = Math.min(1, dt * 8);
+    this.camX += (p.x - this.camX) * follow;
+    this.camY += (p.y - 20 - this.camY) * follow;
+    this.renderer.draw(this.world, this.camX, this.camY, this.zoom, this.time);
+
+    this.trackPerformance(performance.now() - t0, dt);
+    if (this.phase !== phaseBefore) this.emit(true);
+    else if (now - this.lastHud > 100) this.emit(false);
+  };
+
+  /** Drops to a lighter look when frames run long, and comes back when there is room. */
+  private trackPerformance(workMs: number, dt: number) {
+    const frameMs = Math.max(workMs, dt * 1000);
+    this.frameMs = this.frameMs * 0.95 + frameMs * 0.05;
+    if (this.renderer.quality === 'high') {
+      this.slowFrames = this.frameMs > 24 ? this.slowFrames + 1 : 0;
+      if (this.slowFrames > 90) this.setQuality('low');
+    } else {
+      this.fastFrames = this.frameMs < 13 ? this.fastFrames + 1 : 0;
+      if (this.fastFrames > 600) this.setQuality('high');
+    }
+  }
+
+  private setQuality(q: Quality) {
+    this.renderer.quality = q;
+    this.slowFrames = 0;
+    this.fastFrames = 0;
+    this.world.particleScale = q === 'high' ? 1 : 0.4;
+    this.resize();
+  }
+
+  private resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, this.renderer.quality === 'high' ? 2 : 1);
+    this.w = Math.max(1, this.canvas.clientWidth);
+    this.h = Math.max(1, this.canvas.clientHeight);
+    this.canvas.width = Math.round(this.w * dpr);
+    this.canvas.height = Math.round(this.h * dpr);
+    // Small screens zoom out a little so the horde is visible coming in.
+    this.zoom = Math.max(0.62, Math.min(1.3, Math.min(this.w, this.h) / 640));
+    this.renderer.resize(this.w, this.h, dpr);
+    this.applyView(this.world);
+  }
+
+  private applyView(world: World) {
+    world.viewR = Math.hypot(this.w / 2 / this.zoom, this.h / 2 / this.zoom);
+    world.particleScale = this.renderer?.quality === 'low' ? 0.4 : 1;
+  }
+
+  private emit(force: boolean) {
+    this.lastHud = performance.now();
+    if (!force && this.phase !== 'playing') return;
+    const w = this.world;
+    const boss = w.boss && !w.boss.dead ? Math.max(0, w.boss.hp / w.boss.maxHp) : null;
+    this.onHud({
+      phase: this.phase,
+      hp: Math.max(0, w.player.hp),
+      maxHp: w.stats.maxHp,
+      xp: w.xp,
+      xpNeeded: w.xpNeeded,
+      level: w.level,
+      time: w.t,
+      kills: w.kills,
+      gold: w.gold,
+      weapons: w.weapons.map((x) => ({
+        id: x.id,
+        level: x.level,
+        cooldown: weaponStats(x.id, x.level).cooldown,
+      })),
+      statLevels: { ...w.statLevels },
+      choices: w.choices,
+      treasure: w.treasure,
+      boss,
+      dash: 1 - w.player.dashCd / 2.2,
+      save: { ...this.save, forge: { ...this.save.forge } },
+      earned: this.earned,
+      newBest: this.newBest,
+      revived: w.revived,
+      enemies: w.enemyCount,
+      quality: this.renderer.quality,
+    });
+  }
+
+  // ── Input ──────────────────────────────────────────────────────────────────
+
+  private readInput() {
+    let x = 0;
+    let y = 0;
+    if (this.keys.has('a') || this.keys.has('arrowleft')) x -= 1;
+    if (this.keys.has('d') || this.keys.has('arrowright')) x += 1;
+    if (this.keys.has('w') || this.keys.has('arrowup')) y -= 1;
+    if (this.keys.has('s') || this.keys.has('arrowdown')) y += 1;
+    if (this.stick) {
+      const dx = this.stick.x - this.stick.ox;
+      const dy = this.stick.y - this.stick.oy;
+      const len = Math.hypot(dx, dy);
+      if (len > 6) {
+        const k = Math.min(1, len / 55) / len;
+        x += dx * k;
+        y += dy * k;
+      }
+    }
+    this.world.player.moveX = x;
+    this.world.player.moveY = y;
+  }
+
+  private readonly onPointerDown = (e: PointerEvent) => {
+    if (this.phase !== 'playing' || this.stick) return;
+    this.canvas.setPointerCapture(e.pointerId);
+    const rect = this.canvas.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    this.stick = { id: e.pointerId, ox: x, oy: y, x, y };
+    this.stickEl.style.display = 'block';
+    this.stickEl.style.transform = `translate(${x}px, ${y}px)`;
+    this.knobEl.style.transform = 'translate(0px, 0px)';
+  };
+
+  private readonly onPointerMove = (e: PointerEvent) => {
+    if (!this.stick || e.pointerId !== this.stick.id) return;
+    const rect = this.canvas.getBoundingClientRect();
+    this.stick.x = e.clientX - rect.left;
+    this.stick.y = e.clientY - rect.top;
+    const dx = this.stick.x - this.stick.ox;
+    const dy = this.stick.y - this.stick.oy;
+    const len = Math.hypot(dx, dy);
+    const k = len > 55 ? 55 / len : 1;
+    this.knobEl.style.transform = `translate(${dx * k}px, ${dy * k}px)`;
+  };
+
+  private readonly onPointerUp = (e: PointerEvent) => {
+    if (!this.stick || e.pointerId !== this.stick.id) return;
+    this.stick = null;
+    this.stickEl.style.display = 'none';
+  };
+
+  private readonly onKeyDown = (e: KeyboardEvent) => {
+    const k = e.key.toLowerCase();
+    if (['w', 'a', 's', 'd', 'arrowleft', 'arrowright', 'arrowup', 'arrowdown'].includes(k)) {
+      if (this.phase === 'playing') e.preventDefault();
+      this.keys.add(k);
+    } else if ((k === ' ' || k === 'shift') && this.phase === 'playing') {
+      e.preventDefault();
+      this.world.dash();
+    } else if (k === 'escape' || k === 'p') {
+      this.togglePause();
+    }
+  };
+
+  private readonly onKeyUp = (e: KeyboardEvent) => {
+    this.keys.delete(e.key.toLowerCase());
+  };
+
+  private readonly onBlur = () => {
+    this.keys.clear();
+    this.stick = null;
+    this.stickEl.style.display = 'none';
+  };
+
+  private readonly onVisibility = () => {
+    if (document.hidden && this.phase === 'playing') this.togglePause();
+  };
+}

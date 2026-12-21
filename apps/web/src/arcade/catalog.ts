@@ -34,8 +34,17 @@ export const GAMES: readonly GameEntry[] = [
     id: 'hole-it',
     title: 'Hole It',
     tagline: 'Steer a hungry black hole through the city and devour everything in your path.',
-    tags: ['Arcade', '2 minutes'],
+    tags: ['Arcade', 'Stages'],
     screen: 'holeIt',
     accent: '#9b7bf0',
+  },
+  {
+    id: 'sticky-fight',
+    title: 'Sticky Fight',
+    tagline:
+      'One stick fighter against an endless horde. Grab treasure, weapons and powers and see how long you last.',
+    tags: ['Action', 'Endless'],
+    screen: 'sticky',
+    accent: '#ff6bd6',
   },
 ];
