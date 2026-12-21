@@ -1,5 +1,6 @@
 import { lazy, Suspense } from 'react';
 import { useApp } from './state/appStore';
+import { FrontierMenu } from './ui/screens/FrontierMenu';
 import { MainMenu } from './ui/screens/MainMenu';
 import { LoadGame } from './ui/screens/LoadGame';
 import { NewGame } from './ui/screens/NewGame';
@@ -21,6 +22,8 @@ export function App() {
   switch (screen) {
     case 'menu':
       return <MainMenu />;
+    case 'frontierMenu':
+      return <FrontierMenu />;
     case 'newGame':
       return <NewGame />;
     case 'loadGame':

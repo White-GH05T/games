@@ -9,6 +9,35 @@ test('home page lists every game in the "My games" panel', async ({ page }) => {
   }
 });
 
+test('home page lists only games; Frontier keeps its options on its own page', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Aruran Games', level: 1 })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'New game' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Play Frontier' }).click();
+  await expect(page).toHaveURL(/#\/frontier-menu$/);
+  await expect(page.getByRole('heading', { name: 'Frontier', level: 1 })).toBeVisible();
+  await page.getByRole('button', { name: '← Back to games' }).click();
+  await expect(page.getByTestId('games-panel')).toBeVisible();
+});
+
+test('the site can be installed as an app', async ({ page, request }) => {
+  await page.goto('/');
+  await expect(page.locator('link[rel="manifest"]')).toHaveAttribute(
+    'href',
+    '/manifest.webmanifest',
+  );
+  const manifest = (await (await request.get('/manifest.webmanifest')).json()) as {
+    name: string;
+    display: string;
+    icons: { src: string; sizes: string }[];
+  };
+  expect(manifest.name).toBe('Aruran Games');
+  expect(manifest.display).toBe('standalone');
+  for (const icon of manifest.icons) expect((await request.get(icon.src)).ok()).toBe(true);
+  expect((await request.get('/sw.js')).ok()).toBe(true);
+});
+
 test('carrom: the player can shoot and the turn resolves', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Play Carrom' }).click();

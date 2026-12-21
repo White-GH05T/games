@@ -164,7 +164,7 @@ export function GamesPanel() {
         </h2>
         <span className="text-xs text-ink-faint">{GAMES.length} games</span>
       </div>
-      <ul className="flex flex-col gap-2">
+      <ul className="grid gap-2 md:grid-cols-2">
         {GAMES.map((game) => (
           <li key={game.id}>
             <article

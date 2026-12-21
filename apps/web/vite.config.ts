@@ -1,9 +1,15 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import { fileURLToPath } from 'node:url';
 import { defaultClientConditions, defineConfig } from 'vite';
+import { serviceWorker } from './pwa';
 
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [
+    react(),
+    tailwindcss(),
+    serviceWorker(fileURLToPath(new URL('./public', import.meta.url))),
+  ],
   resolve: {
     // Resolve workspace packages to their TypeScript sources (see packages/*/package.json).
     conditions: ['@frontier/source', ...defaultClientConditions],

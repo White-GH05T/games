@@ -9,7 +9,7 @@ export function SettingsScreen() {
     <MenuShell title="Settings">
       <SettingsPanel
         footer={
-          <Button variant="primary" onClick={() => goTo('menu')}>
+          <Button variant="primary" onClick={() => goTo('frontierMenu')}>
             Done
           </Button>
         }

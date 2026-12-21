@@ -29,6 +29,13 @@ The home page's **My games** panel lists every game in this collection. Besides 
   levels, and endless armour, shield, engine, damage and other upgrades. Mouse, WASD / arrow
   keys or touch drag to fly; guns fire on their own; Space uses the ship's ability.
 
+The home page lists the games; Frontier's own menu (new game, continue, load, settings)
+opens from its card at `#/frontier-menu`.
+
+The site is an installable app (PWA): a web manifest with icons, and a service worker built
+by `apps/web/pwa.ts` that keeps every game on the device, so the installed app opens full
+screen and plays offline. Each deploy gets a fresh cache.
+
 All of them run entirely in the browser (`apps/web/src/arcade`). Every game has its own
 address (`#/carrom`, `#/hole-it`, `#/sticky-fight`, `#/nova-strike`), so the browser's Back button returns to
 the games list.

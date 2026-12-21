@@ -2,7 +2,16 @@ import type { DifficultyId, WorldSizeId } from '@frontier/game-data';
 import { create } from 'zustand';
 
 export type Screen =
-  'menu' | 'newGame' | 'loadGame' | 'settings' | 'game' | 'carrom' | 'holeIt' | 'sticky' | 'nova';
+  | 'menu'
+  | 'frontierMenu'
+  | 'newGame'
+  | 'loadGame'
+  | 'settings'
+  | 'game'
+  | 'carrom'
+  | 'holeIt'
+  | 'sticky'
+  | 'nova';
 export type HostKind = 'local' | 'server';
 
 export interface GameLaunchConfig {
@@ -32,6 +41,7 @@ interface AppStore {
  */
 export const SCREEN_PATHS: Record<Screen, string> = {
   menu: '',
+  frontierMenu: 'frontier-menu',
   newGame: 'new-game',
   loadGame: 'load-game',
   settings: 'settings',
@@ -110,8 +120,8 @@ export const useApp = create<AppStore>()((set) => ({
     navigate('game');
   },
   exitToMenu: () => {
-    set({ screen: 'menu', launch: null });
-    navigate('menu');
+    set({ screen: 'frontierMenu', launch: null });
+    navigate('frontierMenu');
   },
 }));
 
@@ -120,7 +130,7 @@ if (hasWindow) {
   window.addEventListener('popstate', () => {
     const screen = screenFromHash(location.hash);
     const { launch } = useApp.getState();
-    if (screen === 'game' && !launch) useApp.setState({ screen: 'menu' });
+    if (screen === 'game' && !launch) useApp.setState({ screen: 'frontierMenu' });
     else useApp.setState({ screen, launch: screen === 'game' ? launch : null });
   });
 }
