@@ -4,7 +4,7 @@ test('home page lists every game in the "My games" panel', async ({ page }) => {
   await page.goto('/');
   const panel = page.getByTestId('games-panel');
   await expect(panel.getByRole('heading', { name: 'My games' })).toBeVisible();
-  for (const title of ['Frontier', 'Carrom', 'Hole It']) {
+  for (const title of ['Frontier', 'Carrom', 'Hole It', 'Sticky Fight', 'Nova Strike']) {
     await expect(panel.getByRole('heading', { name: title })).toBeVisible();
   }
 });
@@ -65,6 +65,34 @@ test('sticky fight: the fight starts, the clock runs and a level-up can be picke
   await expect(page.getByRole('heading', { name: 'Paused' })).toBeVisible();
 });
 
+test('nova strike: the hangar sells upgrades and a flight starts', async ({ page }) => {
+  await page.goto('/');
+  await page.evaluate(() =>
+    localStorage.setItem('nova.save', JSON.stringify({ coins: 2000, unlocked: 2 })),
+  );
+  await page.getByRole('button', { name: 'Play Nova Strike' }).click();
+  await expect(page).toHaveURL(/#\/nova-strike$/);
+  await expect(page.getByTestId('nova-hangar')).toBeVisible();
+  await expect(page.getByTestId('nova-bank')).toContainText('2000');
+  await expect(page.getByTestId('nova-level')).toContainText('Level 2');
+
+  // Buy a ship and an upgrade; the bank goes down.
+  await page.getByRole('button', { name: 'Buy Viper' }).click();
+  await expect(page.getByTestId('nova-bank')).toContainText('1100');
+  await page.getByTestId('nova-tab-upgrades').click();
+  await page.getByRole('button', { name: 'Upgrade Armor' }).click();
+  await expect(page.getByTestId('nova-bank')).toContainText('950');
+
+  await page.getByTestId('nova-launch').click();
+  await expect(page.getByTestId('nova-flight-level')).toContainText('Lv 2');
+  await expect(page.getByTestId('nova-hp')).toContainText('95');
+  await expect(page.getByRole('button', { name: 'Use Phase Dash' })).toBeVisible();
+  await page.getByRole('button', { name: 'Pause' }).click();
+  await expect(page.getByRole('heading', { name: 'Paused' })).toBeVisible();
+  await page.getByRole('button', { name: 'Hangar' }).click();
+  await expect(page.getByTestId('nova-hangar')).toBeVisible();
+});
+
 test("each game has its own page, and the browser's Back button returns to the games list", async ({
   page,
 }) => {
@@ -73,6 +101,7 @@ test("each game has its own page, and the browser's Back button returns to the g
     ['Carrom', 'carrom'],
     ['Hole It', 'hole-it'],
     ['Sticky Fight', 'sticky-fight'],
+    ['Nova Strike', 'nova-strike'],
   ] as const) {
     await page.getByRole('button', { name: `Play ${title}` }).click();
     await expect(page).toHaveURL(new RegExp(`#/${path}$`));

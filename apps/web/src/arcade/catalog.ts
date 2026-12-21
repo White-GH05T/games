@@ -48,4 +48,13 @@ export const GAMES: readonly GameEntry[] = [
     screen: 'sticky',
     accent: '#ff6bd6',
   },
+  {
+    id: 'nova-strike',
+    title: 'Nova Strike',
+    tagline:
+      'Fly a 3D starfighter through endless levels. Collect coins and upgrade ships, weapons and armour.',
+    tags: ['Shooter', '3D', 'Endless'],
+    screen: 'nova',
+    accent: '#5fd3ff',
+  },
 ];

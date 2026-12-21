@@ -2,7 +2,7 @@ import type { DifficultyId, WorldSizeId } from '@frontier/game-data';
 import { create } from 'zustand';
 
 export type Screen =
-  'menu' | 'newGame' | 'loadGame' | 'settings' | 'game' | 'carrom' | 'holeIt' | 'sticky';
+  'menu' | 'newGame' | 'loadGame' | 'settings' | 'game' | 'carrom' | 'holeIt' | 'sticky' | 'nova';
 export type HostKind = 'local' | 'server';
 
 export interface GameLaunchConfig {
@@ -39,6 +39,7 @@ export const SCREEN_PATHS: Record<Screen, string> = {
   carrom: 'carrom',
   holeIt: 'hole-it',
   sticky: 'sticky-fight',
+  nova: 'nova-strike',
 };
 
 export function screenFromHash(hash: string): Screen {

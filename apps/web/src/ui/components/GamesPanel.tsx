@@ -91,6 +91,51 @@ function GameArt({ game }: { game: GameEntry }) {
           />
         </svg>
       );
+    case 'nova-strike':
+      return (
+        <svg viewBox="0 0 48 48" aria-hidden="true" className="h-full w-full">
+          <defs>
+            <linearGradient id="nova-sky" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#0b0f3a" />
+              <stop offset="100%" stopColor="#3a1466" />
+            </linearGradient>
+            <radialGradient id="nova-flame">
+              <stop offset="0%" stopColor="#ffffff" />
+              <stop offset="60%" stopColor="#5fd3ff" stopOpacity="0.8" />
+              <stop offset="100%" stopColor="#5fd3ff" stopOpacity="0" />
+            </radialGradient>
+          </defs>
+          <rect width="48" height="48" rx="6" fill="url(#nova-sky)" />
+          <g fill="#ffffff" opacity="0.8">
+            <circle cx="7" cy="8" r="0.8" />
+            <circle cx="40" cy="6" r="0.7" />
+            <circle cx="33" cy="16" r="0.6" />
+            <circle cx="12" cy="20" r="0.6" />
+            <circle cx="42" cy="28" r="0.8" />
+          </g>
+          <path d="M10 12 h4 M12 10 v4" stroke="#ff4a4a" strokeWidth="1.6" />
+          <circle cx="36" cy="10" r="2.6" fill="#c9ced8" />
+          <circle cx="36" cy="10" r="1" fill="#ff3b3b" />
+          <path
+            d="M23 20 v-8 M25 20 v-8"
+            stroke="#5fe8ff"
+            strokeWidth="1.4"
+            strokeLinecap="round"
+          />
+          <ellipse cx="24" cy="43" rx="4" ry="5" fill="url(#nova-flame)" />
+          <path
+            d="M24 18 L27 28 L38 35 L38 38 L27 36 L26 40 L22 40 L21 36 L10 38 L10 35 L21 28 Z"
+            fill="#3d8fff"
+            stroke="#e8f0ff"
+            strokeWidth="0.8"
+          />
+          <ellipse cx="24" cy="27" rx="1.6" ry="3" fill="#0c1830" />
+          <path
+            d="M10 35 L13 35.5 L13 37.6 L10 38 Z M38 35 L35 35.5 L35 37.6 L38 38 Z"
+            fill="#e8f0ff"
+          />
+        </svg>
+      );
     default:
       return (
         <svg viewBox="0 0 48 48" aria-hidden="true" className="h-full w-full">
