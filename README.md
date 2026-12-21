@@ -14,9 +14,11 @@ The home page's **My games** panel lists every game in this collection. Besides 
 
 - **Carrom** — single player against the computer. Drag the striker along your baseline
   (or use the slider / ← →), pull back anywhere on the board to aim, release to shoot.
-- **Hole It** — steer a black hole through a 3D city, swallowing anything smaller than you
-  to grow. Each stage has its own city, clock and devour goal; big buildings add time.
-  Clearing a stage unlocks the next. Mouse, touch drag or WASD / arrow keys; Esc pauses.
+- **Hole It** — steer a black hole through 3D worlds, swallowing anything smaller than you
+  to grow. Every stage is a new world (city, forest, sea, fruit picnic, farm, candy land,
+  then round again with new missions), each with its own clock, devour goal and mission such
+  as "eat 40 fish". Big things add time; clearing 100% jumps straight to the next stage.
+  Mouse, touch drag or WASD / arrow keys; Esc pauses.
 - **Sticky Fight** — an endless survival brawler: one stick fighter against an ever-growing
   horde. Weapons attack on their own; level up with energy, open treasure chests for
   ancient, modern, magic and supernatural weapons, and spend gold in the Forge on
