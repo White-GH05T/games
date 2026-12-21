@@ -72,6 +72,9 @@ export class HoleItGame {
   private stageN = this.progress.unlocked;
   private timeLeft = stage(this.stageN).seconds;
   private stars = 0;
+  /** Seconds left of the "city devoured" celebration before the next stage starts. */
+  private advanceT = 0;
+  private banner: HTMLDivElement | null = null;
   private score = 0;
   private eaten = 0;
   private best = readBest();
@@ -163,6 +166,9 @@ export class HoleItGame {
     this.cam = { x: this.hole.x, y: this.hole.y, dist: cameraDistance(START_RADIUS) };
     this.timeLeft = stage(this.stageN).seconds;
     this.stars = 0;
+    this.advanceT = 0;
+    this.banner?.remove();
+    this.banner = null;
     this.score = 0;
     this.eaten = 0;
     this.newBest = false;
@@ -329,6 +335,11 @@ export class HoleItGame {
   };
 
   private update(dt: number) {
+    if (this.advanceT > 0) {
+      this.advanceT -= dt;
+      if (this.advanceT <= 0) this.nextStage();
+      return;
+    }
     const city = this.city!;
     const hole = this.hole;
     const dir = this.input();
@@ -377,22 +388,20 @@ export class HoleItGame {
     this.falling = this.falling.filter((f) => f.t < 1);
     this.shake = Math.max(0, this.shake - dt * 2.5);
 
+    // The whole city is gone: celebrate, then move straight on to the next stage.
+    if (this.standing.length === 0 && this.falling.length === 0) {
+      this.finishStage(3);
+      this.advanceT = 2.4;
+      this.showBanner(`100%! Stage ${this.stageN} cleared`, `★★★  Next: stage ${this.stageN + 1}`);
+      this.emit();
+      return;
+    }
+
     this.timeLeft -= dt;
     if (this.timeLeft <= 0) {
       this.timeLeft = 0;
       this.phase = 'over';
-      this.stars = starsFor(stage(this.stageN), this.score / this.totalPoints);
-      this.progress = recordStage(this.progress, this.stageN, this.stars);
-      saveProgress(this.progress);
-      if (this.score > this.best) {
-        this.best = this.score;
-        this.newBest = true;
-        try {
-          localStorage.setItem(BEST_KEY, String(this.best));
-        } catch {
-          // Storage can be unavailable (private mode); the best score just isn't kept.
-        }
-      }
+      this.finishStage(starsFor(stage(this.stageN), this.score / this.totalPoints));
       this.emit();
       return;
     }
@@ -401,6 +410,40 @@ export class HoleItGame {
       this.hudClock = 0.1;
       this.emit();
     }
+  }
+
+  /** Records stars and the best score for the stage that just ended. */
+  private finishStage(stars: number) {
+    this.stars = stars;
+    this.progress = recordStage(this.progress, this.stageN, stars);
+    saveProgress(this.progress);
+    if (this.score > this.best) {
+      this.best = this.score;
+      this.newBest = true;
+      try {
+        localStorage.setItem(BEST_KEY, String(this.best));
+      } catch {
+        // Storage can be unavailable (private mode); the best score just isn't kept.
+      }
+    }
+  }
+
+  private nextStage() {
+    this.stageN++;
+    this.reset();
+    this.start();
+  }
+
+  private showBanner(title: string, subtitle: string) {
+    this.banner?.remove();
+    const el = document.createElement('div');
+    el.className = 'holeit-banner';
+    el.setAttribute('role', 'status');
+    el.innerHTML = '<strong></strong><span></span>';
+    el.querySelector('strong')!.textContent = title;
+    el.querySelector('span')!.textContent = subtitle;
+    this.overlay.appendChild(el);
+    this.banner = el;
   }
 
   private moveTraffic(dt: number) {
