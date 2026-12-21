@@ -7,6 +7,12 @@ import { SettingsScreen } from './ui/screens/SettingsScreen';
 
 // The 3D game (Babylon.js) is code-split so menus load instantly.
 const GameScreen = lazy(() => import('./ui/screens/GameScreen'));
+const CarromScreen = lazy(() => import('./ui/screens/CarromScreen'));
+const HoleItScreen = lazy(() => import('./ui/screens/HoleItScreen'));
+
+function Loading({ label }: { label: string }) {
+  return <div className="menu-backdrop grid h-full place-items-center text-ink-muted">{label}</div>;
+}
 
 export function App() {
   const screen = useApp((s) => s.screen);
@@ -21,14 +27,20 @@ export function App() {
       return <SettingsScreen />;
     case 'game':
       return (
-        <Suspense
-          fallback={
-            <div className="menu-backdrop grid h-full place-items-center text-ink-muted">
-              Loading game engine…
-            </div>
-          }
-        >
+        <Suspense fallback={<Loading label="Loading game engine…" />}>
           <GameScreen />
+        </Suspense>
+      );
+    case 'carrom':
+      return (
+        <Suspense fallback={<Loading label="Setting up the board…" />}>
+          <CarromScreen />
+        </Suspense>
+      );
+    case 'holeIt':
+      return (
+        <Suspense fallback={<Loading label="Opening the void…" />}>
+          <HoleItScreen />
         </Suspense>
       );
   }

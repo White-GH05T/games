@@ -1,7 +1,7 @@
 import type { DifficultyId, WorldSizeId } from '@frontier/game-data';
 import { create } from 'zustand';
 
-export type Screen = 'menu' | 'newGame' | 'loadGame' | 'settings' | 'game';
+export type Screen = 'menu' | 'newGame' | 'loadGame' | 'settings' | 'game' | 'carrom' | 'holeIt';
 export type HostKind = 'local' | 'server';
 
 export interface GameLaunchConfig {
