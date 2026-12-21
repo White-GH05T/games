@@ -22,12 +22,20 @@ export const BASELINE_OFFSET = 102;
 export const BASELINE_MIN = 135;
 export const BASELINE_MAX = BOARD - 135;
 
-export const MAX_SHOT_SPEED = 3400;
-const SLIDE_DECEL = 1250; // mm/s² of sliding friction
-const LINEAR_DAMPING = 0.35; // 1/s, keeps fast discs from skating forever
-const STOP_SPEED = 8;
-const COIN_RESTITUTION = 0.9;
-const WALL_RESTITUTION = 0.72;
+/**
+ * Friction is modelled the way a real powdered board behaves: a constant sliding drag
+ * (μ·g, μ ≈ 0.09) plus a small speed-proportional term for air and powder. That gives
+ * heavy, gliding discs that carry their momentum and ease to a stop, instead of braking hard.
+ */
+export const MAX_SHOT_SPEED = 2900;
+const SLIDE_DECEL = 880; // mm/s², ≈ 0.09 g
+const LINEAR_DAMPING = 0.18; // 1/s
+const STOP_SPEED = 6;
+const COIN_RESTITUTION = 0.88;
+const WALL_RESTITUTION = 0.7;
+/** Real weights: a coin is about 5.5 g, a tournament striker about 15 g. */
+const COIN_MASS = 5.5;
+const STRIKER_MASS = 15;
 export const STEP = 1 / 240;
 
 export type DiscKind = 'white' | 'black' | 'queen' | 'striker';
@@ -55,7 +63,7 @@ export function makeDisc(id: number, kind: DiscKind, x: number, y: number): Disc
     vx: 0,
     vy: 0,
     r: striker ? STRIKER_R : COIN_R,
-    m: striker ? 2.7 : 1,
+    m: striker ? STRIKER_MASS : COIN_MASS,
     pocketed: false,
   };
 }
@@ -87,7 +95,8 @@ export function isMoving(discs: readonly Disc[]): boolean {
 
 /**
  * Advances the board by one fixed step. Returns the discs that dropped into a pocket during
- * the step (they are flagged `pocketed` and stop taking part).
+ * the step. They are flagged `pocketed` and stop taking part, but keep the position and
+ * velocity they had at the lip so the renderer can animate the fall.
  */
 export function step(discs: Disc[], dt = STEP): Disc[] {
   const dropped: Disc[] = [];
@@ -158,10 +167,6 @@ export function step(discs: Disc[], dt = STEP): Disc[] {
     for (const p of POCKETS) {
       if (Math.hypot(d.x - p.x, d.y - p.y) < POCKET_R) {
         d.pocketed = true;
-        d.vx = 0;
-        d.vy = 0;
-        d.x = p.x;
-        d.y = p.y;
         dropped.push(d);
         break;
       }
