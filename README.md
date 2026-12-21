@@ -8,6 +8,17 @@ cooperative and competitive multiplayer on an authoritative server.
 > what is playable now and what comes next, and [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
 > for how it is built.
 
+## More games
+
+The home page's **My games** panel lists every game in this collection. Besides Frontier:
+
+- **Carrom** — single player against the computer. Drag the striker along your baseline
+  (or use the slider / ← →), pull back anywhere on the board to aim, release to shoot.
+- **Hole It** — steer a black hole through a city for two minutes, swallowing anything
+  smaller than you to grow. Mouse, touch drag or WASD / arrow keys; Esc pauses.
+
+Both run entirely in the browser (`apps/web/src/arcade`).
+
 ## Stack
 
 | Area        | Technology                                                        |
