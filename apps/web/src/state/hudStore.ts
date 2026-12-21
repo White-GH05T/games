@@ -6,9 +6,11 @@ export type GameStatus = 'idle' | 'loading' | 'running' | 'error';
 
 export interface Notification {
   id: number;
-  tone: 'info' | 'highlight' | 'warning';
+  tone: 'info' | 'highlight' | 'warning' | 'danger';
   title: string;
   body?: string;
+  /** A place on the map (tile coordinates) the toast offers to show. */
+  focus?: { x: number; z: number };
 }
 
 interface HudStore {

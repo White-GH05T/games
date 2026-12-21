@@ -17,6 +17,8 @@ import {
   type WeatherView,
   type World,
   type AssaultView,
+  type PackView,
+  type RaidView,
 } from '@frontier/simulation';
 import { config } from '../config';
 import { computeDaylight } from '../render/daylight';
@@ -30,12 +32,16 @@ import { FogModel } from './fogModel';
 import { anchorAt, nextRotation, SettlementModel } from './placementModel';
 import { LocalWorkerHost } from './hosts/LocalWorkerHost';
 import { listSaves, readSave, writeSave } from './saves';
+import { WorldOverlay } from './WorldOverlay';
+import { compassDirection } from './overlayModel';
 import { RemoteHost } from './hosts/RemoteHost';
 import { haulText, mishapNotice, returnNotice } from '../ui/hud/expeditionModel';
 import { searchableSiteAt, searchNotice } from '../ui/hud/siteModel';
 
 /** HUD refresh interval. The HUD shows minutes; it never needs per-frame updates. */
 const HUD_INTERVAL_MS = 250;
+/** Two in-game hours between autosaves. */
+const AUTOSAVE_TICKS = (2 * 3600) / gameData.timing.gameSecondsPerTick;
 const FPS_INTERVAL_MS = 500;
 /** How far around the view centre the placement overlay marks suitable tiles. */
 const SUITABILITY_RADIUS = 26;
@@ -104,11 +110,19 @@ export class GameClient {
   /** Save slot this game writes to. */
   private saveId = '';
   private saving: Promise<boolean> | null = null;
+  /** Tick of the last autosave (or of the start of play). */
+  private autosavedAt = 0;
   /** Bumped when buildings or nodes change, so the placement overlay is recomputed. */
   private settlementRevision = 0;
   /** What the placement overlay currently shows ('' when hidden). */
   private suitabilityKey = '';
   private fog: FogModel | null = null;
+  /** Icons, labels and threat markers over the 3D view. */
+  private overlay: WorldOverlay | null = null;
+  /** Wolf packs out on the land, by id. */
+  private packs = new Map<number, PackView>();
+  /** Survivors marked as the selected building's workers. */
+  private highlightKey = '';
   /** Revision of the fog last handed to the HUD (the minimap). */
   private fogShown = -1;
   /** What each building sees through the fog, for showing wolves only where seen. */
@@ -193,12 +207,19 @@ export class GameClient {
       onClick: (click) => this.handleClick(click),
     });
     if (this.disposed) return;
+    if (canvas.parentElement) {
+      this.overlay = new WorldOverlay(
+        canvas.parentElement,
+        (x, z) => this.focusCamera(x, z),
+        (id) => this.selectBuilding(id),
+      );
+    }
     this.renderer.worldView.setExplored(fog.explored, null);
     this.applyBuildings(snapshot.buildings);
     this.applyNodes(snapshot.nodes);
     this.applySurvivors(snapshot.survivors, []);
-    this.renderer.wolvesView.sync(snapshot.packs);
-    this.renderer.raidersView.sync(snapshot.raids);
+    this.applyPacks(snapshot.packs);
+    this.applyRaids(snapshot.raids);
     useWorld.getState().setExpeditions(snapshot.expeditions);
     useWorld.getState().setSites(snapshot.sites);
     this.applyAssaults(snapshot.assaults, snapshot.cleared);
@@ -223,8 +244,8 @@ export class GameClient {
         if (delta.buildings) this.applyBuildings(delta.buildings);
         if (delta.nodes) this.applyNodes(delta.nodes);
         if (delta.weather) this.applyWeather(delta.weather);
-        if (delta.packs) this.renderer?.wolvesView.sync(delta.packs);
-        if (delta.raids) this.renderer?.raidersView.sync(delta.raids);
+        if (delta.packs) this.applyPacks(delta.packs);
+        if (delta.raids) this.applyRaids(delta.raids);
         if (delta.revealed) this.applyRevealed(delta.revealed);
         if (delta.expeditions) useWorld.getState().setExpeditions(delta.expeditions);
         if (delta.sites) useWorld.getState().setSites(delta.sites);
@@ -256,6 +277,14 @@ export class GameClient {
       renderer.survivorsView.update(tick, dt);
       renderer.wolvesView.update(tick, dt, (x, z) => this.seen(x, z));
       renderer.raidersView.update(tick, dt, (x, z) => this.seen(x, z));
+      this.overlay?.update({
+        project: renderer.projector(),
+        ...renderer.viewSize(),
+        heightAt: (x, z) => renderer.heightAt(x, z),
+        survivors: renderer.survivorsView.positions(),
+        raiders: renderer.raidersView.positions(),
+        wolves: renderer.wolvesView.positions(),
+      });
 
       if (now - lastHud >= HUD_INTERVAL_MS) {
         lastHud = now;
@@ -264,6 +293,11 @@ export class GameClient {
           useWorld.getState().setSurvivors([...this.survivors.values()]);
         }
         useHud.getState().setTime(clock.current, calendar);
+        // Autosave every couple of in-game hours, so a closed tab loses little.
+        if (clock.current.tick - this.autosavedAt >= AUTOSAVE_TICKS) {
+          this.autosavedAt = clock.current.tick;
+          void this.saveGame(true);
+        }
         useWorld.getState().setView(renderer.viewFootprint());
         this.refreshSuitability();
         if (this.fog && this.fog.revision !== this.fogShown) {
@@ -277,6 +311,24 @@ export class GameClient {
       }
     });
     useHud.getState().setRunning(renderer.backendName);
+    this.autosavedAt = clock.current.tick;
+    // Save when the player switches away or closes the tab: reloading resumes from here.
+    const saveOnHide = () => {
+      if (document.visibilityState === 'hidden') void this.saveGame(true);
+    };
+    document.addEventListener('visibilitychange', saveOnHide);
+    this.unsubscribers.push(() => document.removeEventListener('visibilitychange', saveOnHide));
+  }
+
+  private applyPacks(packs: readonly PackView[]): void {
+    this.packs = new Map(packs.map((p) => [p.id, p]));
+    this.renderer?.wolvesView.sync(packs);
+    this.overlay?.setPacks(packs);
+  }
+
+  private applyRaids(raids: readonly RaidView[]): void {
+    this.renderer?.raidersView.sync(raids);
+    this.overlay?.setRaids(raids);
   }
 
   /** Parties out to clear lairs, and lairs cleared for good (no longer drawn). */
@@ -450,6 +502,8 @@ export class GameClient {
     this.disposed = true;
     for (const unsubscribe of this.unsubscribers) unsubscribe();
     this.host.dispose();
+    this.overlay?.dispose();
+    this.overlay = null;
     this.renderer?.dispose();
     this.renderer = null;
     // A client aborted during boot (e.g. React StrictMode's double effect in development)
@@ -461,7 +515,7 @@ export class GameClient {
     const { notify } = useHud.getState();
     switch (event.type) {
       case 'dayStarted': {
-        void this.saveGame(true); // autosave every midnight
+        void this.saveGame(true); // autosave every midnight too
         const calendar = calendarAt(event.tick, gameData);
         notify({
           tone: 'info',
@@ -643,16 +697,20 @@ export class GameClient {
           body: `${listNames(event.names)} never came back from ${lowerFirst(gameData.expeditions.destinations[event.destination].name)}.`,
         });
         break;
-      case 'wolvesSighted':
+      case 'wolvesSighted': {
+        const seen = this.packs.get(event.pack);
+        const pack = seen ? { x: seen.x / 1000, z: seen.z / 1000 } : null;
         notify({
-          tone: 'warning',
-          title: 'Wolves are hunting',
+          tone: 'danger',
+          title: `${event.size} wolves are hunting${pack ? this.fromCamp(pack) : ''}`,
+          ...(pack ? { focus: pack } : {}),
           body:
             event.prey === 'herd'
               ? `A pack of ${event.size} is after the animals in an unguarded pen. A watchfire nearby keeps wolves away.`
               : `A pack of ${event.size} is after someone out in the open. Wolves will not come near the camp fire or a watchfire.`,
         });
         break;
+      }
       case 'wolfAttack':
         if (event.prey === 'herd') {
           notify({
@@ -670,8 +728,9 @@ export class GameClient {
         break;
       case 'raidersSighted':
         notify({
-          tone: 'warning',
-          title: `Raiders! A band of ${event.size} is coming`,
+          tone: 'danger',
+          title: `${event.size} bandit${event.size === 1 ? '' : 's'} attacking${this.fromCamp(event)}!`,
+          focus: { x: event.x, z: event.z },
           body: sightedText(gameData, useHud.getState().economy?.stock),
         });
         break;
@@ -842,6 +901,7 @@ export class GameClient {
     this.settlementRevision++;
     useWorld.getState().setBuildings(buildings);
     this.renderer?.buildingsView.sync(buildings);
+    this.overlay?.setBuildings(buildings);
     this.renderer?.survivorsView.setIndoorHomes(
       new Set(
         buildings
@@ -861,6 +921,8 @@ export class GameClient {
     for (const id of departed) this.survivors.delete(id);
     this.survivorsDirty = true;
     this.renderer?.survivorsView.sync([...this.survivors.values()]);
+    this.overlay?.setSurvivors(this.survivors.values());
+    this.refreshHighlights();
     if (departed.length > 0 && departed.includes(useWorld.getState().selectedSurvivor ?? -1)) {
       this.selectSurvivor(null);
     }
@@ -953,6 +1015,12 @@ export class GameClient {
     const { placement, hovered } = world;
     const size = settlement.world.size;
 
+    const hoveredBuilding =
+      !placement && hovered !== null ? (settlement.buildingAtTile(hovered)?.id ?? null) : null;
+    this.overlay?.setHovered(hoveredBuilding);
+    this.overlay?.setSelected(world.selectedBuilding);
+    this.refreshHighlights();
+
     if (placement) {
       renderer.setMarker(null);
       if (hovered === null) {
@@ -992,5 +1060,29 @@ export class GameClient {
     } else {
       renderer.setMarker(null);
     }
+  }
+
+  /** " from the north-east", for a threat at a spot (tile coordinates); '' at the camp. */
+  private fromCamp(at: { x: number; z: number }): string {
+    const world = this.world;
+    if (!world) return '';
+    const direction = compassDirection(world.start, at);
+    return direction ? ` from the ${direction}` : '';
+  }
+
+  /** Marks the selected building's workers, builders and patients in the world. */
+  private refreshHighlights(): void {
+    const id = useWorld.getState().selectedBuilding;
+    const ids = new Set<number>();
+    if (id !== null) {
+      for (const s of this.survivors.values()) {
+        if (s.job === id || s.site === id || s.patientAt === id) ids.add(s.id);
+      }
+    }
+    const key = `${id}:${[...ids].join(',')}`;
+    if (key === this.highlightKey) return;
+    this.highlightKey = key;
+    this.renderer?.survivorsView.setHighlighted(ids);
+    this.overlay?.setHighlighted(ids);
   }
 }

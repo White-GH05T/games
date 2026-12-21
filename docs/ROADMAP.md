@@ -833,8 +833,10 @@ Requested by the player ahead of Phase 9; built between 6b and 6c.
   never stopped). Save format version 1 with a migration chain ready for later phases;
   damaged, newer or incompatible saves are refused with a reason.
 - **In the browser**: each game saves to its own slot in local storage — from the in-game
-  menu, when exiting, and automatically every midnight. The main menu's **Continue**
-  resumes the latest save and **Load game** lists, loads and deletes saves. Games hosted on
+  menu, when exiting, and automatically every two in-game hours, every midnight and when the
+  tab is hidden (so a reload loses little). The main menu's **Continue** resumes the latest
+  save and **Load game** lists, loads and deletes saves, showing each save's survivors, food
+  and buildings. Games hosted on
   the game server cannot be saved yet.
 - **Skip night**: after sunset a "Skip night" button (or N) fast-forwards to sunrise in about
   two seconds. It is a simulation command, so the night is simulated in full (meals,
@@ -871,6 +873,33 @@ Requested by the player; built between 6b and 6c.
   are graded; e2e checks the legend and the toggle.
 
 ---
+
+## Delivered early: presentation pass and threat awareness
+
+Requested by the player after Phase 8, before Phase 9.
+
+- **Look**: the terrain lights smoothly (normals shared at tile corners) and its colours blend
+  across tiles with broad patches of variation, instead of flat-coloured squares. Filmic (ACES)
+  tone mapping, a light distance haze and softer, sky-lit shadows replace the flat lighting.
+  Trees have fuller, smooth-shaded crowns and every model can darken towards its base (a
+  cheap ambient-occlusion stand-in). Each building now has its own materials and roof
+  colour (moss-roofed log cabins, slate-roofed quarries, a red barn storehouse, a whitewashed
+  healer's house…), with timber framing and windows.
+- **Labels over the world** (`WorldOverlay`, HTML following the camera): an icon above every
+  building; hovering a building or its icon shows its name and staffing ("Woodcutter's hut ·
+  2/2 workers"); clicking opens its panel floating above the building (beside it when there is
+  no room) and marks its workers, builders and patients with a beam, a ring and their names.
+  Walls and gates only label themselves when pointed at.
+- **Threats**: raiders and hunting wolves stand on pulsing red rings with a red marker naming
+  them ("⚔ 3 bandits attacking", "🐺 4 wolves hunting"); while out of view the marker sits on
+  the screen's edge with an arrow towards them, and clicking it looks there. Alerts say where a
+  threat comes from ("5 bandits attacking from the north-east!") and offer **Show me**.
+- **HUD**: the build menu has a tab per category (with how many of each are built); resources
+  and buildings have icons; panels are restyled.
+- **Saves**: games also save every two in-game hours and whenever the tab is hidden, so
+  reloading loses little; the load screen lists each save's survivors, food and buildings.
+- **Deviations**: icons are emoji (system font), not bespoke art (Phase 12); no screen-space
+  ambient occlusion or textures yet.
 
 ## Risks
 

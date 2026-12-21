@@ -455,7 +455,7 @@ saves naming buildings or crops the data no longer has are refused with a player
 reason, never silently discarded.
 
 The web client keeps saves in `localStorage` (`game/saves.ts`): one slot per game, which
-that game keeps saving over (from the menu, on exit and every midnight), plus an index of
+that game keeps saving over (from the menu, on exit, every two in-game hours and when the tab is hidden), plus an index of
 summaries for the Continue button and the load screen. A save is a few kilobytes plus
 1–2 kB per survivor. Cloud saves (API + accounts) remain Phase 9.
 
@@ -495,9 +495,10 @@ Rendering approach:
   `@babylonjs/core` for tree-shaking; the game route is code-split from the menus.
 - Camera: isometric `ArcRotateCamera` with locked pitch, 90° rotation snaps (Q/E), zoom
   limits, WASD/edge/drag panning with smoothing, clamped to map bounds; optional orthographic mode.
-- Terrain (built): 32×32-tile chunks, four vertices per tile so each tile has its own flat
-  normal and vertex colour (biome colour, per-tile variation, altitude and slope shading,
-  seasonal tint); a skirt closes the map edge. Chunks are frustum culled; LOD is deferred
+- Terrain (built): 32×32-tile chunks, four vertices per tile (so the fog of war lifts tile
+  by tile). Normals are taken at tile corners, so slopes light smoothly, and each corner's
+  colour averages the tiles meeting there (biome colour, broad patches and fine speckle,
+  altitude and slope shading, seasonal tint), so biomes blend; a skirt closes the map edge. Chunks are frustum culled; LOD is deferred
   until profiling asks for it.
 - Resource nodes (built): one thin-instanced mesh per node kind per chunk, so whole chunks
   cull together. Each chunk mesh owns its geometry: sharing one Geometry between
@@ -518,8 +519,17 @@ Rendering approach:
   (`survivorPose.ts`: walk, chop, build, stand, sleep, hidden) chosen by the simulation task.
   Shirts take the profession's colour and heads a per-survivor skin and hair tone. Positions
   come from the routes, interpolated every frame; a ring marks the selected survivor.
-- Lighting: sun/moon directional light on a day cycle, hemispheric ambient, cascaded shadow
-  map with limited distance, fog tinted by time/weather.
+- Lighting: sun/moon directional light on a day cycle, hemispheric ambient, a shadow map
+  that follows the camera (softened PCF, sky-lit rather than black), ACES tone mapping with a
+  light vignette, and an always-on distance haze tinted by time of day and thickened by fog.
+  Models bake a vertical darkening (`Part.shade`) into their vertex colours as a cheap
+  ambient-occlusion stand-in.
+- World overlay (built): `game/WorldOverlay.ts` keeps HTML labels over the canvas, placed
+  every frame through `GameRenderer.projector()`: building icons (name and staffing on
+  hover), the selected building's floating panel (`panelAnchor`), name tags for its workers
+  (whose beams `SurvivorsView` draws), and red markers on raiders and wolf packs that pin to
+  the screen edge with an arrow while out of view. Label text and edge placement are pure
+  functions in `overlayModel.ts`. It reads views only; DOM writes are transforms.
 - Water (built, basic): per-tile quads at the generated surface height, StandardMaterial
   with a generated, scrolling ripple normal map. Planned: custom material (depth tint,
   shoreline foam).

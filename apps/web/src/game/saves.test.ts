@@ -42,6 +42,8 @@ describe('saved games', () => {
       worldSize: 'small',
       tick: 50,
       survivors: sim.survivors().length,
+      buildings: 1,
+      food: expect.any(Number) as number,
       savedAt: 3000,
     });
 
