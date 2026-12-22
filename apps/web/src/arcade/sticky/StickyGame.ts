@@ -1,17 +1,40 @@
 import {
+  COSTUMES,
   STARTERS,
   type BoostId,
+  type CostumeId,
   weaponStats,
   type Difficulty,
   type ForgeId,
   type StatId,
   type WeaponId,
 } from './content';
-import { buyForge, loadSave, startingStats, writeSave, type StickySave } from './meta';
+import {
+  buyArmory,
+  buyForge,
+  loadSave,
+  loadout,
+  startingStats,
+  toggleBench,
+  wearCostume,
+  writeSave,
+  type StickySave,
+} from './meta';
 import { StickyRenderer, type Quality } from './render';
 import { STEP, World, type Choice, type Treasure } from './world';
 
-export type StickyPhase = 'ready' | 'playing' | 'paused' | 'levelup' | 'treasure' | 'over';
+export type StickyPhase =
+  | 'ready'
+  | 'playing'
+  | 'paused'
+  | 'levelup'
+  | 'treasure'
+  /** The fatal hit, replayed in slow motion before the results. */
+  | 'dying'
+  | 'over';
+
+/** Real seconds the slow-motion death lasts. */
+export const DEATH_TIME = 3;
 
 export interface StickyHud {
   phase: StickyPhase;
@@ -50,6 +73,9 @@ export interface StickyHud {
   barrierMax: number;
   enemies: number;
   quality: Quality;
+  /** What killed the fighter in the last run, e.g. "Slashed by a Samurai". */
+  killer: string | null;
+  killerColor: string;
 }
 
 const MAX_STEPS_PER_FRAME = 4;
@@ -64,6 +90,8 @@ export class StickyGame {
   private newBest = false;
   /** The run's gold, kills and time are already in the save. */
   private banked = false;
+  /** Real seconds into the slow-motion death. */
+  private dyingT = 0;
   /** The player chose to quit without saving: nothing is banked on the way out. */
   private discarded = false;
   private raf = 0;
@@ -93,6 +121,7 @@ export class StickyGame {
     if (!ctx) throw new Error('Canvas 2D is not available');
     this.ctx = ctx;
     this.renderer = new StickyRenderer(ctx);
+    this.renderer.costume = COSTUMES[this.save.costume];
     this.world = this.newWorld();
 
     // On-screen joystick, shown wherever a finger (or mouse) goes down.
@@ -149,6 +178,7 @@ export class StickyGame {
     this.newBest = false;
     this.banked = false;
     this.discarded = false;
+    this.dyingT = 0;
     this.phase = 'playing';
     this.canvas.focus();
     this.emit(true);
@@ -239,6 +269,33 @@ export class StickyGame {
     }
   }
 
+  /** Puts on a costume, buying it first if it is new (only between runs). */
+  wear(id: CostumeId) {
+    if (this.inRun()) return;
+    if (wearCostume(this.save, id)) {
+      this.renderer.costume = COSTUMES[this.save.costume];
+      writeSave(this.save);
+      this.emit(true);
+    }
+  }
+
+  /** Buys a skill in the Armory or raises its starting level (only between runs). */
+  upgradeSkill(id: WeaponId) {
+    if (this.inRun()) return;
+    if (buyArmory(this.save, id)) {
+      writeSave(this.save);
+      this.emit(true);
+    }
+  }
+
+  /** Leaves a bought skill out of runs, or takes it again (only between runs). */
+  toggleSkill(id: WeaponId) {
+    if (this.inRun()) return;
+    toggleBench(this.save, id);
+    writeSave(this.save);
+    this.emit(true);
+  }
+
   // ── Internals ──────────────────────────────────────────────────────────────
 
   private newWorld() {
@@ -249,6 +306,7 @@ export class StickyGame {
       difficulty: this.save.difficulty,
       starter: this.save.starter,
       boosts: this.save.forge.aegis > 0 ? ['barrier'] : [],
+      loadout: loadout(this.save),
     });
     this.applyView(world);
     return world;
@@ -265,12 +323,22 @@ export class StickyGame {
   private syncPhase() {
     const w = this.world;
     if (w.dead) {
-      if (this.phase !== 'over') this.finishRun();
+      if (this.phase !== 'over' && this.phase !== 'dying') this.startDying();
       return;
     }
     if (w.treasure) this.phase = 'treasure';
     else if (w.choices) this.phase = 'levelup';
     else if (this.phase === 'levelup' || this.phase === 'treasure') this.phase = 'playing';
+  }
+
+  /** The fatal hit: play it out in slow motion so it's clear what happened. */
+  private startDying() {
+    this.phase = 'dying';
+    this.dyingT = 0;
+    this.acc = 0;
+    this.stick = null;
+    this.keys.clear();
+    this.stickEl.style.display = 'none';
   }
 
   private finishRun() {
@@ -326,12 +394,35 @@ export class StickyGame {
       // If the device can't keep up, slow the game down instead of piling up work.
       if (steps === MAX_STEPS_PER_FRAME) this.acc = 0;
       this.syncPhase();
+    } else if (this.phase === 'dying') {
+      this.dyingT += dt;
+      // Very slow at first, so the killing blow can be seen, then easing back toward normal.
+      const speed = this.dyingT < 1.7 ? 0.14 : 0.14 + (this.dyingT - 1.7) * 0.45;
+      this.acc += dt * speed;
+      while (this.acc >= STEP) {
+        this.world.stepDeath(STEP);
+        this.acc -= STEP;
+      }
+      if (this.dyingT >= DEATH_TIME) this.finishRun();
     }
     const p = this.world.player;
-    const follow = Math.min(1, dt * 8);
-    this.camX += (p.x - this.camX) * follow;
-    this.camY += (p.y - 20 - this.camY) * follow;
-    this.renderer.draw(this.world, this.camX, this.camY, this.zoom, this.time);
+    let fx = p.x;
+    let fy = p.y - 20;
+    let zoom = this.zoom;
+    const k = this.world.killer;
+    if (this.phase === 'dying' || (this.phase === 'over' && k)) {
+      // Death cam: frame the fighter and the killer together, and move in close.
+      if (k && Math.hypot(k.x - p.x, k.y - p.y) < 320) {
+        fx = (p.x + k.x) / 2;
+        fy = (p.y + k.y) / 2 - 20;
+      }
+      const u = this.phase === 'over' ? 1 : Math.min(1, this.dyingT / 0.45);
+      zoom *= 1 + 0.7 * (1 - (1 - u) * (1 - u));
+    }
+    const follow = Math.min(1, dt * (this.phase === 'dying' ? 5 : 8));
+    this.camX += (fx - this.camX) * follow;
+    this.camY += (fy - this.camY) * follow;
+    this.renderer.draw(this.world, this.camX, this.camY, zoom, this.time);
 
     this.trackPerformance(performance.now() - t0, dt);
     if (this.phase !== phaseBefore) this.emit(true);
@@ -407,6 +498,9 @@ export class StickyGame {
         ...this.save,
         forge: { ...this.save.forge },
         best: structuredClone(this.save.best),
+        costumes: [...this.save.costumes],
+        armory: { ...this.save.armory },
+        benched: [...this.save.benched],
       },
       difficulty: w.difficulty,
       barrier: w.player.barrier,
@@ -417,6 +511,8 @@ export class StickyGame {
       revived: w.revived,
       enemies: w.enemyCount,
       quality: this.renderer.quality,
+      killer: w.killer?.cause ?? null,
+      killerColor: w.killer?.color ?? '#ff4fa3',
     });
   }
 

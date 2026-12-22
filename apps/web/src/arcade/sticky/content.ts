@@ -1454,7 +1454,262 @@ export const FORGE: Record<ForgeId, ForgeDef> = {
 
 export const FORGE_IDS = Object.keys(FORGE) as ForgeId[];
 
+/** Armory: gold to unlock a skill for the start of every run (rarer costs more). */
+const ARMORY_BASE: Record<Rarity, number> = { normal: 150, rare: 300, epic: 600, legendary: 1200 };
+
+/** Gold to raise a skill's starting level from `level` (0 = not owned yet) to the next. */
+export function armoryCost(id: WeaponId, level: number): number {
+  return Math.round(ARMORY_BASE[WEAPONS[id].rarity] * (1 + 0.8 * level));
+}
+
 export function forgeCost(id: ForgeId, level: number): number {
   const def = FORGE[id];
   return Math.round(def.baseCost * (1 + level * 0.9) ** 1.35);
 }
+
+// ── Wardrobe: costumes for the fighter, bought with gold ─────────────────────
+
+export type CostumeId =
+  | 'classic'
+  | 'shadow'
+  | 'ninja'
+  | 'cowboy'
+  | 'pirate'
+  | 'samurai'
+  | 'knight'
+  | 'wizard'
+  | 'cyber'
+  | 'devil'
+  | 'angel'
+  | 'flame'
+  | 'king'
+  | 'golden'
+  | 'rainbow';
+
+/** What sits on the fighter's head. */
+export type Hat =
+  | 'bandana'
+  | 'ninja'
+  | 'cowboy'
+  | 'pirate'
+  | 'kasa'
+  | 'helmet'
+  | 'wizard'
+  | 'visor'
+  | 'horns'
+  | 'halo'
+  | 'fire'
+  | 'crown';
+
+/** What streams behind the fighter while running. */
+export type Trail = 'none' | 'shadow' | 'spark' | 'fire' | 'rainbow';
+
+export interface CostumeDef {
+  id: CostumeId;
+  name: string;
+  rarity: Rarity;
+  cost: number;
+  blurb: string;
+  /** Stick body and head colour, and the soft glow around it. */
+  body: string;
+  glow: string;
+  /** Headband, hat trim or hat colour. */
+  accent: string;
+  hat: Hat;
+  /** Cape colour, if it has one. */
+  cape?: string;
+  trail: Trail;
+}
+
+export const COSTUMES: Record<CostumeId, CostumeDef> = {
+  classic: {
+    id: 'classic',
+    name: 'Classic',
+    rarity: 'normal',
+    cost: 0,
+    blurb: 'White fighter, red bandana.',
+    body: '#ffffff',
+    glow: '#5fe8ff',
+    accent: '#ff3b6b',
+    hat: 'bandana',
+    trail: 'none',
+  },
+  shadow: {
+    id: 'shadow',
+    name: 'Shadow',
+    rarity: 'normal',
+    cost: 300,
+    blurb: 'A violet silhouette that leaves afterimages.',
+    body: '#b9a8ff',
+    glow: '#7b4dff',
+    accent: '#3b1f8f',
+    hat: 'bandana',
+    trail: 'shadow',
+  },
+  ninja: {
+    id: 'ninja',
+    name: 'Ninja',
+    rarity: 'normal',
+    cost: 500,
+    blurb: 'Masked, with a long red headband.',
+    body: '#d6dbe8',
+    glow: '#ff4040',
+    accent: '#ff2d2d',
+    hat: 'ninja',
+    trail: 'none',
+  },
+  cowboy: {
+    id: 'cowboy',
+    name: 'Cowboy',
+    rarity: 'normal',
+    cost: 650,
+    blurb: 'Wide-brim hat and a dusty red scarf.',
+    body: '#ffe2b8',
+    glow: '#ffb347',
+    accent: '#8a5a2b',
+    hat: 'cowboy',
+    trail: 'none',
+  },
+  pirate: {
+    id: 'pirate',
+    name: 'Pirate',
+    rarity: 'rare',
+    cost: 900,
+    blurb: 'Tricorn hat, eyepatch and a black cape.',
+    body: '#fff4e0',
+    glow: '#ff6b6b',
+    accent: '#1d1d22',
+    hat: 'pirate',
+    cape: '#2a2a33',
+    trail: 'none',
+  },
+  samurai: {
+    id: 'samurai',
+    name: 'Samurai',
+    rarity: 'rare',
+    cost: 1100,
+    blurb: 'Straw kasa hat and a crimson cape.',
+    body: '#ffe0e0',
+    glow: '#ff4040',
+    accent: '#e8c873',
+    hat: 'kasa',
+    cape: '#b3122e',
+    trail: 'none',
+  },
+  knight: {
+    id: 'knight',
+    name: 'Knight',
+    rarity: 'rare',
+    cost: 1500,
+    blurb: 'Steel helmet with a plume, royal blue cape.',
+    body: '#dbe5f2',
+    glow: '#9fc4ff',
+    accent: '#ff3b6b',
+    hat: 'helmet',
+    cape: '#2f4fb3',
+    trail: 'none',
+  },
+  wizard: {
+    id: 'wizard',
+    name: 'Wizard',
+    rarity: 'epic',
+    cost: 2000,
+    blurb: 'Starry pointed hat, purple robe and sparkles.',
+    body: '#efe4ff',
+    glow: '#b06bff',
+    accent: '#6b2fd6',
+    hat: 'wizard',
+    cape: '#4b1f99',
+    trail: 'spark',
+  },
+  cyber: {
+    id: 'cyber',
+    name: 'Cyber',
+    rarity: 'epic',
+    cost: 2400,
+    blurb: 'Neon body and a glowing visor.',
+    body: '#8dfff0',
+    glow: '#00e5ff',
+    accent: '#ff3df2',
+    hat: 'visor',
+    trail: 'spark',
+  },
+  devil: {
+    id: 'devil',
+    name: 'Devil',
+    rarity: 'epic',
+    cost: 3000,
+    blurb: 'Horns, a dark cape and a trail of fire.',
+    body: '#ff9a9a',
+    glow: '#ff2d2d',
+    accent: '#ff2d2d',
+    hat: 'horns',
+    cape: '#5a0a14',
+    trail: 'fire',
+  },
+  angel: {
+    id: 'angel',
+    name: 'Angel',
+    rarity: 'epic',
+    cost: 3000,
+    blurb: 'A golden halo and a white cape.',
+    body: '#fffbe9',
+    glow: '#ffe98a',
+    accent: '#ffe14d',
+    hat: 'halo',
+    cape: '#f4f1ff',
+    trail: 'spark',
+  },
+  flame: {
+    id: 'flame',
+    name: 'Flame Spirit',
+    rarity: 'legendary',
+    cost: 4500,
+    blurb: 'Hair of fire and a blazing trail.',
+    body: '#ffd27a',
+    glow: '#ff7a1a',
+    accent: '#ff5a1a',
+    hat: 'fire',
+    trail: 'fire',
+  },
+  king: {
+    id: 'king',
+    name: 'King',
+    rarity: 'legendary',
+    cost: 6000,
+    blurb: 'A golden crown and a royal red cape.',
+    body: '#fff4d6',
+    glow: '#ffd84d',
+    accent: '#ffd84d',
+    hat: 'crown',
+    cape: '#b3122e',
+    trail: 'spark',
+  },
+  golden: {
+    id: 'golden',
+    name: 'Golden Warrior',
+    rarity: 'legendary',
+    cost: 8000,
+    blurb: 'Solid gold, from helmet to toe.',
+    body: '#ffd84d',
+    glow: '#ffb800',
+    accent: '#fff6a8',
+    hat: 'helmet',
+    cape: '#c48a00',
+    trail: 'spark',
+  },
+  rainbow: {
+    id: 'rainbow',
+    name: 'Rainbow Legend',
+    rarity: 'legendary',
+    cost: 12000,
+    blurb: 'Shifts through every colour and leaves a rainbow behind.',
+    body: 'rainbow',
+    glow: '#ff4fa3',
+    accent: 'rainbow',
+    hat: 'bandana',
+    trail: 'rainbow',
+  },
+};
+
+export const COSTUME_IDS = Object.keys(COSTUMES) as CostumeId[];
