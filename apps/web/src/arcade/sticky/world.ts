@@ -16,6 +16,8 @@ import {
   MAX_WEAPONS,
   DIFFICULTY_INFO,
   MAX_WEAPON_LEVEL,
+  STARTERS,
+  bossChunk,
   RARITIES,
   RARITY_INFO,
   STAT_BOOSTS,
@@ -145,7 +147,20 @@ export interface DamageText {
   color: string;
 }
 
-export type FxKind = 'slash' | 'thrust' | 'bolt' | 'nova' | 'blast' | 'ring' | 'quake' | 'ice';
+export type FxKind =
+  | 'slash'
+  | 'thrust'
+  | 'bolt'
+  | 'nova'
+  | 'blast'
+  | 'ring'
+  | 'quake'
+  | 'ice'
+  | 'cleave'
+  | 'iai'
+  | 'reap'
+  | 'nuke'
+  | 'voidcut';
 
 export interface Fx {
   kind: FxKind;
@@ -179,6 +194,36 @@ export interface Meteor {
   radius: number;
   damage: number;
   burn: number;
+}
+
+/** An instant kill on its way: a nuke falling or a void cut opening. Lands when `t` hits 0. */
+export interface Strike {
+  kind: 'nuke' | 'voidcut';
+  x: number;
+  y: number;
+  angle: number;
+  /** Blast radius, or the cut's width. */
+  size: number;
+  /** Length of the cut. */
+  length: number;
+  t: number;
+  max: number;
+  level: number;
+}
+
+/** A Tsunami rolling across the field. */
+export interface Wave {
+  /** Where the wave front started, its direction and how far it has rolled. */
+  x: number;
+  y: number;
+  dx: number;
+  dy: number;
+  rolled: number;
+  distance: number;
+  halfWidth: number;
+  speed: number;
+  level: number;
+  hit: Set<number>;
 }
 
 /** Burning ground left by a meteor. */
@@ -228,6 +273,8 @@ export interface Player {
   flash: number;
   walk: number;
   moving: boolean;
+  /** The melee weapon in hand, drawn on the fighter. */
+  held: WeaponId;
   /** Hits the Guardian Barrier can still block, and seconds until it regains one. */
   barrier: number;
   barrierT: number;
@@ -261,6 +308,8 @@ export interface WorldOptions {
   revive?: boolean;
   /** Mode: scales the horde, the gold paid and the loot. Normal if left out. */
   difficulty?: Difficulty;
+  /** The melee weapon the run starts with. The Ancient Blade if left out. */
+  starter?: WeaponId;
   /** Level-up boosts the run starts with, e.g. a barrier from the Forge's Aegis. */
   boosts?: StatId[];
 }
@@ -309,6 +358,13 @@ export class World {
   auraRadius = 0;
   meteors: Meteor[] = [];
   burns: BurnZone[] = [];
+  strikes: Strike[] = [];
+  waves: Wave[] = [];
+  /** Morning Star balls this step, as x, y pairs, for drawing the chains. */
+  flails: number[] = [];
+  private flailSpin = 0;
+  /** A full-screen flash after a nuke: 0..1, fading out. */
+  flash = 0;
   /** Prism Beam: the angle of each beam this step, and their length. */
   beams: number[] = [];
   beamLength = 0;
@@ -356,6 +412,7 @@ export class World {
       flash: 0,
       walk: 0,
       moving: false,
+      held: 'blade',
       barrier: this.stats.barrier,
       barrierT: 0,
       deflectT: 0,
@@ -368,7 +425,10 @@ export class World {
       this.particles.push({ x: 0, y: 0, vx: 0, vy: 0, life: 0, max: 1, color: '#fff', size: 2 });
     for (let i = 0; i < MAX_TEXTS; i++)
       this.texts.push({ x: 0, y: 0, value: 0, life: 0, crit: false, label: '', color: '#fff' });
-    this.weapons.push({ id: 'blade', level: 1, timer: 0.4, alt: 0 });
+    const starter =
+      options.starter && STARTERS.includes(options.starter) ? options.starter : 'blade';
+    this.weapons.push({ id: starter, level: 1, timer: 0.4, alt: 0 });
+    this.player.held = starter;
     this.gridHead.fill(-1);
   }
 
@@ -393,6 +453,7 @@ export class World {
     this.updateProjectiles(dt);
     this.updateVortices(dt);
     this.updateMeteors(dt);
+    this.updateStrikes(dt);
     this.updateDrops(dt);
     this.updateChests(dt);
     this.sweepDead();
@@ -906,9 +967,31 @@ export class World {
     this.auraRadius = 0;
     this.beams.length = 0;
     this.warpRadius = 0;
+    this.flails.length = 0;
     for (const w of this.weapons) {
       const st = weaponStats(w.id, w.level);
-      const count = st.count + s.amount;
+      const count = WEAPONS[w.id].tags.includes('kill')
+        ? st.count + Math.min(1, s.amount)
+        : st.count + s.amount;
+      if (w.id === 'flail') {
+        this.flailSpin += st.speed * dt;
+        const r = st.area * s.area;
+        for (let k = 0; k < count; k++) {
+          const a = this.flailSpin + (k / count) * Math.PI * 2;
+          const bx = p.x + Math.cos(a) * r;
+          const by = p.y - 16 + Math.sin(a) * r * 0.8;
+          this.flails.push(bx, by);
+          const m = this.queryCircle(bx, by + 14, 24);
+          for (let q = 0; q < m; q++) {
+            const e = this.enemies[this.query[q]!]!;
+            if (e.orbCd > 0) continue;
+            e.orbCd = st.cooldown * s.haste;
+            this.hitEnemy(e, st.damage, p.x, p.y, 480);
+            this.particle(bx, by, 0, -40, 0.25, '#ffffff', 5);
+          }
+        }
+        continue;
+      }
       if (w.id === 'prism') {
         this.beamSpin += st.speed * dt;
         this.beamLength = st.area * s.area;
@@ -956,6 +1039,7 @@ export class World {
         const base = target ? Math.atan2(target.y - py, target.x - px) : p.facing;
         p.aim = base;
         p.swing = 0.25;
+        p.held = 'blade';
         for (let k = 0; k < count; k++) {
           const a = base + (k % 2 === 1 ? Math.PI : 0) + Math.floor(k / 2) * 0.9;
           this.addFx('slash', px, py - 14, a, reach, st.duration, WEAPONS.blade.color);
@@ -980,6 +1064,7 @@ export class World {
           if (k === 0) {
             p.aim = a;
             p.swing = 0.25;
+            p.held = 'spear';
           }
           const ux = Math.cos(a);
           const uy = Math.sin(a);
@@ -1222,9 +1307,271 @@ export class World {
         }
         return;
       }
+      case 'daggers': {
+        const reach = st.area * s.area;
+        const skip = new Set<number>();
+        p.held = 'daggers';
+        for (let k = 0; k < count; k++) {
+          const target = this.nearestEnemy(px, py, reach * 1.6, skip);
+          if (target) skip.add(target.uid);
+          const a = target
+            ? Math.atan2(target.y - py, target.x - px) + (this.rng() - 0.5) * 0.25
+            : p.facing + (this.rng() - 0.5) * 1.2;
+          if (k === 0) {
+            p.aim = a;
+            p.swing = 0.2;
+          }
+          this.addFx(
+            'thrust',
+            px,
+            py - 14,
+            a,
+            reach,
+            st.duration + k * 0.04,
+            WEAPONS.daggers.color,
+          );
+          const n = this.queryCircle(px, py, reach);
+          for (let q = 0; q < n; q++) {
+            const e = this.enemies[this.query[q]!]!;
+            if (Math.abs(angleDiff(Math.atan2(e.y - py, e.x - px), a)) < 0.55)
+              this.hitEnemy(e, st.damage, px, py, 90);
+          }
+        }
+        return;
+      }
+      case 'axe': {
+        const reach = st.area * s.area;
+        const target = this.nearestEnemy(px, py, reach * 1.6);
+        const base = target ? Math.atan2(target.y - py, target.x - px) : p.facing;
+        p.aim = base;
+        p.swing = 0.3;
+        p.held = 'axe';
+        for (let k = 0; k < count; k++) {
+          const a = base + k * Math.PI;
+          this.addFx('cleave', px, py - 14, a, reach, st.duration, WEAPONS.axe.color);
+          const n = this.queryCircle(px, py, reach);
+          for (let q = 0; q < n; q++) {
+            const e = this.enemies[this.query[q]!]!;
+            if (Math.abs(angleDiff(Math.atan2(e.y - py, e.x - px), a)) < 1.65)
+              this.hitEnemy(e, st.damage, px, py, 560);
+          }
+        }
+        return;
+      }
+      case 'katana': {
+        const len = st.area * s.area;
+        const skip = new Set<number>();
+        p.held = 'katana';
+        for (let k = 0; k < count; k++) {
+          const target = this.nearestEnemy(px, py, len, skip);
+          if (target) skip.add(target.uid);
+          const a = target ? Math.atan2(target.y - py, target.x - px) : p.facing + k * 2.1;
+          if (k === 0) {
+            p.aim = a;
+            p.swing = 0.25;
+          }
+          // The cut runs from behind the fighter, through them, out past the target.
+          const sx = px - Math.cos(a) * len * 0.25;
+          const sy = py - 14 - Math.sin(a) * len * 0.25;
+          this.addFx('iai', sx, sy, a, len * 1.25, st.duration, WEAPONS.katana.color);
+          this.lineHits(sx, sy + 14, a, len * 1.25, 18, (e) =>
+            this.hitEnemy(e, st.damage, px, py, 150),
+          );
+        }
+        return;
+      }
+      case 'scythe': {
+        const r = st.area * s.area;
+        p.swing = 0.3;
+        p.held = 'scythe';
+        for (let k = 0; k < count; k++) {
+          const a = p.facing + k * Math.PI;
+          this.addFx('reap', px, py - 14, a, r, st.duration, WEAPONS.scythe.color);
+        }
+        const n = this.queryCircle(px, py, r);
+        let healed = 0;
+        for (let q = 0; q < n; q++) {
+          const e = this.enemies[this.query[q]!]!;
+          for (let k = 0; k < count; k++) {
+            if (this.hitEnemy(e, st.damage, px, py, 260, n < 40) && healed < 8) healed++;
+          }
+        }
+        if (healed > 0) p.hp = Math.min(this.stats.maxHp, p.hp + healed);
+        return;
+      }
+      case 'voidcut': {
+        for (let k = 0; k < count && this.strikes.length < 8; k++) {
+          const target = this.crowdedEnemy(px, py, 520);
+          const tx = target ? target.x : px;
+          const ty = target ? target.y : py;
+          const a = target
+            ? Math.atan2(ty - py, tx - px) + Math.PI / 2 + (this.rng() - 0.5) * 0.8
+            : this.rng() * Math.PI;
+          this.strikes.push({
+            kind: 'voidcut',
+            x: tx,
+            y: ty,
+            angle: a,
+            size: st.area * s.area,
+            length: 1600,
+            t: st.duration + k * 0.2,
+            max: st.duration + k * 0.2,
+            level: w.level,
+          });
+        }
+        return;
+      }
+      case 'nuke': {
+        for (let k = 0; k < count && this.strikes.length < 8; k++) {
+          const target = this.crowdedEnemy(px, py, 600);
+          const a = this.rng() * Math.PI * 2;
+          this.strikes.push({
+            kind: 'nuke',
+            x: target ? target.x : px + Math.cos(a) * 260,
+            y: target ? target.y : py + Math.sin(a) * 260,
+            angle: 0,
+            size: st.area * s.area,
+            length: 0,
+            t: st.duration + k * 0.5,
+            max: st.duration + k * 0.5,
+            level: w.level,
+          });
+        }
+        return;
+      }
+      case 'tsunami': {
+        const target = this.crowdedEnemy(px, py, 600);
+        const base = target ? Math.atan2(target.y - py, target.x - px) : p.facing;
+        for (let k = 0; k < count && this.waves.length < 4; k++) {
+          const a = base + k * Math.PI;
+          const dx = Math.cos(a);
+          const dy = Math.sin(a);
+          this.waves.push({
+            x: px - dx * 650,
+            y: py - dy * 650,
+            dx,
+            dy,
+            rolled: 0,
+            distance: 1500,
+            halfWidth: st.area * s.area,
+            speed: st.speed,
+            level: w.level,
+            hit: new Set(),
+          });
+        }
+        this.addLabel(px, py - 70, 'TSUNAMI!', WEAPONS.tsunami.color, true);
+        return;
+      }
       case 'orbs':
+      case 'flail':
         return;
     }
+  }
+
+  /** Runs `hit` on every enemy along a line from (x, y) at `angle`, `length` long. */
+  private lineHits(
+    x: number,
+    y: number,
+    angle: number,
+    length: number,
+    halfWidth: number,
+    hit: (e: Enemy) => void,
+  ) {
+    const ux = Math.cos(angle);
+    const uy = Math.sin(angle);
+    // Check the line in chunks so the grid query stays small.
+    const chunk = 160;
+    const seen = new Set<number>();
+    for (let d = chunk / 2; d < length + chunk / 2; d += chunk) {
+      const n = this.queryCircle(x + ux * d, y + uy * d, chunk / 2 + halfWidth + 20);
+      for (let q = 0; q < n; q++) {
+        const e = this.enemies[this.query[q]!]!;
+        if (e.dead || seen.has(e.uid)) continue;
+        const rx = e.x - x;
+        const ry = e.y - y;
+        const along = rx * ux + ry * uy;
+        const across = Math.abs(rx * uy - ry * ux);
+        if (along > -20 && along < length && across < halfWidth + e.radius) {
+          seen.add(e.uid);
+          hit(e);
+        }
+      }
+    }
+  }
+
+  /**
+   * Instant kill: the enemy dies outright, elites too. A boss loses a big chunk of its
+   * health instead. Returns true if it died.
+   */
+  execute(e: Enemy, level: number): boolean {
+    if (e.dead) return false;
+    if (e.kind === 'boss') {
+      const dmg = e.maxHp * bossChunk(level);
+      e.hp -= dmg;
+      e.flash = 0.3;
+      this.addText(e.x, e.y - 60 * e.scale, dmg, true);
+      if (e.hp > 0) return false;
+    }
+    e.hp = 0;
+    e.dead = true;
+    this.onKill(e);
+    return true;
+  }
+
+  private updateStrikes(dt: number) {
+    this.flash = Math.max(0, this.flash - dt * 2.4);
+    if (this.strikes.length > 0) {
+      for (const k of this.strikes) {
+        k.t -= dt;
+        if (k.t > 0) continue;
+        let killed = 0;
+        if (k.kind === 'nuke') {
+          this.addFx('nuke', k.x, k.y, 0, k.size, 1.6, WEAPONS.nuke.color);
+          this.burst(k.x, k.y - 20, '#ffd27a', 40);
+          this.flash = 1;
+          const n = this.queryCircle(k.x, k.y, k.size);
+          for (let q = 0; q < n; q++)
+            if (this.execute(this.enemies[this.query[q]!]!, k.level)) killed++;
+          this.addLabel(k.x, k.y - 80, `NUKED ×${killed}`, '#ffe14d', true);
+        } else {
+          const sx = k.x - (Math.cos(k.angle) * k.length) / 2;
+          const sy = k.y - (Math.sin(k.angle) * k.length) / 2;
+          this.addFx('voidcut', sx, sy, k.angle, k.length, 0.7, WEAPONS.voidcut.color, [k.size]);
+          this.lineHits(sx, sy, k.angle, k.length, k.size / 2, (e) => {
+            if (this.execute(e, k.level)) killed++;
+          });
+          this.addLabel(k.x, k.y - 60, `VOID CUT ×${killed}`, '#d9b3ff', true);
+        }
+      }
+      this.strikes = this.strikes.filter((k) => k.t > 0);
+    }
+    if (this.waves.length === 0) return;
+    for (const w of this.waves) {
+      w.rolled += w.speed * dt;
+      const fx = w.x + w.dx * w.rolled;
+      const fy = w.y + w.dy * w.rolled;
+      // The wave front is a line across the direction of travel, swept along a short band.
+      this.lineHits(
+        fx - w.dy * w.halfWidth,
+        fy + w.dx * w.halfWidth,
+        Math.atan2(-w.dx, w.dy),
+        w.halfWidth * 2,
+        w.speed * dt + 40,
+        (e) => {
+          if (w.hit.has(e.uid)) return;
+          w.hit.add(e.uid);
+          if (!this.execute(e, w.level)) {
+            e.kx += w.dx * 600;
+            e.ky += w.dy * 600;
+          }
+        },
+      );
+      if (this.rng() < 0.8 * this.particleScale) {
+        const off = (this.rng() - 0.5) * 2 * w.halfWidth;
+        this.particle(fx - w.dy * off, fy + w.dx * off, w.dx * 200, -120, 0.5, '#dff6ff', 5);
+      }
+    }
+    this.waves = this.waves.filter((w) => w.rolled < w.distance);
   }
 
   /** Stuns or freezes an enemy; bosses and elites shake it off sooner. */
@@ -1777,14 +2124,14 @@ export class World {
     t.label = '';
   }
 
-  private addLabel(x: number, y: number, label: string, color: string) {
+  private addLabel(x: number, y: number, label: string, color: string, big = false) {
     const t = this.texts[this.textCursor]!;
     this.textCursor = (this.textCursor + 1) % MAX_TEXTS;
     t.x = x;
     t.y = y;
     t.value = 0;
-    t.life = 0.8;
-    t.crit = false;
+    t.life = big ? 1.6 : 0.8;
+    t.crit = big;
     t.label = label;
     t.color = color;
   }

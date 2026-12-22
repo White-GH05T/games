@@ -3,7 +3,7 @@
  * a single batched path, glows are pre-rendered sprites, and anything off screen is skipped.
  */
 
-import { ENEMIES, ENEMY_KINDS, WEAPONS, type EnemyKind } from './content';
+import { ENEMIES, ENEMY_KINDS, WEAPONS, type EnemyKind, type WeaponId } from './content';
 import type { World } from './world';
 import { MAX_ENEMIES, type Enemy } from './world';
 
@@ -71,9 +71,12 @@ export class StickyRenderer {
     this.drawPlayer(world, time);
     this.drawDefence(world, time);
     this.drawBeams(world, time, hi);
+    this.drawFlails(world);
     this.drawOrbs(world, hi);
     this.drawProjectiles(world, left - 40, top - 40, right + 40, bottom + 40, hi);
     this.drawMeteors(world, hi);
+    this.drawWaves(world, time, hi);
+    this.drawStrikes(world, time);
     this.drawFx(world, hi);
     this.drawParticles(world, left, top, right, bottom, hi);
     this.drawTexts(world, hi);
@@ -81,6 +84,11 @@ export class StickyRenderer {
 
     this.drawIndicators(world, camX, camY, zoom);
     this.drawVignette(world);
+    if (world.flash > 0) {
+      // The nuke's flash: white, fading through gold.
+      ctx.fillStyle = `rgba(255,248,220,${Math.min(0.75, world.flash * world.flash * 0.75)})`;
+      ctx.fillRect(0, 0, this.w, this.h);
+    }
   }
 
   // ── Background ─────────────────────────────────────────────────────────────
@@ -397,21 +405,233 @@ export class StickyRenderer {
     ctx.fillRect(hx - 7, hy - 4, 14, 3);
     ctx.fillStyle = '#1a0f3d';
     ctx.fillRect(hx + face * 3 - 1, hy - 1, 2.2, 3);
-    // Weapon in hand while striking.
+    // The weapon in hand: swung while striking, held low otherwise.
+    const sx = p.x + face;
+    const sy = p.y - 27;
     if (p.swing > 0) {
-      const t = 1 - p.swing / 0.25;
-      const a = p.aim - 1.3 + t * 2.6;
-      const sx = p.x + face;
-      const sy = p.y - 27;
-      const len = 30;
-      ctx.strokeStyle = WEAPONS.blade.color;
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.moveTo(sx + Math.cos(a) * 10, sy + Math.sin(a) * 10);
-      ctx.lineTo(sx + Math.cos(a) * (10 + len), sy + Math.sin(a) * (10 + len));
-      ctx.stroke();
+      const t = 1 - Math.min(1, p.swing / 0.25);
+      this.drawHeld(p.held, sx, sy, p.aim - 1.3 + t * 2.6, face);
+    } else if (p.held !== 'flail' || world.flails.length === 0) {
+      this.drawHeld(p.held, sx, sy, Math.PI / 2 - face * 0.9, face);
     }
     ctx.globalAlpha = 1;
+  }
+
+  /** Draws a melee weapon held at (x, y), pointing along angle `a`. */
+  private drawHeld(id: WeaponId, x: number, y: number, a: number, face: number) {
+    const { ctx } = this;
+    const c = Math.cos(a);
+    const sn = Math.sin(a);
+    const at = (d: number, side = 0) => [x + c * d - sn * side, y + sn * d + c * side] as const;
+    const line = (d0: number, d1: number, color: string, width: number, side = 0) => {
+      const [x0, y0] = at(d0, side);
+      const [x1, y1] = at(d1, side);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.stroke();
+    };
+    ctx.lineCap = 'round';
+    switch (id) {
+      case 'spear': {
+        line(-8, 46, '#c8a36b', 3);
+        const [tx, ty] = at(56);
+        const [l0, l1] = at(44, 5);
+        const [r0, r1] = at(44, -5);
+        ctx.fillStyle = WEAPONS.spear.color;
+        ctx.beginPath();
+        ctx.moveTo(tx, ty);
+        ctx.lineTo(l0, l1);
+        ctx.lineTo(r0, r1);
+        ctx.fill();
+        break;
+      }
+      case 'daggers':
+        line(6, 22, WEAPONS.daggers.color, 3, 4);
+        line(6, 22, WEAPONS.daggers.color, 3, -4);
+        line(2, 7, '#8a6a4a', 4, 4);
+        line(2, 7, '#8a6a4a', 4, -4);
+        break;
+      case 'axe': {
+        line(0, 36, '#a8743f', 4);
+        // Axe head: a half-moon blade near the end, on the leading side.
+        const [hx, hy] = at(30, face * 0);
+        ctx.fillStyle = WEAPONS.axe.color;
+        ctx.beginPath();
+        ctx.arc(hx, hy, 11, a - Math.PI / 2 - 0.2, a + Math.PI / 2 + 0.2, face < 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = '#fff4e0';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        break;
+      }
+      case 'katana':
+        line(0, 9, '#3a2a4a', 4.5);
+        line(9, 10, '#ffd84d', 7);
+        line(10, 48, '#f4f7ff', 2.5);
+        break;
+      case 'flail': {
+        line(0, 14, '#a8743f', 4);
+        const [bx, by] = at(28);
+        ctx.strokeStyle = '#9aa4b2';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(...at(14));
+        ctx.lineTo(bx, by);
+        ctx.stroke();
+        this.spikedBall(bx, by, 7);
+        break;
+      }
+      case 'scythe': {
+        line(-6, 46, '#6b4a2f', 3.5);
+        const [ex, ey] = at(46);
+        ctx.strokeStyle = WEAPONS.scythe.color;
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        ctx.arc(ex - sn * face * 12, ey + c * face * 12, 14, a - 0.3, a + Math.PI - 0.6, face < 0);
+        ctx.stroke();
+        break;
+      }
+      default:
+        line(10, 40, WEAPONS.blade.color, 4);
+        line(7, 10, '#ffd84d', 6);
+    }
+  }
+
+  private spikedBall(x: number, y: number, r: number) {
+    const { ctx } = this;
+    ctx.fillStyle = '#c9d3e0';
+    ctx.beginPath();
+    for (let k = 0; k < 8; k++) {
+      const a = (k / 8) * Math.PI * 2;
+      const a2 = a + Math.PI / 8;
+      ctx.lineTo(x + Math.cos(a) * r * 1.6, y + Math.sin(a) * r * 1.6);
+      ctx.lineTo(x + Math.cos(a2) * r, y + Math.sin(a2) * r);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#7d8796';
+    ctx.beginPath();
+    ctx.arc(x, y, r * 0.75, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  /** Morning Star: chains from the fighter's hand to each whirling spiked ball. */
+  private drawFlails(world: World) {
+    const f = world.flails;
+    if (f.length === 0) return;
+    const { ctx } = this;
+    const p = world.player;
+    const hx = p.x;
+    const hy = p.y - 27;
+    ctx.strokeStyle = 'rgba(170,180,195,0.9)';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    for (let i = 0; i < f.length; i += 2) {
+      ctx.moveTo(hx, hy);
+      ctx.lineTo(f[i]!, f[i + 1]!);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+    for (let i = 0; i < f.length; i += 2) this.spikedBall(f[i]!, f[i + 1]!, 10);
+  }
+
+  /** Tsunami: a wall of water rolling across the field, foam on its crest. */
+  private drawWaves(world: World, time: number, hi: boolean) {
+    const { ctx } = this;
+    for (const w of world.waves) {
+      const fx = w.x + w.dx * w.rolled;
+      const fy = w.y + w.dy * w.rolled;
+      const fade = Math.min(1, (w.distance - w.rolled) / 250, w.rolled / 120);
+      ctx.save();
+      ctx.translate(fx, fy);
+      ctx.rotate(Math.atan2(w.dy, w.dx));
+      ctx.globalAlpha = fade;
+      const hw = w.halfWidth;
+      const g = ctx.createLinearGradient(-260, 0, 10, 0);
+      g.addColorStop(0, 'rgba(10,60,140,0)');
+      g.addColorStop(0.6, 'rgba(20,110,210,0.55)');
+      g.addColorStop(1, 'rgba(120,220,255,0.9)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.moveTo(-260, -hw);
+      const steps = hi ? 40 : 16;
+      for (let k = 0; k <= steps; k++) {
+        const y = -hw + (k / steps) * hw * 2;
+        ctx.lineTo(Math.sin(y * 0.03 + time * 6) * 14, y);
+      }
+      ctx.lineTo(-260, hw);
+      ctx.closePath();
+      ctx.fill();
+      // Foam crest.
+      ctx.strokeStyle = 'rgba(240,252,255,0.95)';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      for (let k = 0; k <= steps; k++) {
+        const y = -hw + (k / steps) * hw * 2;
+        const x = Math.sin(y * 0.03 + time * 6) * 14 + 4;
+        if (k === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  /** Warnings for incoming instant kills: a nuke's target and a void cut's line. */
+  private drawStrikes(world: World, time: number) {
+    const { ctx } = this;
+    for (const k of world.strikes) {
+      const u = 1 - k.t / k.max;
+      if (k.kind === 'nuke') {
+        const pulse = 0.5 + 0.5 * Math.sin(time * 18);
+        ctx.strokeStyle = `rgba(255,60,60,${0.5 + 0.4 * pulse})`;
+        ctx.lineWidth = 3;
+        ctx.setLineDash([14, 10]);
+        ctx.beginPath();
+        ctx.ellipse(k.x, k.y, k.size, k.size * 0.6, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = `rgba(255,60,60,${0.08 + 0.12 * u})`;
+        ctx.fill();
+        // Radiation sign on the ground.
+        ctx.fillStyle = `rgba(255,225,77,${0.5 + 0.4 * pulse})`;
+        for (let j = 0; j < 3; j++) {
+          const a = -Math.PI / 2 + (j * Math.PI * 2) / 3;
+          ctx.beginPath();
+          ctx.moveTo(k.x, k.y);
+          ctx.ellipse(k.x, k.y, 46, 28, 0, a - 0.5, a + 0.5);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.fillStyle = '#000';
+        ctx.beginPath();
+        ctx.ellipse(k.x, k.y, 12, 7, 0, 0, Math.PI * 2);
+        ctx.fill();
+        // The bomb falling in.
+        const by = k.y - 600 * (1 - u) - 20;
+        ctx.fillStyle = '#d9dee6';
+        ctx.beginPath();
+        ctx.ellipse(k.x, by, 9, 18, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ff3b3b';
+        ctx.fillRect(k.x - 9, by - 24, 18, 6);
+      } else {
+        const ux = Math.cos(k.angle);
+        const uy = Math.sin(k.angle);
+        const half = k.length / 2;
+        ctx.strokeStyle = `rgba(200,140,255,${0.3 + 0.6 * u})`;
+        ctx.lineWidth = 1 + u * 3;
+        ctx.beginPath();
+        ctx.moveTo(k.x - ux * half, k.y - uy * half);
+        ctx.lineTo(k.x + ux * half, k.y + uy * half);
+        ctx.stroke();
+      }
+    }
   }
 
   // ── Weapons and effects ────────────────────────────────────────────────────
@@ -869,6 +1089,147 @@ export class StickyRenderer {
           ctx.stroke();
           break;
         }
+        case 'cleave': {
+          // A heavy, wide axe arc with sparks thrown off its edge.
+          const span = 1.65;
+          const a0 = f.angle - span;
+          const a1 = f.angle - span + span * 2 * Math.min(1, u * 2.2);
+          ctx.globalAlpha = 1 - u;
+          ctx.strokeStyle = f.color;
+          ctx.lineWidth = 16 * (1 - u) + 3;
+          ctx.beginPath();
+          ctx.ellipse(f.x, f.y, f.radius * 0.8, f.radius * 0.66, 0, a0, a1);
+          ctx.stroke();
+          ctx.strokeStyle = '#fff4e0';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.ellipse(f.x, f.y, f.radius * 0.9, f.radius * 0.74, 0, a0, a1);
+          ctx.stroke();
+          break;
+        }
+        case 'iai': {
+          // Katana draw-cut: a razor line that flashes across, then a pink afterglow.
+          const ux = Math.cos(f.angle);
+          const uy = Math.sin(f.angle);
+          const len = f.radius * Math.min(1, u * 5);
+          ctx.globalAlpha = 1 - u;
+          if (hi) {
+            ctx.strokeStyle = f.color;
+            ctx.lineWidth = 10;
+            ctx.globalAlpha = (1 - u) * 0.4;
+            ctx.beginPath();
+            ctx.moveTo(f.x, f.y);
+            ctx.lineTo(f.x + ux * len, f.y + uy * len);
+            ctx.stroke();
+            ctx.globalAlpha = 1 - u;
+          }
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 2.5 * (1 - u) + 0.5;
+          ctx.beginPath();
+          ctx.moveTo(f.x, f.y);
+          ctx.lineTo(f.x + ux * len, f.y + uy * len);
+          ctx.stroke();
+          break;
+        }
+        case 'reap': {
+          // Reaper's scythe: a ghostly crescent sweeping all the way round.
+          const sweep = Math.PI * 2 * Math.min(1, u * 1.8);
+          const a0 = f.angle + sweep - 1.2;
+          ctx.globalAlpha = 1 - u;
+          ctx.fillStyle = f.color;
+          ctx.globalAlpha = (1 - u) * 0.35;
+          ctx.beginPath();
+          ctx.ellipse(f.x, f.y, f.radius, f.radius * 0.78, 0, a0, f.angle + sweep);
+          ctx.ellipse(f.x, f.y, f.radius * 0.7, f.radius * 0.55, 0, f.angle + sweep, a0, true);
+          ctx.closePath();
+          ctx.fill();
+          ctx.globalAlpha = 1 - u;
+          ctx.strokeStyle = '#eaffd6';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.ellipse(f.x, f.y, f.radius, f.radius * 0.78, 0, a0, f.angle + sweep);
+          ctx.stroke();
+          break;
+        }
+        case 'nuke': {
+          // A flash and fireball, a shock ring racing out, and a mushroom cloud rising.
+          const r = f.radius;
+          const grow = Math.min(1, u * 3);
+          const fade = 1 - u;
+          ctx.globalAlpha = fade * fade;
+          ctx.drawImage(this.glow('#ffb347'), f.x - r * 1.1, f.y - r * 1.1, r * 2.2, r * 2.2);
+          ctx.globalAlpha = fade;
+          ctx.strokeStyle = '#fff6d0';
+          ctx.lineWidth = 8 * fade + 2;
+          ctx.beginPath();
+          ctx.ellipse(f.x, f.y, r * (0.3 + u * 1.1), r * (0.3 + u * 1.1) * 0.6, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          // Stem: wide at the ground, narrowing up to the cap.
+          const rise = r * (0.25 + 0.75 * Math.sqrt(u));
+          const capY = f.y - rise;
+          const stem = ctx.createLinearGradient(0, f.y, 0, capY);
+          stem.addColorStop(0, `rgba(255,120,40,${0.85 * fade})`);
+          stem.addColorStop(1, `rgba(255,200,110,${0.9 * fade})`);
+          ctx.fillStyle = stem;
+          ctx.beginPath();
+          ctx.moveTo(f.x - r * 0.2, f.y);
+          ctx.quadraticCurveTo(f.x - r * 0.05, f.y - rise * 0.5, f.x - r * 0.08, capY);
+          ctx.lineTo(f.x + r * 0.08, capY);
+          ctx.quadraticCurveTo(f.x + r * 0.05, f.y - rise * 0.5, f.x + r * 0.2, f.y);
+          ctx.closePath();
+          ctx.fill();
+          // Cap: a billowing cluster of fire clouds.
+          const cap = ctx.createRadialGradient(f.x, capY, 0, f.x, capY, r * 0.5 * grow + 1);
+          cap.addColorStop(0, `rgba(255,250,210,${fade})`);
+          cap.addColorStop(0.45, `rgba(255,170,60,${0.95 * fade})`);
+          cap.addColorStop(1, `rgba(150,40,20,${0.85 * fade})`);
+          ctx.fillStyle = cap;
+          ctx.beginPath();
+          for (let k = 0; k < 7; k++) {
+            const a = Math.PI + (k / 6) * Math.PI;
+            const cx = f.x + Math.cos(a) * r * 0.3 * grow;
+            const cy = capY + Math.sin(a) * r * 0.12 * grow;
+            const cr = r * (0.14 + ((k * 3) % 4) * 0.02) * grow + 1;
+            ctx.moveTo(cx + cr, cy);
+            ctx.arc(cx, cy, cr, 0, Math.PI * 2);
+          }
+          ctx.ellipse(
+            f.x,
+            capY + r * 0.04 * grow,
+            r * 0.42 * grow + 1,
+            r * 0.13 * grow + 1,
+            0,
+            0,
+            Math.PI * 2,
+          );
+          ctx.fill();
+          break;
+        }
+        case 'voidcut': {
+          // Reality split along the line: a black rift edged in violet, opening then closing.
+          const ux = Math.cos(f.angle);
+          const uy = Math.sin(f.angle);
+          const width = (f.points[0] ?? 50) * Math.sin(Math.PI * Math.min(1, u * 1.3));
+          const ex = f.x + ux * f.radius;
+          const ey = f.y + uy * f.radius;
+          ctx.globalAlpha = 1;
+          ctx.strokeStyle = f.color;
+          ctx.lineWidth = width + 10;
+          ctx.globalAlpha = 0.6 * (1 - u);
+          ctx.beginPath();
+          ctx.moveTo(f.x, f.y);
+          ctx.lineTo(ex, ey);
+          ctx.stroke();
+          ctx.globalAlpha = 1 - u * 0.5;
+          ctx.strokeStyle = '#05000c';
+          ctx.lineWidth = Math.max(1, width);
+          ctx.stroke();
+          ctx.strokeStyle = '#ffffff';
+          ctx.globalAlpha = 1 - u;
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+          break;
+        }
         case 'quake': {
           // A shockwave with cracks running out from the impact.
           const r = f.radius * (0.2 + 0.8 * Math.sqrt(u));
@@ -970,6 +1331,7 @@ export class StickyRenderer {
       ctx.font =
         t.crit || t.label ? '900 16px system-ui, sans-serif' : '800 14px system-ui, sans-serif';
       if (t.crit && !t.label) ctx.font = '900 20px system-ui, sans-serif';
+      if (t.crit && t.label) ctx.font = '900 30px system-ui, sans-serif';
       ctx.lineWidth = 4;
       ctx.strokeStyle = '#000000';
       ctx.strokeText(text, t.x, t.y);

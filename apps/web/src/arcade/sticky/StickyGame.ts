@@ -1,4 +1,11 @@
-import { weaponStats, type Difficulty, type ForgeId, type StatId, type WeaponId } from './content';
+import {
+  STARTERS,
+  weaponStats,
+  type Difficulty,
+  type ForgeId,
+  type StatId,
+  type WeaponId,
+} from './content';
 import { buyForge, loadSave, startingStats, writeSave, type StickySave } from './meta';
 import { StickyRenderer, type Quality } from './render';
 import { STEP, World, type Choice, type Treasure } from './world';
@@ -163,6 +170,15 @@ export class StickyGame {
     this.emit(true);
   }
 
+  /** Picks the melee weapon the next run starts with (only between runs). */
+  setStarter(id: WeaponId) {
+    if (this.phase !== 'ready' && this.phase !== 'over') return;
+    if (!STARTERS.includes(id)) return;
+    this.save.starter = id;
+    writeSave(this.save);
+    this.emit(true);
+  }
+
   buy(id: ForgeId) {
     if (this.phase === 'playing') return;
     if (buyForge(this.save, id)) {
@@ -179,6 +195,7 @@ export class StickyGame {
       stats: startingStats(this.save),
       revive: this.save.forge.revive > 0,
       difficulty: this.save.difficulty,
+      starter: this.save.starter,
       boosts: this.save.forge.aegis > 0 ? ['barrier'] : [],
     });
     this.applyView(world);
