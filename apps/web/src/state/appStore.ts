@@ -11,7 +11,8 @@ export type Screen =
   | 'carrom'
   | 'holeIt'
   | 'sticky'
-  | 'nova';
+  | 'nova'
+  | 'chess';
 export type HostKind = 'local' | 'server';
 
 export interface GameLaunchConfig {
@@ -50,6 +51,7 @@ export const SCREEN_PATHS: Record<Screen, string> = {
   holeIt: 'hole-it',
   sticky: 'sticky-fight',
   nova: 'nova-strike',
+  chess: 'chess-3d',
 };
 
 export function screenFromHash(hash: string): Screen {
