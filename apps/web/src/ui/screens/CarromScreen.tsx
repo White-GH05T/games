@@ -1,11 +1,20 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { CarromGame, CPU, PLAYER, type CarromHud } from '../../arcade/carrom/CarromGame';
+import {
+  CarromGame,
+  CPU,
+  PLAYER,
+  sideName,
+  type CarromHud,
+  type CarromMode,
+} from '../../arcade/carrom/CarromGame';
 import { BASELINE_MAX, BASELINE_MIN } from '../../arcade/carrom/physics';
 import { useApp } from '../../state/appStore';
-import { ArrowLeft, RotateCcw } from 'lucide-react';
+import { ArrowLeft, Cpu, RotateCcw, Users } from 'lucide-react';
 import { Button } from '../components/Button';
 
-function Avatar({ kind, active }: { kind: 'player' | 'computer'; active: boolean }) {
+type CardKind = 'player' | 'player2' | 'computer';
+
+function Avatar({ kind, active }: { kind: CardKind; active: boolean }) {
   return (
     <div
       className={`relative h-11 w-11 shrink-0 rounded-full p-[3px] transition-shadow sm:h-14 sm:w-14 ${
@@ -18,10 +27,12 @@ function Avatar({ kind, active }: { kind: 'player' | 'computer'; active: boolean
         className={`grid h-full w-full place-items-center overflow-hidden rounded-full ${
           kind === 'player'
             ? 'bg-gradient-to-b from-[#7fd0ff] to-[#2f6fd6]'
-            : 'bg-gradient-to-b from-[#ff9fb0] to-[#c2366a]'
+            : kind === 'player2'
+              ? 'bg-gradient-to-b from-[#ffc46b] to-[#e0612a]'
+              : 'bg-gradient-to-b from-[#ff9fb0] to-[#c2366a]'
         }`}
       >
-        {kind === 'player' ? (
+        {kind !== 'computer' ? (
           <svg viewBox="0 0 32 32" className="h-[78%] w-[78%] translate-y-[10%]" aria-hidden="true">
             <circle cx="16" cy="11" r="6.5" fill="#fff" />
             <path d="M3 32 C4 21 28 21 29 32 Z" fill="#fff" />
@@ -69,7 +80,7 @@ function PlayerCard({
   mirrored = false,
 }: {
   name: string;
-  kind: 'player' | 'computer';
+  kind: CardKind;
   points: number;
   side: 'white' | 'black';
   queen: boolean;
@@ -137,6 +148,47 @@ function RoundButton({
   );
 }
 
+function ModeToggle({
+  mode,
+  onPick,
+}: {
+  mode: CarromMode | undefined;
+  onPick: (mode: CarromMode) => void;
+}) {
+  const options = [
+    { id: 'cpu' as const, label: 'vs Computer', icon: Cpu },
+    { id: 'local' as const, label: '2 Players', icon: Users },
+  ];
+  return (
+    <div
+      className="flex rounded-full bg-black/30 p-0.5 shadow-inner"
+      role="group"
+      aria-label="Game mode"
+      data-testid="carrom-mode"
+    >
+      {options.map((o) => {
+        const on = o.id === mode;
+        return (
+          <button
+            key={o.id}
+            type="button"
+            aria-pressed={on}
+            onClick={() => {
+              if (!on) onPick(o.id);
+            }}
+            className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-bold transition-colors sm:text-xs ${
+              on ? 'bg-[#ffd84d] text-[#5a2a00]' : 'text-white/75 hover:text-white'
+            }`}
+          >
+            <o.icon className="h-3.5 w-3.5" aria-hidden="true" />
+            {o.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 export default function CarromScreen() {
   const goTo = useApp((s) => s.goTo);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -155,14 +207,18 @@ export default function CarromScreen() {
     };
   }, []);
 
-  const playerTurn = hud?.turn === PLAYER && hud.phase === 'aim';
+  const mode: CarromMode = hud?.mode ?? 'cpu';
+  const local = mode === 'local';
+  const playerTurn = hud?.phase === 'aim' && (local || hud.turn === PLAYER);
   const queenBy = hud?.queen.status === 'covered' ? hud.queen.by : null;
+  const holder = (side: 'white' | 'black', the = false) =>
+    local ? sideName(side, mode) : side === PLAYER ? 'you' : the ? 'the computer' : 'computer';
   const queenText =
     !hud || hud.queen.status === 'board'
       ? 'Queen on the board'
       : hud.queen.status === 'pending'
-        ? `Queen awaiting cover (${hud.queen.by === PLAYER ? 'you' : 'computer'})`
-        : `Queen won by ${hud.queen.by === PLAYER ? 'you' : 'the computer'}`;
+        ? `Queen awaiting cover (${holder(hud.queen.by)})`
+        : `Queen won by ${holder(hud.queen.by, true)}`;
 
   return (
     <div className="carrom-bg safe-area carrom-layout" data-testid="carrom-screen">
@@ -175,25 +231,25 @@ export default function CarromScreen() {
         </RoundButton>
         <div className="carrom-cards flex min-w-0 flex-1 items-center justify-between gap-2">
           <PlayerCard
-            name="You"
+            name={sideName(PLAYER, mode)}
             kind="player"
             points={hud?.points.white ?? 0}
             side="white"
             queen={queenBy === PLAYER}
             active={hud?.turn === PLAYER && hud.phase !== 'over'}
-            status="Your turn"
+            status={local ? 'Bottom' : 'Your turn'}
           />
           <span className="carrom-vs hidden font-display text-sm font-bold text-white/50 italic sm:inline">
             VS
           </span>
           <PlayerCard
-            name="Computer"
-            kind="computer"
+            name={sideName(CPU, mode)}
+            kind={local ? 'player2' : 'computer'}
             points={hud?.points.black ?? 0}
             side="black"
             queen={queenBy === CPU}
             active={hud?.turn === CPU && hud.phase !== 'over'}
-            status="Playing"
+            status={local ? 'Top' : 'Playing'}
             mirrored
           />
         </div>
@@ -229,10 +285,15 @@ export default function CarromScreen() {
           <div className="absolute inset-0 grid place-items-center bg-[#2a0f52]/60 p-3 backdrop-blur-sm">
             <div className="flex flex-col items-center gap-3 rounded-3xl border-4 border-[#ffd84d] bg-gradient-to-b from-[#8a4fe0] to-[#4d1f99] px-6 py-6 text-center shadow-2xl sm:px-10">
               <h2 className="font-display text-3xl font-bold text-white drop-shadow">
-                {hud.winner === PLAYER ? 'You win!' : 'Computer wins'}
+                {local
+                  ? `${sideName(hud.winner ?? PLAYER, mode)} wins!`
+                  : hud.winner === PLAYER
+                    ? 'You win!'
+                    : 'Computer wins'}
               </h2>
               <p className="text-sm text-white/80">
-                Final points — you {hud.points.white}, computer {hud.points.black}
+                Final points — {holder('white')} {hud.points.white}, {holder('black')}{' '}
+                {hud.points.black}
               </p>
               <div className="flex flex-wrap justify-center gap-2">
                 <Button variant="primary" onClick={() => gameRef.current?.newGame()}>
@@ -247,6 +308,7 @@ export default function CarromScreen() {
 
       <div style={{ gridArea: 'ctrl' }} className="flex justify-center px-4 pb-3">
         <div className="flex w-full max-w-xl flex-col items-center gap-1.5">
+          <ModeToggle mode={hud?.mode} onPick={(m) => gameRef.current?.setMode(m)} />
           <input
             type="range"
             min={BASELINE_MIN}
@@ -263,7 +325,9 @@ export default function CarromScreen() {
               ? 'Computer is thinking…'
               : hud?.blocked && playerTurn
                 ? 'The striker overlaps a coin — slide it clear.'
-                : 'Slide the striker, pull back to aim, release to shoot. Pocket your white coins.'}
+                : local
+                  ? `${sideName(hud?.turn ?? PLAYER, mode)}: slide the striker on your line (${hud?.turn === CPU ? 'top' : 'bottom'}), pull back to aim, release. Pocket your ${hud?.turn === CPU ? 'black' : 'white'} coins.`
+                  : 'Slide the striker, pull back to aim, release to shoot. Pocket your white coins.'}
             {' · '}
             {queenText}
           </p>
