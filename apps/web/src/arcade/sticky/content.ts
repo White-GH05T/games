@@ -208,11 +208,17 @@ export const CATEGORY_INFO: Record<Category, { label: string; color: string }> =
 };
 
 /** What kind of skill it is: area damage, crowd control or defence. */
-export type SkillTag = 'aoe' | 'cc' | 'def';
+export type SkillTag = 'melee' | 'aoe' | 'cc' | 'kill' | 'def';
 
 export const SKILL_TAG_INFO: Record<SkillTag, { label: string; title: string; color: string }> = {
+  melee: { label: 'MELEE', title: 'Melee: close-up weapon strikes', color: '#d7dde8' },
   aoe: { label: 'AOE', title: 'Area damage: hits every enemy in a zone', color: '#ff9a3d' },
   cc: { label: 'CC', title: 'Crowd control: stuns, freezes, slows or pulls', color: '#7fe9ff' },
+  kill: {
+    label: 'INSTANT KILL',
+    title: 'Instant kill: wipes out every enemy it hits (bosses lose a big chunk)',
+    color: '#ff4d6d',
+  },
   def: { label: 'DEF', title: 'Defence: avoids or blocks hits', color: '#8dffb0' },
 };
 
@@ -234,7 +240,15 @@ export type WeaponId =
   | 'meteor'
   | 'phantom'
   | 'timewarp'
-  | 'prism';
+  | 'prism'
+  | 'daggers'
+  | 'axe'
+  | 'katana'
+  | 'flail'
+  | 'scythe'
+  | 'voidcut'
+  | 'tsunami'
+  | 'nuke';
 
 export interface WeaponDef {
   id: WeaponId;
@@ -259,7 +273,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     icon: 'sword',
     color: '#ffe08a',
     blurb: 'Sweeps a glowing arc through nearby enemies.',
-    tags: [],
+    tags: ['melee'],
   },
   spear: {
     id: 'spear',
@@ -269,7 +283,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     icon: 'swords',
     color: '#ffb347',
     blurb: 'A long thrust that pierces a whole line of foes.',
-    tags: [],
+    tags: ['melee'],
   },
   bow: {
     id: 'bow',
@@ -431,7 +445,105 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     blurb: 'Rainbow lasers sweep around you, burning through everything they touch.',
     tags: ['aoe'],
   },
+  // More melee weapons.
+  daggers: {
+    id: 'daggers',
+    name: 'Twin Daggers',
+    category: 'ancient',
+    rarity: 'normal',
+    icon: 'pocketKnife',
+    color: '#e6edf5',
+    blurb: 'A flurry of lightning-quick stabs at whoever is closest.',
+    tags: ['melee'],
+  },
+  axe: {
+    id: 'axe',
+    name: 'Battle Axe',
+    category: 'ancient',
+    rarity: 'normal',
+    icon: 'axe',
+    color: '#ffb36b',
+    blurb: 'Slow, heavy cleaves that hack through a whole half-circle and hurl enemies back.',
+    tags: ['melee', 'aoe'],
+  },
+  katana: {
+    id: 'katana',
+    name: 'Katana',
+    category: 'ancient',
+    rarity: 'rare',
+    icon: 'slash',
+    color: '#ff5d8f',
+    blurb: 'A lightning draw-cut: one long, clean line through everything in its path.',
+    tags: ['melee'],
+  },
+  flail: {
+    id: 'flail',
+    name: 'Morning Star',
+    category: 'ancient',
+    rarity: 'rare',
+    icon: 'circleDot',
+    color: '#c9d3e0',
+    blurb: 'A spiked ball on a chain whirls around you, smashing enemies away.',
+    tags: ['melee', 'cc'],
+  },
+  scythe: {
+    id: 'scythe',
+    name: 'Reaper Scythe',
+    category: 'supernatural',
+    rarity: 'epic',
+    icon: 'moon',
+    color: '#a4ff5c',
+    blurb: 'A full spinning reap around you; every kill heals you a little.',
+    tags: ['melee', 'aoe'],
+  },
+  // Instant kills.
+  voidcut: {
+    id: 'voidcut',
+    name: 'Void Cut',
+    category: 'supernatural',
+    rarity: 'epic',
+    icon: 'scissors',
+    color: '#b46bff',
+    blurb: 'Slices reality in a line across the screen: everything on it is cut down at once.',
+    tags: ['kill'],
+  },
+  tsunami: {
+    id: 'tsunami',
+    name: 'Tsunami',
+    category: 'magic',
+    rarity: 'legendary',
+    icon: 'waves',
+    color: '#38b6ff',
+    blurb: 'A giant wave sweeps across the whole field and washes away every enemy it meets.',
+    tags: ['kill', 'aoe'],
+  },
+  nuke: {
+    id: 'nuke',
+    name: 'Nuclear Strike',
+    category: 'modern',
+    rarity: 'legendary',
+    icon: 'radiation',
+    color: '#ffe14d',
+    blurb: 'Calls a nuke on the biggest crowd. Nothing inside the blast survives.',
+    tags: ['kill', 'aoe'],
+  },
 };
+
+/** Close-up weapons, each of which can be picked to start a run with. */
+export const STARTERS: readonly WeaponId[] = [
+  'blade',
+  'axe',
+  'daggers',
+  'katana',
+  'spear',
+  'flail',
+  'scythe',
+];
+
+/** For instant-kill skills: how much of a boss's health one hit takes instead. */
+export function bossChunk(level: number): number {
+  return 0.15 + 0.03 * (Math.max(1, Math.min(MAX_WEAPON_LEVEL, level)) - 1);
+}
 
 export const WEAPON_IDS = Object.keys(WEAPONS) as WeaponId[];
 
@@ -626,6 +738,93 @@ export function weaponStats(id: WeaponId, level: number): WeaponStats {
         pierce: 99,
         speed: 0.38 - 0.04 * l,
         duration: 0,
+      };
+    // count: stabs per flurry; area: reach.
+    case 'daggers':
+      return {
+        damage: 8 + 3 * l,
+        cooldown: 0.45 - 0.03 * l,
+        count: 2 + step(2) + step(4),
+        area: 72 + 8 * l,
+        pierce: 99,
+        speed: 0,
+        duration: 0.14,
+      };
+    case 'axe':
+      return {
+        damage: 30 + 11 * l,
+        cooldown: 1.6 - 0.1 * l,
+        count: 1 + step(3),
+        area: 108 + 12 * l,
+        pierce: 99,
+        speed: 0,
+        duration: 0.32,
+      };
+    // count: cuts; area: length of each cut.
+    case 'katana':
+      return {
+        damage: 24 + 9 * l,
+        cooldown: 1.15 - 0.08 * l,
+        count: 1 + step(2) + step(4),
+        area: 230 + 25 * l,
+        pierce: 99,
+        speed: 0,
+        duration: 0.3,
+      };
+    // count: balls; area: chain length; speed: turns per second; cooldown: per enemy.
+    case 'flail':
+      return {
+        damage: 20 + 7 * l,
+        cooldown: 0.6,
+        count: 1 + step(2) + step(4),
+        area: 78 + 8 * l,
+        pierce: 99,
+        speed: 3.6 + 0.2 * l,
+        duration: 0,
+      };
+    // count: spins per use.
+    case 'scythe':
+      return {
+        damage: 26 + 9 * l,
+        cooldown: 2.4 - 0.15 * l,
+        count: 1 + step(3),
+        area: 135 + 15 * l,
+        pierce: 99,
+        speed: 0,
+        duration: 0.45,
+      };
+    // count: cuts; area: width of the cut; duration: warning before it lands.
+    case 'voidcut':
+      return {
+        damage: 0,
+        cooldown: 11 - 0.8 * l,
+        count: 1 + step(2) + step(4),
+        area: 46 + 6 * l,
+        pierce: 99,
+        speed: 0,
+        duration: 0.45,
+      };
+    // count: waves; area: half the wave's width; speed: how fast it rolls.
+    case 'tsunami':
+      return {
+        damage: 0,
+        cooldown: 24 - 2 * l,
+        count: 1 + step(4),
+        area: 420 + 40 * l,
+        pierce: 99,
+        speed: 640,
+        duration: 0,
+      };
+    // area: blast radius; duration: warning before it lands.
+    case 'nuke':
+      return {
+        damage: 0,
+        cooldown: 28 - 2.5 * l,
+        count: 1,
+        area: 250 + 30 * l,
+        pierce: 99,
+        speed: 0,
+        duration: 1.4,
       };
     // count: beams; area: beam length; speed: turns per second (radians).
     case 'prism':

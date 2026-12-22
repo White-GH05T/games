@@ -2,11 +2,13 @@ import {
   DIFFICULTIES,
   FORGE,
   FORGE_IDS,
+  STARTERS,
   baseStats,
   forgeCost,
   type Difficulty,
   type ForgeId,
   type PlayerStats,
+  type WeaponId,
 } from './content';
 
 /** A personal best: longest survival and most kills in one mode. */
@@ -20,6 +22,8 @@ export interface StickySave {
   gold: number;
   forge: Record<ForgeId, number>;
   difficulty: Difficulty;
+  /** The melee weapon runs start with. */
+  starter: WeaponId;
   best: Record<Difficulty, Best>;
 }
 
@@ -30,7 +34,7 @@ export function emptySave(): StickySave {
   for (const id of FORGE_IDS) forge[id] = 0;
   const best = {} as Record<Difficulty, Best>;
   for (const d of DIFFICULTIES) best[d] = { time: 0, kills: 0 };
-  return { gold: 0, forge, difficulty: 'normal', best };
+  return { gold: 0, forge, difficulty: 'normal', starter: 'blade', best };
 }
 
 export function loadSave(storage: Pick<Storage, 'getItem'> | null = safeStorage()): StickySave {
@@ -42,6 +46,7 @@ export function loadSave(storage: Pick<Storage, 'getItem'> | null = safeStorage(
     save.gold = Math.max(0, Math.floor(Number(data.gold) || 0));
     if (DIFFICULTIES.includes(data.difficulty as Difficulty))
       save.difficulty = data.difficulty as Difficulty;
+    if (STARTERS.includes(data.starter as WeaponId)) save.starter = data.starter as WeaponId;
     for (const d of DIFFICULTIES) {
       // Saves from before modes kept one best, which was set in Normal.
       const old = d === 'normal' ? { time: data.bestTime, kills: data.bestKills } : undefined;

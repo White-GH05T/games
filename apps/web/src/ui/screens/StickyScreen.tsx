@@ -9,6 +9,7 @@ import {
   RARITIES,
   RARITY_INFO,
   SKILL_TAG_INFO,
+  STARTERS,
   STAT_BOOSTS,
   WEAPONS,
   forgeCost,
@@ -55,6 +56,13 @@ function upgradeText(id: WeaponId, level: number): string {
     parts.push(`+${Math.round(((b.damage - a.damage) / a.damage) * 100)}% damage`);
   const unit: Partial<Record<WeaponId, string>> = {
     orbs: 'orb',
+    daggers: 'stab',
+    axe: 'cleave',
+    katana: 'cut',
+    flail: 'ball',
+    scythe: 'spin',
+    voidcut: 'cut',
+    tsunami: 'wave',
     meteor: 'meteor',
     iceprison: 'ice prison',
     phantom: 'blade',
@@ -75,6 +83,7 @@ function upgradeText(id: WeaponId, level: number): string {
     if (text) parts.push(text);
   }
   if (id === 'timewarp' && b.speed < a.speed) parts.push('slows more');
+  if (WEAPONS[id].tags.includes('kill')) parts.push('hits bosses harder');
   if (id === 'prism' && b.speed > a.speed) parts.push('spins faster');
   return parts.join(', ') || 'Stronger.';
 }
@@ -387,6 +396,47 @@ function ModePicker({ hud, onPick }: { hud: StickyHud; onPick: (d: Difficulty) =
   );
 }
 
+/** Pick the melee weapon to start each run with. */
+function StarterPicker({ hud, onPick }: { hud: StickyHud; onPick: (id: WeaponId) => void }) {
+  return (
+    <div className="w-full" data-testid="sticky-starters">
+      <div className="mb-1.5 text-[11px] font-bold tracking-wide text-white/60 uppercase">
+        Starting weapon
+      </div>
+      <div
+        className="grid grid-cols-4 gap-1.5 sm:grid-cols-7"
+        role="group"
+        aria-label="Starting weapon"
+      >
+        {STARTERS.map((id) => {
+          const w = WEAPONS[id];
+          const on = hud.save.starter === id;
+          const color = RARITY_INFO[w.rarity].color;
+          return (
+            <button
+              key={id}
+              type="button"
+              onClick={() => onPick(id)}
+              aria-pressed={on}
+              aria-label={`Start with ${w.name}`}
+              title={w.blurb}
+              className="flex flex-col items-center gap-0.5 rounded-xl border-2 px-1 py-1.5 transition-colors"
+              style={{
+                borderColor: on ? '#ff4fa3' : 'rgba(255,255,255,0.1)',
+                background: on ? 'rgba(255,79,163,0.16)' : 'rgba(255,255,255,0.04)',
+                boxShadow: on ? '0 0 16px rgba(255,79,163,0.45)' : 'none',
+              }}
+            >
+              <GameIcon name={w.icon} className="h-5 w-5" style={{ color }} aria-hidden="true" />
+              <span className="text-[10px] leading-tight font-bold text-white">{w.name}</span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function Overlay({ children }: { children: ReactNode }) {
   return (
     <div className="safe-area absolute inset-0 z-20 grid place-items-center overflow-y-auto bg-black/75 p-3 backdrop-blur-sm">
@@ -608,6 +658,7 @@ export default function StickyScreen() {
             last?
           </p>
           <ModePicker hud={hud} onPick={(d) => game()?.setDifficulty(d)} />
+          <StarterPicker hud={hud} onPick={(id) => game()?.setStarter(id)} />
           <GlowButton onClick={() => game()?.start()} label="Start fighting" autoFocus={!touch}>
             <Swords className="h-5 w-5" aria-hidden="true" />
             Fight!
@@ -806,6 +857,7 @@ export default function StickyScreen() {
             · gold ×{DIFFICULTY_INFO[hud.difficulty].gold}
           </p>
           <ModePicker hud={hud} onPick={(d) => game()?.setDifficulty(d)} />
+          <StarterPicker hud={hud} onPick={(id) => game()?.setStarter(id)} />
           <GlowButton onClick={() => game()?.start()} autoFocus={!touch}>
             Fight again
           </GlowButton>

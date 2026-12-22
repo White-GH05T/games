@@ -63,6 +63,13 @@ import {
   Slice,
   Hourglass,
   Rainbow,
+  PocketKnife,
+  Axe,
+  Slash,
+  CircleDot,
+  Moon,
+  Scissors,
+  Radiation,
   type LucideIcon,
   type LucideProps,
 } from 'lucide-react';
@@ -135,6 +142,13 @@ export const ICONS = {
   slice: Slice,
   hourglass: Hourglass,
   rainbow: Rainbow,
+  pocketKnife: PocketKnife,
+  axe: Axe,
+  slash: Slash,
+  circleDot: CircleDot,
+  moon: Moon,
+  scissors: Scissors,
+  radiation: Radiation,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;

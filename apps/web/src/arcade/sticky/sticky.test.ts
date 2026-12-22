@@ -3,9 +3,11 @@ import {
   DIFFICULTY_INFO,
   FORGE,
   RARITIES,
+  STARTERS,
   STAT_BOOSTS,
   WEAPONS,
   baseStats,
+  bossChunk,
   forgeCost,
   xpForLevel,
   type Difficulty,
@@ -14,7 +16,7 @@ import {
   type StatId,
 } from './content';
 import { buyForge, emptySave, loadSave, startingStats, writeSave } from './meta';
-import { MAX_ENEMIES, MAX_PROJECTILES, World, type Treasure } from './world';
+import { MAX_ENEMIES, MAX_PROJECTILES, World, type Enemy, type Treasure } from './world';
 
 function world(seed = 7) {
   const w = new World({ seed, stats: baseStats() });
@@ -297,6 +299,8 @@ describe('sticky fight world', () => {
     expect(WEAPONS.timewarp.tags).toContain('cc');
     expect(WEAPONS.prism.tags).toContain('aoe');
     expect(STAT_BOOSTS.barrier.tags).toEqual(['def']);
+    for (const id of ['nuke', 'tsunami', 'voidcut'] as const)
+      expect(WEAPONS[id].tags).toContain('kill');
   });
 
   it('Earthshaker stuns everyone around the player', () => {
@@ -382,6 +386,95 @@ describe('sticky fight world', () => {
     expect(e.hp).toBeLessThan(1e6);
   });
 
+  it('can start with any melee weapon instead of the blade', () => {
+    for (const starter of STARTERS) {
+      const w = new World({ seed: 2, stats: baseStats(), starter });
+      expect(w.weapons.map((x) => x.id)).toEqual([starter]);
+      expect(w.player.held).toBe(starter);
+      expect(WEAPONS[starter].tags).toContain('melee');
+    }
+    // Only melee weapons can start a run.
+    const w = new World({ seed: 2, stats: baseStats(), starter: 'nuke' });
+    expect(w.weapons.map((x) => x.id)).toEqual(['blade']);
+  });
+
+  /** Whether an enemy has died; its pooled slot may already hold a new spawn. */
+  function dead(e: Enemy, uid: number) {
+    return e.dead || e.uid !== uid;
+  }
+
+  it('Nuclear Strike lands after a warning and wipes out everything in the blast', () => {
+    const w = skillWorld('nuke');
+    const grunts = [0, 1, 2, 3, 4, 5].map((i) => {
+      const e = w.spawnEnemy('brute', 200 + i * 12, 30)!;
+      e.spawnT = 0;
+      e.hp = e.maxHp = 1e9;
+      return [e, e.uid] as const;
+    });
+    const elite = w.spawnEnemy('grunt', 230, -20, true)!;
+    elite.hp = elite.maxHp = 1e9;
+    const eliteUid = elite.uid;
+    const boss = w.spawnEnemy('boss', 260, 10)!;
+    w.step();
+    expect(w.strikes.length).toBe(1);
+    expect(grunts.every(([e, uid]) => !dead(e, uid))).toBe(true);
+    for (let i = 0; i < 120; i++) w.step();
+    expect(grunts.every(([e, uid]) => dead(e, uid))).toBe(true);
+    expect(dead(elite, eliteUid)).toBe(true);
+    // Bosses survive but lose a big chunk.
+    expect(boss.dead).toBe(false);
+    expect(boss.hp / boss.maxHp).toBeCloseTo(1 - bossChunk(3), 2);
+  });
+
+  it('Tsunami sweeps the field and washes away enemies far from the player', () => {
+    const w = skillWorld('tsunami');
+    const far = [-500, -300, 300, 500].map((x) => {
+      const e = w.spawnEnemy('brute', x, 0)!;
+      e.spawnT = 0;
+      e.hp = e.maxHp = 1e9;
+      e.speed = 0;
+      return [e, e.uid] as const;
+    });
+    for (let i = 0; i < 60 * 3; i++) {
+      w.player.hp = w.stats.maxHp;
+      w.step();
+    }
+    expect(far.filter(([e, uid]) => dead(e, uid)).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('Void Cut kills what is on its line and spares the rest', () => {
+    const w = skillWorld('voidcut');
+    const target = w.spawnEnemy('brute', 250, 0)!;
+    target.hp = target.maxHp = 1e9;
+    target.speed = 0;
+    const targetUid = target.uid;
+    w.step();
+    expect(w.strikes[0]?.kind).toBe('voidcut');
+    const cut = w.strikes[0]!;
+    // One enemy right on the line, one far off it.
+    const on = w.spawnEnemy(
+      'brute',
+      cut.x + Math.cos(cut.angle) * 300,
+      cut.y + Math.sin(cut.angle) * 300,
+    )!;
+    const off = w.spawnEnemy(
+      'brute',
+      cut.x - Math.sin(cut.angle) * 300,
+      cut.y + Math.cos(cut.angle) * 300,
+    )!;
+    for (const e of [on, off]) {
+      e.hp = e.maxHp = 1e9;
+      e.speed = 0;
+      e.spawnT = 0;
+    }
+    const onUid = on.uid;
+    const offUid = off.uid;
+    for (let i = 0; i < 40; i++) w.step();
+    expect(dead(target, targetUid)).toBe(true);
+    expect(dead(on, onUid)).toBe(true);
+    expect(dead(off, offUid)).toBe(false);
+  });
+
   it('the player falls when overwhelmed, and Second Life revives once', () => {
     const w = new World({ seed: 5, stats: baseStats(), revive: true });
     w.weapons = [];
@@ -424,6 +517,7 @@ describe('sticky fight forge', () => {
     save.forge.greed = 2;
     writeSave(save, storage);
     expect(loadSave(storage)).toEqual(save);
+    save.starter = 'katana';
     save.difficulty = 'hell';
     save.best.hell = { time: 300, kills: 900 };
     writeSave(save, storage);
@@ -434,6 +528,9 @@ describe('sticky fight forge', () => {
     expect(old.best.normal).toEqual({ time: 120, kills: 80 });
     expect(old.best.hell).toEqual({ time: 0, kills: 0 });
     expect(old.difficulty).toBe('normal');
+    expect(old.starter).toBe('blade');
+    store.set('sticky.save', JSON.stringify({ starter: 'nuke' }));
+    expect(loadSave(storage).starter).toBe('blade');
     store.set('sticky.save', '{not json');
     expect(loadSave(storage)).toEqual(emptySave());
   });
