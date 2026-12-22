@@ -17,7 +17,7 @@ test('home page lists only games; Frontier keeps its options on its own page', a
   await page.getByRole('button', { name: 'Play Frontier' }).click();
   await expect(page).toHaveURL(/#\/frontier-menu$/);
   await expect(page.getByRole('heading', { name: 'Frontier', level: 1 })).toBeVisible();
-  await page.getByRole('button', { name: '← Back to games' }).click();
+  await page.getByRole('button', { name: 'Back to games' }).click();
   await expect(page.getByTestId('games-panel')).toBeVisible();
 });
 

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { CarromGame, CPU, PLAYER, type CarromHud } from '../../arcade/carrom/CarromGame';
 import { BASELINE_MAX, BASELINE_MIN } from '../../arcade/carrom/physics';
 import { useApp } from '../../state/appStore';
+import { ArrowLeft, RotateCcw } from 'lucide-react';
 import { Button } from '../components/Button';
 
 function Avatar({ kind, active }: { kind: 'player' | 'computer'; active: boolean }) {
@@ -170,7 +171,7 @@ export default function CarromScreen() {
         className="carrom-header flex items-center gap-2 px-2 pt-2 pb-1 sm:gap-4 sm:px-5 sm:pt-3"
       >
         <RoundButton label="Back to games" onClick={() => goTo('menu')}>
-          ←
+          <ArrowLeft className="h-5 w-5" aria-hidden="true" />
         </RoundButton>
         <div className="carrom-cards flex min-w-0 flex-1 items-center justify-between gap-2">
           <PlayerCard
@@ -197,7 +198,7 @@ export default function CarromScreen() {
           />
         </div>
         <RoundButton label="New game" onClick={() => gameRef.current?.newGame()}>
-          ↻
+          <RotateCcw className="h-5 w-5" aria-hidden="true" />
         </RoundButton>
       </header>
 

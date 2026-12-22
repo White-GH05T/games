@@ -60,13 +60,16 @@ describe('hole it stages', () => {
       { kind: 'boat' as const },
     ];
     expect(
-      missionNeed({ kinds: ['fish'], label: 'fish', emoji: '', share: 0.5, max: 40 }, objects),
+      missionNeed({ kinds: ['fish'], label: 'fish', icon: 'fish', share: 0.5, max: 40 }, objects),
     ).toBe(5);
     expect(
-      missionNeed({ kinds: ['ship'], label: 'ships', emoji: '', share: 0.5, max: 40 }, objects),
+      missionNeed(
+        { kinds: ['ship'], label: 'ships', icon: 'sailboat', share: 0.5, max: 40 },
+        objects,
+      ),
     ).toBe(0);
     expect(
-      missionNeed({ kinds: ['fish'], label: 'fish', emoji: '', share: 0.5, max: 3 }, objects),
+      missionNeed({ kinds: ['fish'], label: 'fish', icon: 'fish', share: 0.5, max: 3 }, objects),
     ).toBe(3);
   });
 });

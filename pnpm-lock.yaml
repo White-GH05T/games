@@ -83,10 +83,10 @@ importers:
     dependencies:
       '@colyseus/core':
         specifier: 0.18.30
-        version: 0.18.30(@colyseus/schema@5.0.53)(@colyseus/ws-transport@0.18.5)(express@5.3.0)(zod@4.6.7)
+        version: 0.18.30(@colyseus/schema@5.0.53(typescript@6.0.3))(@colyseus/ws-transport@0.18.5)(express@5.3.0)(zod@4.6.7)
       '@colyseus/schema':
         specifier: ^5.0.53
-        version: 5.0.53
+        version: 5.0.53(typescript@6.0.3)
       '@colyseus/ws-transport':
         specifier: ~0.18.5
         version: 0.18.5(@colyseus/core@0.18.30)(express@5.3.0)
@@ -108,7 +108,7 @@ importers:
     devDependencies:
       '@colyseus/sdk':
         specifier: '0.18'
-        version: 0.18.10(@colyseus/core@0.18.30)(zod@4.6.7)
+        version: 0.18.10(@colyseus/core@0.18.30)(typescript@6.0.3)(zod@4.6.7)
       '@types/express':
         specifier: '5'
         version: 5.0.6
@@ -121,6 +121,9 @@ importers:
       '@colyseus/sdk':
         specifier: ~0.18.10
         version: 0.18.10(@colyseus/core@0.18.30)(typescript@6.0.3)(zod@4.6.7)
+      '@fontsource-variable/outfit':
+        specifier: ^5.3.1
+        version: 5.3.1
       '@frontier/game-data':
         specifier: workspace:*
         version: link:../../packages/game-data
@@ -130,6 +133,9 @@ importers:
       '@frontier/simulation':
         specifier: workspace:*
         version: link:../../packages/simulation
+      lucide-react:
+        specifier: ^1.94.0
+        version: 1.94.0(@types/react@19.3.3)(react@19.3.1)
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -410,6 +416,9 @@ packages:
   '@eslint/plugin-kit@0.7.3':
     resolution: {integrity: sha512-IkO+/KEUvwbVpiURZg+P7zF74z5Jxe0UgJxVni+RtoHQ6IZieXaO02kmadomap/q+l6bc/jdPGGqTjhuZnuz1Q==}
     engines: {node: ^20.19.0 || ^22.13.0 || >=24}
+
+  '@fontsource-variable/outfit@5.3.1':
+    resolution: {integrity: sha512-o4c2iq5H9aqz5Rwq+JIG+HWDWms24n1FBPsAFp8r5a02iez7e6OYfv5bjpopzeDEhm+UC2k4azdkyMyFlLNfxg==}
 
   '@humanfs/core@0.19.2':
     resolution: {integrity: sha512-UhXNm+CFMWcbChXywFwkmhqjs3PRCmcSa/hfBgLIb7oQ5HNb1wS0icWsGtSAUNgefHeI+eBrA8I1fxmbHsGdvA==}
@@ -1816,6 +1825,15 @@ packages:
     resolution: {integrity: sha512-5J9ysMYUpYIg9RF2vJpy9SinEmSviFSe0GyPpCQ4L5QSkLAgeLXlTAOu2ZwWUU5m+0SBl6gUU1R1ZQB3aKypfA==}
     engines: {bun: '>=1.0.0', deno: '>=1.30.0', node: '>=8.0.0'}
 
+  lucide-react@1.94.0:
+    resolution: {integrity: sha512-24k8ZpNKUwjFWDVjNwywaE6Do7tWZNidqAk2oRWxvRd8u6xVOnmrcqUHpnwAJey76Kv3HHGZb0F/doLvuunJSQ==}
+    peerDependencies:
+      '@types/react': '*'
+      react: ^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0
+    peerDependenciesMeta:
+      '@types/react':
+        optional: true
+
   magic-string@1.4.5:
     resolution: {integrity: sha512-oLLC2+YvQUfAa+vxoufE/yc1icb87M9iXIRqAoR/2EhE/8cb3SF/+Gi0c2By1B+5Vz2e2vQtUvHiu1+63Znh+w==}
 
@@ -2682,29 +2700,8 @@ snapshots:
       zod: 4.6.7
     transitivePeerDependencies:
       - supports-color
-    optional: true
-
-  '@colyseus/core@0.18.30(@colyseus/schema@5.0.53)(@colyseus/ws-transport@0.18.5)(express@5.3.0)(zod@4.6.7)':
-    dependencies:
-      '@colyseus/better-call': 1.3.4(zod@4.6.7)
-      '@colyseus/greeting-banner': 4.0.3
-      '@colyseus/schema': 5.0.53
-      '@colyseus/shared-types': 0.18.3
-      '@colyseus/timer': 2.0.3
-      '@standard-schema/spec': 1.1.0
-      debug: 4.4.3
-      msgpackr: 2.1.4
-      nanoid: 3.3.20
-    optionalDependencies:
-      '@colyseus/ws-transport': 0.18.5(@colyseus/core@0.18.30)(express@5.3.0)
-      express: 5.3.0
-      zod: 4.6.7
-    transitivePeerDependencies:
-      - supports-color
 
   '@colyseus/greeting-banner@4.0.3': {}
-
-  '@colyseus/schema@5.0.53': {}
 
   '@colyseus/schema@5.0.53(typescript@6.0.3)':
     optionalDependencies:
@@ -2726,22 +2723,6 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@colyseus/sdk@0.18.10(@colyseus/core@0.18.30)(zod@4.6.7)':
-    dependencies:
-      '@colyseus/better-call': 1.3.4(zod@4.6.7)
-      '@colyseus/schema': 5.0.53
-      '@colyseus/shared-types': 0.18.3
-      msgpackr: 2.1.4
-      tslib: 2.9.1
-      ws: 8.23.2
-    optionalDependencies:
-      '@colyseus/core': 0.18.30(@colyseus/schema@5.0.53)(@colyseus/ws-transport@0.18.5)(express@5.3.0)(zod@4.6.7)
-    transitivePeerDependencies:
-      - bufferutil
-      - typescript
-      - utf-8-validate
-      - zod
-
   '@colyseus/shared-types@0.18.3':
     dependencies:
       '@standard-schema/spec': 1.1.0
@@ -2752,7 +2733,7 @@ snapshots:
 
   '@colyseus/ws-transport@0.18.5(@colyseus/core@0.18.30)(express@5.3.0)':
     dependencies:
-      '@colyseus/core': 0.18.30(@colyseus/schema@5.0.53)(@colyseus/ws-transport@0.18.5)(express@5.3.0)(zod@4.6.7)
+      '@colyseus/core': 0.18.30(@colyseus/schema@5.0.53(typescript@6.0.3))(@colyseus/ws-transport@0.18.5)(express@5.3.0)(zod@4.6.7)
       '@types/ws': 8.18.2
       express: 5.3.0
       ws: 8.23.2
@@ -2803,6 +2784,8 @@ snapshots:
     dependencies:
       '@eslint/core': 1.2.1
       levn: 0.4.1
+
+  '@fontsource-variable/outfit@5.3.1': {}
 
   '@humanfs/core@0.19.2':
     dependencies:
@@ -4176,6 +4159,12 @@ snapshots:
       yallist: 3.1.1
 
   lru.min@1.1.5: {}
+
+  lucide-react@1.94.0(@types/react@19.3.3)(react@19.3.1):
+    dependencies:
+      react: 19.3.1
+    optionalDependencies:
+      '@types/react': 19.3.3
 
   magic-string@1.4.5:
     dependencies:

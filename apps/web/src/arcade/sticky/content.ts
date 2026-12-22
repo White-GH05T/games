@@ -3,6 +3,8 @@
  * families, the level-up stat boosts and the permanent Forge upgrades.
  */
 
+import type { IconName } from '../../ui/components/icons';
+
 // ── Enemies ──────────────────────────────────────────────────────────────────
 
 export type EnemyKind = 'grunt' | 'runner' | 'brute' | 'spitter' | 'bomber' | 'boss';
@@ -136,7 +138,7 @@ export interface WeaponDef {
   id: WeaponId;
   name: string;
   category: Category;
-  icon: string;
+  icon: IconName;
   color: string;
   blurb: string;
 }
@@ -149,7 +151,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     id: 'blade',
     name: 'Ancient Blade',
     category: 'ancient',
-    icon: '🗡️',
+    icon: 'sword',
     color: '#ffe08a',
     blurb: 'Sweeps a glowing arc through nearby enemies.',
   },
@@ -157,7 +159,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     id: 'spear',
     name: 'Dragon Spear',
     category: 'ancient',
-    icon: '🔱',
+    icon: 'swords',
     color: '#ffb347',
     blurb: 'A long thrust that pierces a whole line of foes.',
   },
@@ -165,7 +167,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     id: 'bow',
     name: 'Elven Longbow',
     category: 'ancient',
-    icon: '🏹',
+    icon: 'bow',
     color: '#c8ff6b',
     blurb: 'Arrows that fly through several enemies.',
   },
@@ -173,7 +175,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     id: 'pistol',
     name: 'Twin Pistols',
     category: 'modern',
-    icon: '🔫',
+    icon: 'crosshair',
     color: '#7fe9ff',
     blurb: 'Rapid shots at the nearest enemy.',
   },
@@ -181,7 +183,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     id: 'shotgun',
     name: 'Street Sweeper',
     category: 'modern',
-    icon: '💥',
+    icon: 'bomb',
     color: '#ffd166',
     blurb: 'A wide blast of pellets at close range.',
   },
@@ -189,7 +191,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     id: 'rocket',
     name: 'Rocket Launcher',
     category: 'modern',
-    icon: '🚀',
+    icon: 'rocket',
     color: '#ff8c42',
     blurb: 'Rockets that explode across a crowd.',
   },
@@ -197,7 +199,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     id: 'fireball',
     name: 'Phoenix Fireball',
     category: 'magic',
-    icon: '🔥',
+    icon: 'flame',
     color: '#ff6b3d',
     blurb: 'Seeking fireballs that burst on impact.',
   },
@@ -205,7 +207,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     id: 'lightning',
     name: 'Chain Lightning',
     category: 'magic',
-    icon: '⚡',
+    icon: 'zap',
     color: '#9ad7ff',
     blurb: 'Lightning that jumps from enemy to enemy.',
   },
@@ -213,7 +215,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     id: 'orbs',
     name: 'Arcane Orbs',
     category: 'magic',
-    icon: '🔮',
+    icon: 'orbit',
     color: '#d38bff',
     blurb: 'Orbs that circle you and smash anything they touch.',
   },
@@ -221,7 +223,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     id: 'nova',
     name: 'Frost Nova',
     category: 'supernatural',
-    icon: '❄️',
+    icon: 'snowflake',
     color: '#a8f0ff',
     blurb: 'An icy burst that hurts and slows everyone around you.',
   },
@@ -229,7 +231,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     id: 'vortex',
     name: 'Void Vortex',
     category: 'supernatural',
-    icon: '🌀',
+    icon: 'tornado',
     color: '#8f7bff',
     blurb: 'Opens a rift that drags enemies in and grinds them down.',
   },
@@ -237,7 +239,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     id: 'aura',
     name: 'Spirit Aura',
     category: 'supernatural',
-    icon: '👻',
+    icon: 'ghost',
     color: '#7dffb2',
     blurb: 'A ghostly field that burns every enemy close to you.',
   },
@@ -437,7 +439,7 @@ export type StatId =
 export interface StatDef {
   id: StatId;
   name: string;
-  icon: string;
+  icon: IconName;
   blurb: string;
   max: number;
   apply: (s: PlayerStats) => void;
@@ -447,7 +449,7 @@ export const STAT_BOOSTS: Record<StatId, StatDef> = {
   power: {
     id: 'power',
     name: 'Power',
-    icon: '💪',
+    icon: 'bicep',
     blurb: '+15% damage on everything.',
     max: 8,
     apply: (s) => (s.might += 0.15),
@@ -455,7 +457,7 @@ export const STAT_BOOSTS: Record<StatId, StatDef> = {
   speed: {
     id: 'speed',
     name: 'Swift Feet',
-    icon: '👟',
+    icon: 'footprints',
     blurb: '+9% movement speed.',
     max: 5,
     apply: (s) => (s.speed *= 1.09),
@@ -463,7 +465,7 @@ export const STAT_BOOSTS: Record<StatId, StatDef> = {
   haste: {
     id: 'haste',
     name: 'Attack Speed',
-    icon: '⏩',
+    icon: 'fastForward',
     blurb: 'Weapons recharge 9% faster.',
     max: 6,
     apply: (s) => (s.haste *= 0.91),
@@ -471,7 +473,7 @@ export const STAT_BOOSTS: Record<StatId, StatDef> = {
   multi: {
     id: 'multi',
     name: 'Multi-hit',
-    icon: '✳️',
+    icon: 'asterisk',
     blurb: '+1 projectile, swing or hit for every weapon.',
     max: 4,
     apply: (s) => (s.amount += 1),
@@ -479,7 +481,7 @@ export const STAT_BOOSTS: Record<StatId, StatDef> = {
   vitality: {
     id: 'vitality',
     name: 'Vitality',
-    icon: '❤️',
+    icon: 'heart',
     blurb: '+25 max health, and heals 25.',
     max: 6,
     apply: (s) => (s.maxHp += 25),
@@ -487,7 +489,7 @@ export const STAT_BOOSTS: Record<StatId, StatDef> = {
   regen: {
     id: 'regen',
     name: 'Regeneration',
-    icon: '💚',
+    icon: 'heartPulse',
     blurb: 'Recover 0.7 health every second.',
     max: 5,
     apply: (s) => (s.regen += 0.7),
@@ -495,7 +497,7 @@ export const STAT_BOOSTS: Record<StatId, StatDef> = {
   area: {
     id: 'area',
     name: 'Reach',
-    icon: '🌐',
+    icon: 'globe',
     blurb: '+12% attack size.',
     max: 5,
     apply: (s) => (s.area += 0.12),
@@ -503,7 +505,7 @@ export const STAT_BOOSTS: Record<StatId, StatDef> = {
   crit: {
     id: 'crit',
     name: 'Critical Eye',
-    icon: '🎯',
+    icon: 'target',
     blurb: '+6% chance to deal double damage.',
     max: 5,
     apply: (s) => (s.crit += 0.06),
@@ -511,7 +513,7 @@ export const STAT_BOOSTS: Record<StatId, StatDef> = {
   armor: {
     id: 'armor',
     name: 'Iron Skin',
-    icon: '🛡️',
+    icon: 'shield',
     blurb: 'Take 2 less damage from every hit.',
     max: 5,
     apply: (s) => (s.armor += 2),
@@ -519,7 +521,7 @@ export const STAT_BOOSTS: Record<StatId, StatDef> = {
   magnet: {
     id: 'magnet',
     name: 'Magnet',
-    icon: '🧲',
+    icon: 'magnet',
     blurb: 'Pick up energy from 35% further away.',
     max: 4,
     apply: (s) => (s.magnet *= 1.35),
@@ -540,7 +542,7 @@ export type ForgeId = 'might' | 'vitality' | 'swift' | 'haste' | 'multi' | 'gree
 export interface ForgeDef {
   id: ForgeId;
   name: string;
-  icon: string;
+  icon: IconName;
   blurb: string;
   max: number;
   baseCost: number;
@@ -551,7 +553,7 @@ export const FORGE: Record<ForgeId, ForgeDef> = {
   might: {
     id: 'might',
     name: 'Might',
-    icon: '💪',
+    icon: 'bicep',
     blurb: '+8% damage per level.',
     max: 5,
     baseCost: 60,
@@ -560,7 +562,7 @@ export const FORGE: Record<ForgeId, ForgeDef> = {
   vitality: {
     id: 'vitality',
     name: 'Toughness',
-    icon: '❤️',
+    icon: 'heart',
     blurb: '+15 max health per level.',
     max: 5,
     baseCost: 50,
@@ -569,7 +571,7 @@ export const FORGE: Record<ForgeId, ForgeDef> = {
   swift: {
     id: 'swift',
     name: 'Swiftness',
-    icon: '👟',
+    icon: 'footprints',
     blurb: '+5% speed per level.',
     max: 5,
     baseCost: 50,
@@ -578,7 +580,7 @@ export const FORGE: Record<ForgeId, ForgeDef> = {
   haste: {
     id: 'haste',
     name: 'Fury',
-    icon: '⏩',
+    icon: 'fastForward',
     blurb: 'Weapons recharge 5% faster per level.',
     max: 5,
     baseCost: 70,
@@ -587,7 +589,7 @@ export const FORGE: Record<ForgeId, ForgeDef> = {
   multi: {
     id: 'multi',
     name: 'Many Hands',
-    icon: '✳️',
+    icon: 'asterisk',
     blurb: '+1 hit for every weapon per level.',
     max: 2,
     baseCost: 400,
@@ -596,7 +598,7 @@ export const FORGE: Record<ForgeId, ForgeDef> = {
   greed: {
     id: 'greed',
     name: 'Greed',
-    icon: '🪙',
+    icon: 'coins',
     blurb: '+15% gold per level.',
     max: 5,
     baseCost: 40,
@@ -605,7 +607,7 @@ export const FORGE: Record<ForgeId, ForgeDef> = {
   revive: {
     id: 'revive',
     name: 'Second Life',
-    icon: '✨',
+    icon: 'sparkles',
     blurb: 'Rise again once per run when you fall.',
     max: 1,
     baseCost: 600,

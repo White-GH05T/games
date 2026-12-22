@@ -12,9 +12,11 @@
   "dependencies": {
     "@babylonjs/core": "^9.39.0",
     "@colyseus/sdk": "~0.18.10",
+    "@fontsource-variable/outfit": "^5.3.1",
     "@frontier/game-data": "workspace:*",
     "@frontier/shared": "workspace:*",
     "@frontier/simulation": "workspace:*",
+    "lucide-react": "^1.94.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "zustand": "^5.1.0"

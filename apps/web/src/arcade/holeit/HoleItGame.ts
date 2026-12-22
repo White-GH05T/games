@@ -14,6 +14,11 @@ import {
 } from './stages';
 import { themeForStage, type ThemeId } from './themes';
 import { CELL, ROAD, WORLD, generateWorld, type CityObject } from './world';
+import type { IconName } from '../../ui/components/icons';
+
+/** A gold star for the stage-cleared banner. */
+const STAR_SVG =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z" fill="#ffd84d" stroke="#8a4a00" stroke-width="1.2" stroke-linejoin="round"/></svg>';
 
 export type HolePhase = 'ready' | 'playing' | 'paused' | 'over';
 
@@ -32,9 +37,9 @@ export interface HoleHud {
   seconds: number;
   target: number;
   /** The stage's world. */
-  theme: { id: ThemeId; name: string; emoji: string; blurb: string };
+  theme: { id: ThemeId; name: string; icon: IconName; blurb: string };
   /** The stage's mission and how far along it is. */
-  mission: { label: string; emoji: string; got: number; need: number };
+  mission: { label: string; icon: IconName; got: number; need: number };
   /** Stars earned when the stage ended (0 = not cleared). */
   stars: number;
   progress: StageProgress;
@@ -227,10 +232,10 @@ export class HoleItGame {
       stage: this.stageN,
       seconds: st.seconds,
       target: st.target,
-      theme: { id: st.theme.id, name: st.theme.name, emoji: st.theme.emoji, blurb: st.theme.blurb },
+      theme: { id: st.theme.id, name: st.theme.name, icon: st.theme.icon, blurb: st.theme.blurb },
       mission: {
         label: st.mission.label,
-        emoji: st.mission.emoji,
+        icon: st.mission.icon,
         got: Math.min(this.missionGot, this.missionNeed),
         need: this.missionNeed,
       },
@@ -405,7 +410,7 @@ export class HoleItGame {
         const bonus = timeBonus(f.obj.points);
         this.timeLeft += bonus;
         if (f.obj.points >= 20) {
-          this.popup(bonus > 0 ? `+${f.obj.points}  ⏱+${bonus}s` : `+${f.obj.points}`);
+          this.popup(bonus > 0 ? `+${f.obj.points} · +${bonus}s` : `+${f.obj.points}`);
           this.shake = Math.min(1, this.shake + f.obj.points / 250);
         }
       } else city.fallObject(f.obj, f.t, f.sx, f.sy, hole.x, hole.y, hole.r);
@@ -420,7 +425,9 @@ export class HoleItGame {
       const next = themeForStage(this.stageN + 1);
       this.showBanner(
         `100%! Stage ${this.stageN} cleared`,
-        `★★★  Next: stage ${this.stageN + 1} · ${next.name} ${next.emoji}`,
+        `Next: stage ${this.stageN + 1} · ${next.name}`,
+        0,
+        3,
       );
       this.emit();
       return;
@@ -485,12 +492,12 @@ export class HoleItGame {
   }
 
   /** A short celebration card over the map; it hides itself after `seconds` if given. */
-  private showBanner(title: string, subtitle: string, seconds = 0) {
+  private showBanner(title: string, subtitle: string, seconds = 0, stars = 0) {
     this.clearBanner();
     const el = document.createElement('div');
     el.className = 'holeit-banner';
     el.setAttribute('role', 'status');
-    el.innerHTML = '<strong></strong><span></span>';
+    el.innerHTML = `${stars ? `<div class="holeit-banner-stars" aria-label="${stars} stars">${STAR_SVG.repeat(stars)}</div>` : ''}<strong></strong><span></span>`;
     el.querySelector('strong')!.textContent = title;
     el.querySelector('span')!.textContent = subtitle;
     this.overlay.appendChild(el);

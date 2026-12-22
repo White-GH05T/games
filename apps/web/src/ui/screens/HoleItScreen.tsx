@@ -2,7 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { HoleItGame, type HoleHud } from '../../arcade/holeit/HoleItGame';
 import { themeForStage } from '../../arcade/holeit/themes';
 import { useApp } from '../../state/appStore';
+import { ArrowLeft, Check, Lock, Pause, Play, Star, Target, Timer } from 'lucide-react';
 import { Button } from '../components/Button';
+import { GameLogo } from '../components/GameLogo';
+import { GameIcon } from '../components/icons';
 
 function Stat({ label, value, testId }: { label: string; value: string; testId?: string }) {
   return (
@@ -22,11 +25,13 @@ function Stat({ label, value, testId }: { label: string; value: string; testId?:
 
 function Stars({ count }: { count: number }) {
   return (
-    <div className="flex gap-1 text-3xl" aria-label={`${count} of 3 stars`}>
+    <div className="flex gap-1.5" aria-label={`${count} of 3 stars`}>
       {[0, 1, 2].map((i) => (
-        <span key={i} className={i < count ? 'text-[#ffd84d] drop-shadow' : 'text-white/20'}>
-          ★
-        </span>
+        <Star
+          key={i}
+          aria-hidden="true"
+          className={`h-9 w-9 ${i < count ? 'fill-[#ffd84d] text-[#c27c0e] drop-shadow-[0_2px_8px_rgba(255,216,77,0.6)]' : 'fill-white/10 text-white/20'}`}
+        />
       ))}
     </div>
   );
@@ -47,7 +52,7 @@ function StagePicker({ hud, onPick }: { hud: HoleHud; onPick: (n: number) => voi
             disabled={locked}
             onClick={() => onPick(n)}
             aria-label={locked ? `Stage ${n} (locked)` : `Stage ${n}: ${theme.name}`}
-            title={`${theme.emoji} ${theme.name}`}
+            title={theme.name}
             aria-pressed={n === hud.stage}
             className={`flex w-11 flex-col items-center rounded-lg border px-1 py-1 text-sm font-semibold transition-colors ${
               n === hud.stage
@@ -55,12 +60,21 @@ function StagePicker({ hud, onPick }: { hud: HoleHud; onPick: (n: number) => voi
                 : 'border-edge bg-night/60 text-ink-muted enabled:hover:border-ink-faint'
             } disabled:opacity-40`}
           >
-            <span className="text-[10px] leading-none" aria-hidden="true">
-              {locked ? '🔒' : theme.emoji}
-            </span>
+            {locked ? (
+              <Lock className="h-3 w-3" aria-hidden="true" />
+            ) : (
+              <GameIcon name={theme.icon} className="h-3 w-3" />
+            )}
             {n}
-            <span className="text-[9px] leading-none text-[#ffd84d]">
-              {locked ? '' : '★'.repeat(stars) || '·'}
+            <span className="flex h-2 items-center gap-px" aria-hidden="true">
+              {locked
+                ? null
+                : [0, 1, 2].map((i) => (
+                    <Star
+                      key={i}
+                      className={`h-2 w-2 ${i < stars ? 'fill-[#ffd84d] text-[#ffd84d]' : 'text-white/25'}`}
+                    />
+                  ))}
             </span>
           </button>
         );
@@ -120,11 +134,9 @@ export default function HoleItScreen() {
             onClick={() => goTo('menu')}
             aria-label="Back to games"
           >
-            <span aria-hidden="true" className="sm:hidden">
-              ←
-            </span>
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             <span aria-hidden="true" className="hidden sm:inline">
-              ← Games
+              Games
             </span>
           </Button>
           {hud?.phase === 'playing' || hud?.phase === 'paused' ? (
@@ -133,9 +145,11 @@ export default function HoleItScreen() {
               onClick={() => gameRef.current?.togglePause()}
               aria-label={hud.phase === 'paused' ? 'Resume' : 'Pause'}
             >
-              <span aria-hidden="true" className="sm:hidden">
-                {hud.phase === 'paused' ? '▶' : '❚❚'}
-              </span>
+              {hud.phase === 'paused' ? (
+                <Play className="h-4 w-4 fill-current" aria-hidden="true" />
+              ) : (
+                <Pause className="h-4 w-4 fill-current" aria-hidden="true" />
+              )}
               <span aria-hidden="true" className="hidden sm:inline">
                 {hud.phase === 'paused' ? 'Resume' : 'Pause'}
               </span>
@@ -153,16 +167,17 @@ export default function HoleItScreen() {
       {hud && (hud.phase === 'playing' || hud.phase === 'paused') ? (
         <div className="pointer-events-none absolute inset-x-0 top-[3.6rem] flex justify-end px-2 sm:top-[4.4rem] sm:px-3">
           <div
-            className={`rounded-full border px-3 py-1 text-sm font-semibold backdrop-blur ${
+            className={`flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm font-semibold backdrop-blur ${
               missionDone
                 ? 'border-[#7ae05a]/70 bg-[#1d4a1d]/80 text-[#b8ffa8]'
                 : 'border-edge bg-night/70 text-ink'
             }`}
             data-testid="holeit-mission"
           >
-            <span aria-hidden="true">{hud.mission.emoji}</span> {hud.mission.got}/{hud.mission.need}{' '}
+            <GameIcon name={hud.mission.icon} className="h-4 w-4" />
+            {hud.mission.got}/{hud.mission.need}
             <span className="text-xs font-normal text-ink-muted">{hud.mission.label}</span>
-            {missionDone ? ' ✓' : ''}
+            {missionDone ? <Check className="h-4 w-4" aria-label="done" /> : null}
           </div>
         </div>
       ) : null}
@@ -172,7 +187,12 @@ export default function HoleItScreen() {
           <div className="panel flex max-h-full max-w-md flex-col items-center gap-3 overflow-y-auto px-5 py-5 text-center sm:px-8 sm:py-6">
             {hud.phase === 'ready' ? (
               <>
-                <h1 className="font-display text-3xl text-ink sm:text-4xl">Hole It</h1>
+                <div className="flex items-center gap-3">
+                  <GameLogo id="hole-it" className="h-12 w-12 drop-shadow-lg" />
+                  <h1 className="font-brand text-3xl font-extrabold tracking-tight text-ink sm:text-4xl">
+                    Hole It
+                  </h1>
+                </div>
                 <p className="text-sm text-ink-muted">
                   You are a black hole. Swallow anything smaller than you to grow, from tiny things
                   to the biggest of all. Every stage is a new world.
@@ -181,22 +201,34 @@ export default function HoleItScreen() {
                   className="w-full rounded-xl border border-edge bg-night/60 px-4 py-3"
                   data-testid="holeit-world"
                 >
-                  <div className="font-display text-xl text-ink">
-                    <span aria-hidden="true">{hud.theme.emoji}</span> Stage {hud.stage}:{' '}
-                    {hud.theme.name}
+                  <div className="flex items-center justify-center gap-2 font-display text-xl text-ink">
+                    <GameIcon name={hud.theme.icon} className="h-5 w-5 text-[#a78bfa]" />
+                    Stage {hud.stage}: {hud.theme.name}
                   </div>
                   <p className="text-xs text-ink-faint">{hud.theme.blurb}</p>
                   <ul className="mt-2 space-y-1 text-left text-sm text-ink">
-                    <li>
-                      🎯 Devour <span className="text-ember">{targetPct}%</span> of the {world}
-                    </li>
-                    <li>
-                      {hud.mission.emoji} Eat{' '}
-                      <span className="text-ember">
-                        {hud.mission.need} {hud.mission.label}
+                    <li className="flex items-center gap-2">
+                      <Target className="h-4 w-4 shrink-0 text-[#a78bfa]" aria-hidden="true" />
+                      <span>
+                        Devour <span className="text-ember">{targetPct}%</span> of the {world}
                       </span>
                     </li>
-                    <li>⏱ {formatTime(hud.seconds)} on the clock; big things add time</li>
+                    <li className="flex items-center gap-2">
+                      <GameIcon
+                        name={hud.mission.icon}
+                        className="h-4 w-4 shrink-0 text-[#a78bfa]"
+                      />
+                      <span>
+                        Eat{' '}
+                        <span className="text-ember">
+                          {hud.mission.need} {hud.mission.label}
+                        </span>
+                      </span>
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <Timer className="h-4 w-4 shrink-0 text-[#a78bfa]" aria-hidden="true" />
+                      <span>{formatTime(hud.seconds)} on the clock; big things add time</span>
+                    </li>
                   </ul>
                 </div>
                 <p className="text-xs text-ink-faint">
@@ -229,9 +261,16 @@ export default function HoleItScreen() {
                   You devoured {hud.eaten} things, {pct}% of the {world} (goal {targetPct}%), for{' '}
                   <span className="text-ink">{hud.score}</span> points.
                 </p>
-                <p className={`text-sm ${missionDone ? 'text-[#b8ffa8]' : 'text-ink-muted'}`}>
-                  {hud.mission.emoji} {hud.mission.got}/{hud.mission.need} {hud.mission.label}
-                  {missionDone ? ' ✓' : ' — mission not finished'}
+                <p
+                  className={`flex items-center gap-1.5 text-sm ${missionDone ? 'text-[#b8ffa8]' : 'text-ink-muted'}`}
+                >
+                  <GameIcon name={hud.mission.icon} className="h-4 w-4" />
+                  {hud.mission.got}/{hud.mission.need} {hud.mission.label}
+                  {missionDone ? (
+                    <Check className="h-4 w-4" aria-label="done" />
+                  ) : (
+                    ' — mission not finished'
+                  )}
                 </p>
                 <p className="text-sm text-ember">
                   {hud.newBest ? 'New best score!' : `Best score: ${hud.best}`}
@@ -246,7 +285,7 @@ export default function HoleItScreen() {
                       }}
                       autoFocus
                     >
-                      Next: {themeForStage(hud.stage + 1).emoji} {themeForStage(hud.stage + 1).name}
+                      Next: {themeForStage(hud.stage + 1).name}
                     </Button>
                   ) : null}
                   <Button

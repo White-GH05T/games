@@ -29,7 +29,7 @@ export function Button({
       className={`inline-flex items-center justify-between gap-3 rounded-lg px-4 py-2.5 text-sm transition-colors disabled:cursor-not-allowed ${variants[variant]} ${className}`}
       {...rest}
     >
-      <span>{children}</span>
+      <span className="inline-flex items-center gap-2">{children}</span>
       {badge ? (
         <span className="rounded-full border border-edge px-2 py-0.5 text-[10px] font-medium tracking-wide text-ink-faint uppercase">
           {badge}

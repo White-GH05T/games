@@ -63,7 +63,9 @@ describe('sticky fight world', () => {
     // A frame at 60 fps has 16.7 ms; the simulation should use only a small part of it.
     expect(total / steps).toBeLessThan(6);
     expect(worst).toBeLessThan(60);
-  });
+    // 1,500 steps of a full horde: allow the run itself more than the default 5 s on slow machines;
+    // the per-step limits above are what guard the frame budget.
+  }, 30_000);
 
   it('offers three level-up cards and applies the chosen one', () => {
     const w = world();

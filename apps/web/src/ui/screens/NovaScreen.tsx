@@ -9,28 +9,60 @@ import {
   weaponUpgradeCost,
 } from '../../arcade/nova/content';
 import { NovaGame, type NovaHud } from '../../arcade/nova/NovaGame';
+import {
+  ArrowLeft,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsUp,
+  Clover,
+  Crosshair,
+  Flame,
+  Ghost,
+  Heart,
+  Hexagon,
+  Magnet,
+  Pause,
+  Play,
+  Rocket,
+  ShieldHalf,
+  Shield,
+  Skull,
+  Sparkles,
+  Sun,
+  Target,
+  TriangleAlert,
+  Trophy,
+  Zap,
+  type LucideIcon,
+} from 'lucide-react';
 import { useApp } from '../../state/appStore';
+import { GameLogo } from '../components/GameLogo';
+import { CoinIcon } from '../components/icons';
 
 type Tab = 'ships' | 'weapons' | 'upgrades';
 
-const UPGRADE_ICONS: Record<string, string> = {
-  damage: '💥',
-  firerate: '🔥',
-  armor: '🛡️',
-  shield: '🔷',
-  engine: '🚀',
-  magnet: '🧲',
-  ability: '✨',
-  luck: '🍀',
+const UPGRADE_ICONS: Record<string, LucideIcon> = {
+  damage: Crosshair,
+  firerate: Flame,
+  armor: Shield,
+  shield: Hexagon,
+  engine: Rocket,
+  magnet: Magnet,
+  ability: Sparkles,
+  luck: Clover,
 };
 
-const ABILITY_ICONS: Record<string, string> = {
-  overdrive: '⚡',
-  phase: '👻',
-  bulwark: '🛡️',
-  nova: '☀️',
-  swarm: '🎯',
+const ABILITY_ICONS: Record<string, LucideIcon> = {
+  overdrive: Zap,
+  phase: Ghost,
+  bulwark: ShieldHalf,
+  nova: Sun,
+  swarm: Target,
 };
+
+function Ico({ icon: Icon, className = 'h-4 w-4' }: { icon?: LucideIcon; className?: string }) {
+  return Icon ? <Icon className={`shrink-0 ${className}`} aria-hidden="true" /> : null;
+}
 
 function fmt(n: number) {
   if (n >= 1e9) return `${(n / 1e9).toFixed(1)}B`;
@@ -67,7 +99,7 @@ function Bar({
       />
       {label ? (
         <span
-          className="absolute inset-0 grid place-items-center text-[10px] leading-none font-extrabold text-white [text-shadow:0_1px_2px_#000] sm:text-xs"
+          className="absolute inset-0 flex items-center justify-center gap-1 text-[10px] leading-none font-extrabold text-white [text-shadow:0_1px_2px_#000] sm:text-xs"
           data-testid={testId}
         >
           {label}
@@ -118,7 +150,7 @@ function Button({
       autoFocus={autoFocus}
       disabled={disabled}
       data-testid={testId}
-      className={`rounded-2xl px-6 py-3 font-display text-lg font-extrabold tracking-wide text-white uppercase transition-transform active:translate-y-1 disabled:opacity-50 ${tones[tone]}`}
+      className={`inline-flex items-center justify-center gap-2 rounded-2xl px-6 py-3 font-display text-lg font-extrabold tracking-wide text-white uppercase transition-transform active:translate-y-1 disabled:opacity-50 ${tones[tone]}`}
     >
       {children}
     </button>
@@ -174,15 +206,19 @@ function Hangar({ hud, game, touch }: { hud: NovaHud; game: NovaGame; touch: boo
           type="button"
           onClick={() => goTo('menu')}
           aria-label="Back to games"
-          className="pointer-events-auto grid h-9 w-9 place-items-center rounded-full bg-black/50 text-lg text-white backdrop-blur"
+          className="pointer-events-auto grid h-9 w-9 place-items-center rounded-full bg-black/50 text-white backdrop-blur"
         >
-          ←
+          <ArrowLeft className="h-5 w-5" aria-hidden="true" />
         </button>
+        <GameLogo id="nova-strike" className="h-9 w-9 drop-shadow-lg" />
         <h1 className="nova-title font-display text-2xl font-black tracking-tight sm:text-3xl">
           Nova Strike
         </h1>
         <div className="ml-auto">
-          <Pill testId="nova-bank">🪙 {fmt(save.coins)}</Pill>
+          <Pill testId="nova-bank">
+            <CoinIcon />
+            {fmt(save.coins)}
+          </Pill>
         </div>
       </div>
 
@@ -199,10 +235,10 @@ function Hangar({ hud, game, touch }: { hud: NovaHud; game: NovaGame; touch: boo
               >
                 {ship.name}
               </div>
-              <div className="text-[11px] text-white/60">
-                {ABILITY_ICONS[ship.ability]} {ABILITIES[ship.ability].name} ·{' '}
-                {WEAPONS.find((w) => w.id === save.weapon)?.name} Lv{' '}
-                {save.weapons[save.weapon] ?? 1}
+              <div className="flex items-center gap-1 text-[11px] text-white/60">
+                <Ico icon={ABILITY_ICONS[ship.ability]} className="h-3 w-3" />
+                {ABILITIES[ship.ability].name} · {WEAPONS.find((w) => w.id === save.weapon)?.name}{' '}
+                Lv {save.weapons[save.weapon] ?? 1}
               </div>
             </div>
             <div className="flex items-center gap-1 rounded-2xl bg-black/40 p-1">
@@ -213,7 +249,7 @@ function Hangar({ hud, game, touch }: { hud: NovaHud; game: NovaGame; touch: boo
                 onClick={() => game.pickLevel(hud.level - 1)}
                 className="grid h-8 w-8 place-items-center rounded-xl bg-white/10 text-white disabled:opacity-30"
               >
-                ◀
+                <ChevronLeft className="h-5 w-5" aria-hidden="true" />
               </button>
               <div className="w-20 text-center leading-tight" data-testid="nova-level">
                 <div className="text-sm font-extrabold text-white">Level {hud.level}</div>
@@ -226,7 +262,7 @@ function Hangar({ hud, game, touch }: { hud: NovaHud; game: NovaGame; touch: boo
                 onClick={() => game.pickLevel(hud.level + 1)}
                 className="grid h-8 w-8 place-items-center rounded-xl bg-white/10 text-white disabled:opacity-30"
               >
-                ▶
+                <ChevronRight className="h-5 w-5" aria-hidden="true" />
               </button>
             </div>
           </div>
@@ -246,7 +282,8 @@ function Hangar({ hud, game, touch }: { hud: NovaHud; game: NovaGame; touch: boo
             autoFocus={!touch}
             testId="nova-launch"
           >
-            🚀 Launch
+            <Rocket className="h-5 w-5" aria-hidden="true" />
+            Launch
           </Button>
         </div>
 
@@ -284,26 +321,43 @@ function Hangar({ hud, game, touch }: { hud: NovaHud; game: NovaGame; touch: boo
                     style={{ borderColor: selected ? s.colors.glow : 'rgba(255,255,255,0.1)' }}
                   >
                     <span
-                      className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-xl"
+                      className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-white"
                       style={{
                         background: `linear-gradient(135deg, ${s.colors.hull}, ${s.colors.trim})`,
                       }}
                     >
-                      {ABILITY_ICONS[s.ability]}
+                      <Ico icon={ABILITY_ICONS[s.ability]} className="h-5 w-5 drop-shadow" />
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block font-display font-extrabold text-white">{s.name}</span>
                       <span className="block text-[11px] text-white/60">
                         {s.blurb} {ABILITIES[s.ability].name}: {ABILITIES[s.ability].text}
                       </span>
-                      <span className="block text-[10px] font-bold text-white/50">
-                        ❤ {s.hp} · 🔷 {s.shield} · 🚀 {s.speed}
+                      <span className="flex items-center gap-2.5 text-[10px] font-bold text-white/50">
+                        <span className="inline-flex items-center gap-0.5">
+                          <Heart className="h-3 w-3" aria-label="Hull" /> {s.hp}
+                        </span>
+                        <span className="inline-flex items-center gap-0.5">
+                          <Hexagon className="h-3 w-3" aria-label="Shield" /> {s.shield}
+                        </span>
+                        <span className="inline-flex items-center gap-0.5">
+                          <Rocket className="h-3 w-3" aria-label="Speed" /> {s.speed}
+                        </span>
                       </span>
                     </span>
                     <span
-                      className={`text-xs font-extrabold whitespace-nowrap ${selected ? 'text-[#7dffb2]' : owned ? 'text-white' : afford ? 'text-[#ffd84d]' : 'text-white/50'}`}
+                      className={`inline-flex items-center gap-1 text-xs font-extrabold whitespace-nowrap ${selected ? 'text-[#7dffb2]' : owned ? 'text-white' : afford ? 'text-[#ffd84d]' : 'text-white/50'}`}
                     >
-                      {selected ? 'Flying' : owned ? 'Select' : `🪙 ${fmt(s.cost)}`}
+                      {selected ? (
+                        'Flying'
+                      ) : owned ? (
+                        'Select'
+                      ) : (
+                        <>
+                          <CoinIcon className="h-3.5 w-3.5" />
+                          {fmt(s.cost)}
+                        </>
+                      )}
                     </span>
                   </button>
                 );
@@ -350,9 +404,11 @@ function Hangar({ hud, game, touch }: { hud: NovaHud; game: NovaGame; touch: boo
                             onClick={() => game.upgradeWeapon(w.id)}
                             disabled={save.coins < cost}
                             aria-label={`Upgrade ${w.name}`}
-                            className="rounded-lg bg-[#ffd84d]/20 px-2 py-1 text-[11px] font-extrabold whitespace-nowrap text-[#ffd84d] disabled:opacity-50"
+                            className="inline-flex items-center gap-1 rounded-lg bg-[#ffd84d]/20 px-2 py-1 text-[11px] font-extrabold whitespace-nowrap text-[#ffd84d] disabled:opacity-50"
                           >
-                            ⬆ 🪙 {fmt(cost)}
+                            <ChevronsUp className="h-3.5 w-3.5" aria-hidden="true" />
+                            <CoinIcon className="h-3.5 w-3.5" />
+                            {fmt(cost)}
                           </button>
                         </>
                       ) : (
@@ -361,9 +417,10 @@ function Hangar({ hud, game, touch }: { hud: NovaHud; game: NovaGame; touch: boo
                           onClick={() => game.buyWeapon(w.id)}
                           disabled={save.coins < cost}
                           aria-label={`Buy ${w.name}`}
-                          className="rounded-lg bg-[#ffd84d]/20 px-2 py-1 text-[11px] font-extrabold whitespace-nowrap text-[#ffd84d] disabled:opacity-50"
+                          className="inline-flex items-center gap-1 rounded-lg bg-[#ffd84d]/20 px-2 py-1 text-[11px] font-extrabold whitespace-nowrap text-[#ffd84d] disabled:opacity-50"
                         >
-                          🪙 {fmt(cost)}
+                          <CoinIcon className="h-3.5 w-3.5" />
+                          {fmt(cost)}
                         </button>
                       )}
                     </span>
@@ -389,16 +446,18 @@ function Hangar({ hud, game, touch }: { hud: NovaHud; game: NovaGame; touch: boo
                     className="flex flex-col items-start gap-0.5 rounded-2xl border-2 border-white/10 bg-white/5 p-2 text-left transition-colors enabled:hover:bg-white/10 disabled:opacity-60"
                   >
                     <span className="flex w-full items-center justify-between text-sm font-bold text-white">
-                      <span>
-                        {UPGRADE_ICONS[u.id]} {u.name}
+                      <span className="flex items-center gap-1.5">
+                        <Ico icon={UPGRADE_ICONS[u.id]} className="h-4 w-4 text-[#5fe8ff]" />
+                        {u.name}
                       </span>
                       <span className="text-[10px] text-white/60">Lv {level}</span>
                     </span>
                     <span className="text-[11px] leading-tight text-white/60">{u.text}</span>
                     <span
-                      className={`text-xs font-extrabold ${afford ? 'text-[#ffd84d]' : 'text-white/50'}`}
+                      className={`inline-flex items-center gap-1 text-xs font-extrabold ${afford ? 'text-[#ffd84d]' : 'text-white/50'}`}
                     >
-                      🪙 {fmt(cost)}
+                      <CoinIcon className="h-3.5 w-3.5" />
+                      {fmt(cost)}
                     </span>
                   </button>
                 );
@@ -459,17 +518,27 @@ export default function NovaScreen() {
               type="button"
               onClick={() => game?.togglePause()}
               aria-label={hud.phase === 'paused' ? 'Resume' : 'Pause'}
-              className="pointer-events-auto grid h-9 w-9 shrink-0 place-items-center rounded-full bg-black/50 text-sm text-white backdrop-blur"
+              className="pointer-events-auto grid h-9 w-9 shrink-0 place-items-center rounded-full bg-black/50 text-white backdrop-blur"
             >
-              {hud.phase === 'paused' ? '▶' : '❚❚'}
+              {hud.phase === 'paused' ? (
+                <Play className="h-4 w-4 fill-current" aria-hidden="true" />
+              ) : (
+                <Pause className="h-4 w-4 fill-current" aria-hidden="true" />
+              )}
             </button>
             <Pill testId="nova-flight-level">
               Lv {hud.level}
               <span className="hidden text-white/60 sm:inline">· {hud.sector}</span>
             </Pill>
             <div className="flex-1" />
-            <Pill testId="nova-power">⚡ {hud.firepower}</Pill>
-            <Pill testId="nova-coins">🪙 {fmt(hud.coins)}</Pill>
+            <Pill testId="nova-power">
+              <Zap className="h-4 w-4 fill-[#ffd84d] text-[#ffd84d]" aria-label="Firepower" />
+              {hud.firepower}
+            </Pill>
+            <Pill testId="nova-coins">
+              <CoinIcon />
+              {fmt(hud.coins)}
+            </Pill>
           </div>
           <div className="mx-auto grid w-full max-w-xl grid-cols-2 gap-1.5">
             <Bar
@@ -477,7 +546,12 @@ export default function NovaScreen() {
               max={hud.maxHp}
               from="#ff2e63"
               to="#ff8fa8"
-              label={`❤ ${Math.ceil(hud.hp)}`}
+              label={
+                <>
+                  <Heart className="h-3 w-3 fill-current" aria-hidden="true" />
+                  {Math.ceil(hud.hp)}
+                </>
+              }
               testId="nova-hp"
             />
             <Bar
@@ -485,7 +559,12 @@ export default function NovaScreen() {
               max={hud.maxShield}
               from="#1f8fd6"
               to="#7ae8ff"
-              label={`🔷 ${Math.ceil(hud.shield)}`}
+              label={
+                <>
+                  <Hexagon className="h-3 w-3 fill-current" aria-hidden="true" />
+                  {Math.ceil(hud.shield)}
+                </>
+              }
               testId="nova-shield"
             />
           </div>
@@ -496,7 +575,12 @@ export default function NovaScreen() {
                 max={1}
                 from="#ff2e97"
                 to="#ffd84d"
-                label="☠ MOTHERSHIP"
+                label={
+                  <>
+                    <Skull className="h-3 w-3" aria-hidden="true" />
+                    MOTHERSHIP
+                  </>
+                }
                 testId="nova-boss"
               />
             </div>
@@ -509,8 +593,9 @@ export default function NovaScreen() {
             </div>
           )}
           {hud.warning ? (
-            <div className="nova-warning mx-auto mt-6 rounded-xl border-2 border-[#ff3b3b] bg-[#3a0010]/70 px-4 py-2 font-display text-xl font-black tracking-widest text-[#ff6b6b] uppercase">
-              ⚠ Mothership incoming
+            <div className="nova-warning mx-auto mt-6 flex items-center gap-2 rounded-xl border-2 border-[#ff3b3b] bg-[#3a0010]/70 px-4 py-2 font-display text-xl font-black tracking-widest text-[#ff6b6b] uppercase">
+              <TriangleAlert className="h-6 w-6" aria-hidden="true" />
+              Mothership incoming
             </div>
           ) : null}
         </div>
@@ -534,8 +619,8 @@ export default function NovaScreen() {
             }}
           >
             <span className="grid h-full w-full place-items-center rounded-full bg-[#0a1030]/75 leading-none">
-              <span className="text-2xl">{ABILITY_ICONS[hud.ability]}</span>
-              <span className="-mt-3 text-[9px] font-extrabold uppercase">
+              <Ico icon={ABILITY_ICONS[hud.ability]} className="h-7 w-7" />
+              <span className="-mt-4 text-[9px] font-extrabold uppercase">
                 {ABILITIES[hud.ability].name.split(' ')[0]}
               </span>
             </span>
@@ -565,25 +650,31 @@ export default function NovaScreen() {
 
       {hud?.phase === 'cleared' ? (
         <Overlay>
-          <div className="text-5xl">🏆</div>
+          <div className="grid h-20 w-20 place-items-center rounded-full bg-gradient-to-b from-[#ffe14d] to-[#ff9a1f] shadow-[0_0_40px_rgba(255,190,60,0.6)]">
+            <Trophy className="h-10 w-10 text-[#4a2300]" aria-hidden="true" />
+          </div>
           <h2 className="nova-title font-display text-4xl font-black">
             Level {hud.level} cleared!
           </h2>
           <div className="grid w-full grid-cols-3 gap-2">
             {[
-              ['Coins', `🪙 ${fmt(hud.earned - hud.bonus)}`],
-              ['Bonus', `🪙 ${fmt(hud.bonus)}`],
-              ['Kills', String(hud.kills)],
-            ].map(([label, value]) => (
-              <div key={label} className="rounded-xl bg-black/30 p-2">
+              ['Coins', fmt(hud.earned - hud.bonus), true],
+              ['Bonus', fmt(hud.bonus), true],
+              ['Kills', String(hud.kills), false],
+            ].map(([label, value, coin]) => (
+              <div key={String(label)} className="rounded-xl bg-black/30 p-2">
                 <div className="text-[10px] tracking-wide text-white/60 uppercase">{label}</div>
-                <div className="font-display text-lg font-extrabold text-white">{value}</div>
+                <div className="flex items-center justify-center gap-1 font-display text-lg font-extrabold text-white">
+                  {coin ? <CoinIcon /> : null}
+                  {value}
+                </div>
               </div>
             ))}
           </div>
           <div className="flex flex-wrap justify-center gap-3">
             <Button onClick={() => game?.next()} tone="gold" autoFocus={!touch} testId="nova-next">
-              Level {hud.level + 1} ▶
+              Level {hud.level + 1}
+              <ChevronRight className="h-5 w-5" aria-hidden="true" />
             </Button>
             <Button onClick={() => game?.toHangar()} tone="plain">
               Hangar
@@ -595,11 +686,17 @@ export default function NovaScreen() {
 
       {hud?.phase === 'over' ? (
         <Overlay>
-          <div className="text-5xl">💥</div>
+          <div className="grid h-20 w-20 place-items-center rounded-full bg-gradient-to-b from-[#ff6b6b] to-[#a1122e] shadow-[0_0_40px_rgba(255,80,80,0.55)]">
+            <Flame className="h-10 w-10 text-white" aria-hidden="true" />
+          </div>
           <h2 className="font-display text-4xl font-black text-white">Ship destroyed</h2>
           <p className="text-sm text-white/75">
             You reached wave {Math.max(1, hud.wave)} of {hud.waves} and kept{' '}
-            <span className="font-extrabold text-[#ffd84d]">🪙 {fmt(hud.earned)}</span>.
+            <span className="inline-flex items-center gap-1 align-middle font-extrabold text-[#ffd84d]">
+              <CoinIcon />
+              {fmt(hud.earned)}
+            </span>
+            .
           </p>
           <div className="flex flex-wrap justify-center gap-3">
             <Button onClick={() => game?.toHangar()} tone="gold" autoFocus={!touch}>

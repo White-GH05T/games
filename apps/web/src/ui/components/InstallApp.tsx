@@ -1,3 +1,4 @@
+import { Download, Share } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 /** Chrome's install prompt event (not yet in the DOM typings). */
@@ -44,39 +45,37 @@ export function InstallApp() {
 
   if (done || (!prompt && !ios)) return null;
 
+  if (prompt) {
+    return (
+      <button
+        type="button"
+        onClick={() => {
+          void prompt.prompt();
+          void prompt.userChoice.then((c) => {
+            if (c.outcome === 'accepted') setDone(true);
+            setPrompt(null);
+          });
+        }}
+        title="Install the games as an app: it opens full screen and works offline."
+        className="glass inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-white/10"
+        data-testid="install-app"
+      >
+        <Download className="h-4 w-4" aria-hidden="true" />
+        Install app
+      </button>
+    );
+  }
+
   return (
-    <div
-      className="panel flex items-center gap-3 p-3 text-sm text-ink-muted"
+    <p
+      className="glass inline-flex items-center gap-2 rounded-full px-3.5 py-2 text-xs text-white/70"
       data-testid="install-app"
     >
-      <span className="text-2xl" aria-hidden="true">
-        📲
+      <Share className="h-4 w-4 shrink-0" aria-hidden="true" />
+      <span>
+        To install, tap <strong className="text-white">Share</strong> then{' '}
+        <strong className="text-white">Add to Home Screen</strong>
       </span>
-      {prompt ? (
-        <>
-          <span className="flex-1">
-            Install the games as an app: it opens full screen and works offline.
-          </span>
-          <button
-            type="button"
-            onClick={() => {
-              void prompt.prompt();
-              void prompt.userChoice.then((c) => {
-                if (c.outcome === 'accepted') setDone(true);
-                setPrompt(null);
-              });
-            }}
-            className="shrink-0 rounded-md bg-ember px-3 py-1.5 text-xs font-semibold text-night"
-          >
-            Install app
-          </button>
-        </>
-      ) : (
-        <span className="flex-1">
-          To install as an app, tap <strong className="text-ink">Share</strong> then{' '}
-          <strong className="text-ink">Add to Home Screen</strong>.
-        </span>
-      )}
-    </div>
+    </p>
   );
 }

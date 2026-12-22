@@ -1,3 +1,4 @@
+import type { IconName } from '../../ui/components/icons';
 import type { ObjectKind } from './kinds';
 
 /**
@@ -13,7 +14,7 @@ export interface Mission {
   kinds: ObjectKind[];
   /** Plural noun for the HUD, e.g. "cars". */
   label: string;
-  emoji: string;
+  icon: IconName;
   /** Share of those things in the world that must be eaten… */
   share: number;
   /** …but never more than this many. */
@@ -23,7 +24,7 @@ export interface Mission {
 export interface Theme {
   id: ThemeId;
   name: string;
-  emoji: string;
+  icon: IconName;
   blurb: string;
   /** Sky and fog colour. */
   sky: string;
@@ -37,49 +38,49 @@ export const THEMES: readonly Theme[] = [
   {
     id: 'city',
     name: 'City',
-    emoji: '🏙️',
+    icon: 'city',
     blurb: 'Busy streets, parks and glass towers.',
     sky: '#bfe0ff',
     outer: '#79b35f',
     missions: [
-      { kinds: ['car', 'van', 'bus'], label: 'cars', emoji: '🚗', share: 0.45, max: 25 },
-      { kinds: ['house'], label: 'houses', emoji: '🏠', share: 0.6, max: 15 },
-      { kinds: ['office', 'tower'], label: 'skyscrapers', emoji: '🏢', share: 0.5, max: 8 },
+      { kinds: ['car', 'van', 'bus'], label: 'cars', icon: 'car', share: 0.45, max: 25 },
+      { kinds: ['house'], label: 'houses', icon: 'house', share: 0.6, max: 15 },
+      { kinds: ['office', 'tower'], label: 'skyscrapers', icon: 'building', share: 0.5, max: 8 },
     ],
   },
   {
     id: 'forest',
     name: 'Forest',
-    emoji: '🌲',
+    icon: 'trees',
     blurb: 'Mushrooms, wild animals, campsites and giant pines.',
     sky: '#cfe9d8',
     outer: '#3f7d3a',
     missions: [
-      { kinds: ['mushroom'], label: 'mushrooms', emoji: '🍄', share: 0.5, max: 40 },
+      { kinds: ['mushroom'], label: 'mushrooms', icon: 'sprout', share: 0.5, max: 40 },
       {
         kinds: ['rabbit', 'fox', 'deer', 'bear'],
         label: 'animals',
-        emoji: '🦌',
+        icon: 'paw',
         share: 0.6,
         max: 25,
       },
-      { kinds: ['pine', 'tree', 'bigpine'], label: 'trees', emoji: '🌲', share: 0.6, max: 40 },
+      { kinds: ['pine', 'tree', 'bigpine'], label: 'trees', icon: 'treePine', share: 0.6, max: 40 },
     ],
   },
   {
     id: 'sea',
     name: 'Sea',
-    emoji: '🌊',
+    icon: 'waves',
     blurb: 'Sandy islands, coral reefs, boats and whales.',
     sky: '#aee6ff',
     outer: '#1f6fb0',
     missions: [
-      { kinds: ['fish'], label: 'fish', emoji: '🐟', share: 0.5, max: 40 },
-      { kinds: ['boat', 'yacht', 'ship'], label: 'boats', emoji: '⛵', share: 0.5, max: 12 },
+      { kinds: ['fish'], label: 'fish', icon: 'fish', share: 0.5, max: 40 },
+      { kinds: ['boat', 'yacht', 'ship'], label: 'boats', icon: 'sailboat', share: 0.5, max: 12 },
       {
         kinds: ['shell', 'starfish', 'crab'],
         label: 'beach finds',
-        emoji: '🐚',
+        icon: 'shell',
         share: 0.65,
         max: 50,
       },
@@ -88,23 +89,23 @@ export const THEMES: readonly Theme[] = [
   {
     id: 'desert',
     name: 'Desert',
-    emoji: '🏜️',
+    icon: 'sun',
     blurb: 'Dunes, cacti, camel caravans, an oasis and the great pyramids.',
     sky: '#ffe2b0',
     outer: '#e3b36a',
     missions: [
-      { kinds: ['cactus'], label: 'cacti', emoji: '🌵', share: 0.5, max: 30 },
+      { kinds: ['cactus'], label: 'cacti', icon: 'shrub', share: 0.5, max: 30 },
       {
         kinds: ['scorpion', 'lizard', 'camel'],
         label: 'desert creatures',
-        emoji: '🦂',
+        icon: 'bug',
         share: 0.5,
         max: 30,
       },
       {
         kinds: ['pyramid', 'sphinx', 'obelisk'],
         label: 'ancient wonders',
-        emoji: '🔺',
+        icon: 'pyramid',
         share: 0.5,
         max: 10,
       },
@@ -113,26 +114,26 @@ export const THEMES: readonly Theme[] = [
   {
     id: 'fruit',
     name: 'Fruit Picnic',
-    emoji: '🍓',
+    icon: 'cherry',
     blurb: 'A giant picnic: berries, citrus, melons and baskets.',
     sky: '#fff0c8',
     outer: '#b07a46',
     missions: [
-      { kinds: ['strawberry', 'cherry'], label: 'berries', emoji: '🍓', share: 0.55, max: 60 },
+      { kinds: ['strawberry', 'cherry'], label: 'berries', icon: 'cherry', share: 0.55, max: 60 },
       {
         kinds: ['apple', 'orange', 'pear', 'lemon'],
         label: 'fruits',
-        emoji: '🍎',
+        icon: 'apple',
         share: 0.55,
         max: 40,
       },
-      { kinds: ['watermelon', 'melon'], label: 'melons', emoji: '🍉', share: 0.6, max: 10 },
+      { kinds: ['watermelon', 'melon'], label: 'melons', icon: 'citrus', share: 0.6, max: 10 },
     ],
   },
   {
     id: 'farm',
     name: 'Farm',
-    emoji: '🐄',
+    icon: 'tractor',
     blurb: 'Corn fields, animals, tractors and windmills.',
     sky: '#d8ecff',
     outer: '#8cc063',
@@ -140,15 +141,15 @@ export const THEMES: readonly Theme[] = [
       {
         kinds: ['chicken', 'pig', 'sheep', 'cow'],
         label: 'animals',
-        emoji: '🐷',
+        icon: 'paw',
         share: 0.5,
         max: 25,
       },
-      { kinds: ['corn', 'pumpkin'], label: 'crops', emoji: '🌽', share: 0.55, max: 60 },
+      { kinds: ['corn', 'pumpkin'], label: 'crops', icon: 'wheat', share: 0.55, max: 60 },
       {
         kinds: ['barn', 'silo', 'windmill'],
         label: 'farm buildings',
-        emoji: '🏚️',
+        icon: 'warehouse',
         share: 0.5,
         max: 6,
       },
@@ -157,49 +158,61 @@ export const THEMES: readonly Theme[] = [
   {
     id: 'snow',
     name: 'Snowland',
-    emoji: '❄️',
+    icon: 'snowflake',
     blurb: 'Snowmen, penguins, igloos, reindeer and icebergs on a frozen lake.',
     sky: '#e6f2ff',
     outer: '#f4f8fc',
     missions: [
-      { kinds: ['snowman'], label: 'snowmen', emoji: '⛄', share: 0.6, max: 20 },
-      { kinds: ['penguin'], label: 'penguins', emoji: '🐧', share: 0.5, max: 30 },
-      { kinds: ['igloo', 'chalet'], label: 'igloos and chalets', emoji: '🏔️', share: 0.5, max: 10 },
+      { kinds: ['snowman'], label: 'snowmen', icon: 'snowflake', share: 0.6, max: 20 },
+      { kinds: ['penguin'], label: 'penguins', icon: 'bird', share: 0.5, max: 30 },
+      {
+        kinds: ['igloo', 'chalet'],
+        label: 'igloos and chalets',
+        icon: 'mountainSnow',
+        share: 0.5,
+        max: 10,
+      },
     ],
   },
   {
     id: 'candy',
     name: 'Candy Land',
-    emoji: '🍭',
+    icon: 'candy',
     blurb: 'Lollipops, gummy bears, cakes and a candy castle.',
     sky: '#ffe3f3',
     outer: '#ffb3d9',
     missions: [
-      { kinds: ['lollipop', 'candycane'], label: 'lollipops', emoji: '🍭', share: 0.55, max: 40 },
-      { kinds: ['gummy'], label: 'gummy bears', emoji: '🐻', share: 0.5, max: 25 },
-      { kinds: ['cupcake', 'donut', 'cake'], label: 'cakes', emoji: '🧁', share: 0.55, max: 25 },
+      {
+        kinds: ['lollipop', 'candycane'],
+        label: 'lollipops',
+        icon: 'lollipop',
+        share: 0.55,
+        max: 40,
+      },
+      { kinds: ['gummy'], label: 'gummy bears', icon: 'candy', share: 0.5, max: 25 },
+      { kinds: ['cupcake', 'donut', 'cake'], label: 'cakes', icon: 'cake', share: 0.55, max: 25 },
     ],
   },
   {
     id: 'space',
     name: 'Space',
-    emoji: '🚀',
+    icon: 'rocket',
     blurb: 'A moon base with aliens, rovers, UFOs and a rocket on the launch pad.',
     sky: '#0c1030',
     outer: '#6b707c',
     missions: [
-      { kinds: ['alien'], label: 'aliens', emoji: '👽', share: 0.5, max: 30 },
+      { kinds: ['alien'], label: 'aliens', icon: 'ghost', share: 0.5, max: 30 },
       {
         kinds: ['ufo', 'satellite'],
         label: 'UFOs and satellites',
-        emoji: '🛸',
+        icon: 'satellite',
         share: 0.5,
         max: 15,
       },
       {
         kinds: ['rocket', 'station', 'dome'],
         label: 'rockets and bases',
-        emoji: '🚀',
+        icon: 'rocket',
         share: 0.5,
         max: 8,
       },

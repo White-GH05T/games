@@ -9,8 +9,12 @@ export interface GameEntry {
   tags: string[];
   /** Screen the card's Play button opens. */
   screen: Exclude<Screen, 'game'>;
-  /** Accent colour for the card's artwork. */
+  /** The game's own colour: its Play button, glow and highlights. */
   accent: string;
+  /** Two-stop gradient behind the game's logo and banner, light to deep. */
+  gradient: [string, string];
+  /** Second colour used in the logo's details. */
+  detail: string;
 }
 
 export const GAMES: readonly GameEntry[] = [
@@ -20,7 +24,9 @@ export const GAMES: readonly GameEntry[] = [
     tagline: 'Lead a handful of survivors from a wilderness camp to a thriving civilization.',
     tags: ['3D strategy', 'Survival'],
     screen: 'frontierMenu',
-    accent: '#e0a64b',
+    accent: '#34d399',
+    gradient: ['#1f8a5b', '#062a1d'],
+    detail: '#fbbf24',
   },
   {
     id: 'carrom',
@@ -28,7 +34,9 @@ export const GAMES: readonly GameEntry[] = [
     tagline: 'Flick the striker, pocket your coins and cover the queen before the computer does.',
     tags: ['Single player', 'vs Computer'],
     screen: 'carrom',
-    accent: '#c98b4a',
+    accent: '#ff6b57',
+    gradient: ['#c2412d', '#3b0d0a'],
+    detail: '#f5d9a8',
   },
   {
     id: 'hole-it',
@@ -37,7 +45,9 @@ export const GAMES: readonly GameEntry[] = [
       'Steer a hungry black hole through nine worlds, from the city and the desert to outer space.',
     tags: ['Arcade', 'Stages'],
     screen: 'holeIt',
-    accent: '#9b7bf0',
+    accent: '#a78bfa',
+    gradient: ['#6d3fe0', '#150832'],
+    detail: '#fb923c',
   },
   {
     id: 'sticky-fight',
@@ -46,7 +56,9 @@ export const GAMES: readonly GameEntry[] = [
       'One stick fighter against an endless horde. Grab treasure, weapons and powers and see how long you last.',
     tags: ['Action', 'Endless'],
     screen: 'sticky',
-    accent: '#ff6bd6',
+    accent: '#ff4fa3',
+    gradient: ['#e0287c', '#3a0828'],
+    detail: '#fde047',
   },
   {
     id: 'nova-strike',
@@ -55,6 +67,8 @@ export const GAMES: readonly GameEntry[] = [
       'Fly a 3D starfighter through endless levels. Collect coins and upgrade ships, weapons and armour.',
     tags: ['Shooter', '3D', 'Endless'],
     screen: 'nova',
-    accent: '#5fd3ff',
+    accent: '#22d3ee',
+    gradient: ['#1d6fe0', '#06123a'],
+    detail: '#e0f2fe',
   },
 ];
