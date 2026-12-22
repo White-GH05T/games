@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BOOSTERS,
+  BOOSTER_LEVEL,
+  BOOST_IDS,
   DIFFICULTY_INFO,
+  ENEMIES,
+  WEAPON_IDS,
   FORGE,
   RARITIES,
   STARTERS,
@@ -8,6 +13,7 @@ import {
   WEAPONS,
   baseStats,
   bossChunk,
+  enemyLevelHp,
   forgeCost,
   xpForLevel,
   type Difficulty,
@@ -484,6 +490,184 @@ describe('sticky fight world', () => {
     w.player.inv = 0;
     w.hurtPlayer(1000);
     expect(w.dead).toBe(true);
+  });
+});
+
+describe('sticky fight late game', () => {
+  /** Kinds that walked onto the field while the world ran. */
+  function kindsSeen(w: World, seconds: number) {
+    const seen = new Set<string>();
+    for (let i = 0; i < seconds * 60; i++) {
+      w.player.hp = w.stats.maxHp;
+      if (w.choices) w.choose(0);
+      if (w.treasure) w.claimTreasure();
+      w.step();
+      for (let k = 0; k < w.enemyCount; k++) seen.add(w.enemies[k]!.kind);
+    }
+    return seen;
+  }
+
+  it('zombies, soldiers, samurai and tanks only come after level 30', () => {
+    const early = world(21);
+    early.weapons = [];
+    early.t = 600;
+    early.level = 29;
+    const before = kindsSeen(early, 8);
+    for (const k of ['zombie', 'soldier', 'samurai', 'tank']) expect(before.has(k), k).toBe(false);
+
+    const late = world(21);
+    late.weapons = [];
+    late.t = 600;
+    late.level = 40;
+    const after = kindsSeen(late, 2);
+    for (const k of ['zombie', 'soldier', 'samurai', 'tank']) expect(after.has(k), k).toBe(true);
+    expect(late.texts.some((t) => t.label === 'Tanks incoming!')).toBe(true);
+  });
+
+  it('each new kind unlocks at its own level', () => {
+    expect(ENEMIES.zombie.level).toBe(30);
+    expect(ENEMIES.soldier.level).toBe(33);
+    expect(ENEMIES.samurai.level).toBe(36);
+    expect(ENEMIES.tank.level).toBe(40);
+    const w = world(22);
+    w.weapons = [];
+    w.t = 600;
+    w.level = 34;
+    const seen = kindsSeen(w, 2);
+    expect(seen.has('soldier')).toBe(true);
+    expect(seen.has('samurai')).toBe(false);
+    expect(seen.has('tank')).toBe(false);
+  });
+
+  it('enemies get tougher with every player level', () => {
+    expect(enemyLevelHp(1)).toBe(1);
+    expect(enemyLevelHp(50)).toBeGreaterThan(enemyLevelHp(30) + 0.5);
+    const a = world(23);
+    const b = world(23);
+    b.level = 50;
+    const weak = a.spawnEnemy('grunt', 300, 0)!;
+    const strong = b.spawnEnemy('grunt', 300, 0)!;
+    expect(strong.maxHp).toBeGreaterThan(weak.maxHp * 2);
+    expect(strong.damage).toBeGreaterThan(weak.damage);
+  });
+
+  it('soldiers shoot the player with rifles', () => {
+    const w = world(24);
+    w.weapons = [];
+    w.level = 33;
+    const e = w.spawnEnemy('soldier', 280, 0)!;
+    e.spawnT = 0;
+    e.shootCd = 0;
+    let shots = 0;
+    for (let i = 0; i < 60; i++) {
+      w.step();
+      for (let k = 0; k < w.projectileCount; k++) if (w.projectiles[k]!.kind === 'shot') shots++;
+    }
+    expect(shots).toBeGreaterThan(0);
+    for (let i = 0; i < 120; i++) w.step();
+    expect(w.player.hp).toBeLessThan(w.stats.maxHp);
+  });
+
+  it('a tank shell bursts where the player stood', () => {
+    const w = world(25);
+    w.weapons = [];
+    const e = w.spawnEnemy('tank', 400, 0)!;
+    e.spawnT = 0;
+    e.shootCd = 0;
+    w.step();
+    expect(w.projectiles.slice(0, w.projectileCount).some((p) => p.kind === 'shell')).toBe(true);
+    for (let i = 0; i < 120; i++) w.step();
+    expect(w.player.hp).toBeLessThan(w.stats.maxHp);
+  });
+
+  it('some zombies get back up once', () => {
+    const w = world(26);
+    w.weapons = [];
+    let rose = 0;
+    for (let i = 0; i < 40; i++) {
+      const e = w.spawnEnemy('zombie', 300 + i * 3, 200)!;
+      e.spawnT = 0;
+      w.hitEnemy(e, 1e6, 0, 0, 0, false);
+      if (!e.dead) {
+        rose++;
+        w.hitEnemy(e, 1e6, 0, 0, 0, false);
+        expect(e.dead).toBe(true);
+      }
+    }
+    expect(rose).toBeGreaterThan(3);
+    expect(rose).toBeLessThan(30);
+  });
+
+  it('boosters fill the cards once there is nothing left to learn', () => {
+    const w = world(27);
+    expect(w.rollChoices().some((c) => c.type === 'boost')).toBe(false);
+    w.level = 60;
+    // Every skill at max level, every stat maxed.
+    w.weapons = WEAPON_IDS.map((id) => ({ id, level: 5, timer: 9, alt: 0 }));
+    for (const id of Object.keys(STAT_BOOSTS) as StatId[]) w.statLevels[id] = STAT_BOOSTS[id].max;
+    for (let r = 0; r < 20; r++) {
+      const cards = w.rollChoices();
+      expect(cards).toHaveLength(3);
+      for (const c of cards) expect(c.type).toBe('boost');
+    }
+  });
+
+  it('boosters turn up from level ten and stack forever', () => {
+    const w = world(28);
+    w.level = BOOSTER_LEVEL;
+    let seen = false;
+    for (let r = 0; r < 60 && !seen; r++) seen = w.rollChoices().some((c) => c.type === 'boost');
+    expect(seen).toBe(true);
+    const gold = w.gold;
+    for (let k = 0; k < 4; k++) w.apply({ type: 'boost', id: 'money', level: k + 1 });
+    expect(w.boostLevels.money).toBe(4);
+    expect(w.gold).toBe(gold + 120);
+    expect(w.stats.greed).toBeCloseTo(1.8);
+    w.apply({ type: 'boost', id: 'xp', level: 1 });
+    expect(w.stats.growth).toBeCloseTo(1.2);
+    const hp = w.stats.maxHp;
+    w.apply({ type: 'boost', id: 'health', level: 1 });
+    expect(w.stats.maxHp).toBe(hp + 25);
+    for (const id of BOOST_IDS) expect(BOOSTERS[id].name).toMatch(/Booster$/);
+  });
+
+  it('the Level Booster makes gems worth more energy', () => {
+    const a = world(29);
+    const b = world(29);
+    b.apply({ type: 'boost', id: 'xp', level: 1 });
+    b.apply({ type: 'boost', id: 'xp', level: 2 });
+    for (const w of [a, b]) {
+      w.weapons = [];
+      w.dropGem(w.player.x, w.player.y, 3);
+      w.step();
+    }
+    expect(b.xp).toBeGreaterThan(a.xp);
+  });
+
+  it('lists every skill to choose from, and any of them can be taken', () => {
+    const w = world(30);
+    w.gainXp(w.xpNeeded);
+    w.step();
+    expect(w.choices).not.toBeNull();
+    const all = w.allChoices();
+    const fresh = all.filter((c) => c.type === 'weapon' && c.isNew);
+    expect(fresh).toHaveLength(WEAPON_IDS.length - 1);
+    expect(all.some((c) => c.type === 'stat')).toBe(true);
+    const laser = all.find((c) => c.type === 'weapon' && c.id === 'laser')!;
+    w.chooseAny(laser);
+    expect(w.choices).toBeNull();
+    expect(w.weapons.map((x) => x.id)).toContain('laser');
+  });
+
+  it('has no cap on how many skills a run can hold', () => {
+    const w = world(31);
+    for (const id of WEAPON_IDS)
+      if (!w.weapons.some((x) => x.id === id))
+        w.apply({ type: 'weapon', id, level: 1, isNew: true });
+    expect(w.weapons.length).toBe(WEAPON_IDS.length);
+    expect(w.weapons.length).toBeGreaterThan(6);
+    run(w, 2, true);
+    expect(w.dead).toBe(false);
   });
 });
 

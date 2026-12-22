@@ -1,5 +1,6 @@
 import {
   STARTERS,
+  type BoostId,
   weaponStats,
   type Difficulty,
   type ForgeId,
@@ -26,6 +27,10 @@ export interface StickyHud {
   weapons: { id: WeaponId; level: number; cooldown: number }[];
   statLevels: Record<StatId, number>;
   choices: Choice[] | null;
+  /** Every skill, upgrade, stat and booster on offer at this level-up (null otherwise). */
+  allChoices: Choice[] | null;
+  /** Boosters taken this run. */
+  boosts: Record<BoostId, number>;
   treasure: Treasure | null;
   /** Boss health 0..1, or null when no boss is on the field. */
   boss: number | null;
@@ -34,6 +39,8 @@ export interface StickyHud {
   save: StickySave;
   /** Gold banked at the end of the last run. */
   earned: number;
+  /** Gold this run would bank if it ended now (mode bonus included). */
+  runValue: number;
   newBest: boolean;
   revived: boolean;
   /** The mode of the run on screen (or the last one). */
@@ -55,6 +62,10 @@ export class StickyGame {
   private save: StickySave = loadSave();
   private earned = 0;
   private newBest = false;
+  /** The run's gold, kills and time are already in the save. */
+  private banked = false;
+  /** The player chose to quit without saving: nothing is banked on the way out. */
+  private discarded = false;
   private raf = 0;
   private last = 0;
   private acc = 0;
@@ -100,6 +111,7 @@ export class StickyGame {
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', this.onBlur);
+    window.addEventListener('pagehide', this.onPageHide);
     document.addEventListener('visibilitychange', this.onVisibility);
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(canvas);
@@ -109,6 +121,8 @@ export class StickyGame {
   }
 
   dispose() {
+    // Leaving mid-run another way (the browser's Back button): keep what was earned.
+    this.onPageHide();
     cancelAnimationFrame(this.raf);
     this.resizeObserver.disconnect();
     this.canvas.removeEventListener('pointerdown', this.onPointerDown);
@@ -119,6 +133,7 @@ export class StickyGame {
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('blur', this.onBlur);
+    window.removeEventListener('pagehide', this.onPageHide);
     document.removeEventListener('visibilitychange', this.onVisibility);
     this.stickEl.remove();
   }
@@ -132,8 +147,38 @@ export class StickyGame {
     this.acc = 0;
     this.earned = 0;
     this.newBest = false;
+    this.banked = false;
+    this.discarded = false;
     this.phase = 'playing';
     this.canvas.focus();
+    this.emit(true);
+  }
+
+  /** Whether a run is under way (fighting, paused or picking a power-up). */
+  inRun() {
+    return this.phase !== 'ready' && this.phase !== 'over';
+  }
+
+  /** Pauses a fight in progress; returns true if it was running. */
+  pause(): boolean {
+    if (this.phase !== 'playing') return false;
+    this.togglePause();
+    return true;
+  }
+
+  /** Ends the run early and banks its gold, kills and time. */
+  saveAndQuit() {
+    if (!this.inRun()) return;
+    this.bank();
+    this.phase = 'over';
+    this.emit(true);
+  }
+
+  /** Ends the run early without banking anything. */
+  discardRun() {
+    if (!this.inRun()) return;
+    this.discarded = true;
+    this.phase = 'over';
     this.emit(true);
   }
 
@@ -149,6 +194,13 @@ export class StickyGame {
   choose(index: number) {
     if (this.phase !== 'levelup') return;
     this.world.choose(index);
+    this.afterChoice();
+  }
+
+  /** Takes any skill from the full list instead of one of the three cards. */
+  chooseAny(choice: Choice) {
+    if (this.phase !== 'levelup') return;
+    this.world.chooseAny(choice);
     this.afterChoice();
   }
 
@@ -222,21 +274,36 @@ export class StickyGame {
   }
 
   private finishRun() {
-    const w = this.world;
     this.phase = 'over';
-    // Harder modes multiply everything the run pays out.
-    this.earned = Math.round(
-      (w.gold + Math.floor(w.t / 6) + Math.floor(w.kills / 20)) * w.mode.gold,
-    );
+    this.bank();
+    this.stick = null;
+    this.stickEl.style.display = 'none';
+  }
+
+  /** Gold the run pays out: what was picked up, plus time and kills; harder modes pay more. */
+  private runValue() {
+    const w = this.world;
+    return Math.round((w.gold + Math.floor(w.t / 6) + Math.floor(w.kills / 20)) * w.mode.gold);
+  }
+
+  /** Puts the run's gold, kills and time into the save (once per run). */
+  private bank() {
+    if (this.banked) return;
+    this.banked = true;
+    const w = this.world;
+    this.earned = this.runValue();
     this.save.gold += this.earned;
     const best = this.save.best[w.difficulty];
     this.newBest = w.t > best.time;
     best.time = Math.max(best.time, w.t);
     best.kills = Math.max(best.kills, w.kills);
     writeSave(this.save);
-    this.stick = null;
-    this.stickEl.style.display = 'none';
   }
+
+  /** The page is closing or the screen is going away mid-run: keep what was earned. */
+  private readonly onPageHide = () => {
+    if (this.inRun() && !this.discarded && this.world.t > 0) this.bank();
+  };
 
   private readonly frame = (now: number) => {
     this.raf = requestAnimationFrame(this.frame);
@@ -331,6 +398,8 @@ export class StickyGame {
       })),
       statLevels: { ...w.statLevels },
       choices: w.choices,
+      allChoices: this.phase === 'levelup' && w.choices ? w.allChoices() : null,
+      boosts: { ...w.boostLevels },
       treasure: w.treasure,
       boss,
       dash: 1 - w.player.dashCd / 2.2,
@@ -343,6 +412,7 @@ export class StickyGame {
       barrier: w.player.barrier,
       barrierMax: w.stats.barrier,
       earned: this.earned,
+      runValue: this.banked ? this.earned : this.runValue(),
       newBest: this.newBest,
       revived: w.revived,
       enemies: w.enemyCount,

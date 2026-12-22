@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
+  BOOSTERS,
   CATEGORY_INFO,
   DIFFICULTIES,
   DIFFICULTY_INFO,
@@ -67,6 +68,12 @@ function upgradeText(id: WeaponId, level: number): string {
     iceprison: 'ice prison',
     phantom: 'blade',
     prism: 'beam',
+    glaive: 'glaive',
+    mines: 'mine',
+    flask: 'flask',
+    breath: 'cone',
+    clone: 'clone',
+    laser: 'laser',
   };
   if (b.count > a.count) parts.push(`+${b.count - a.count} ${unit[id] ?? 'hit'}`);
   if (b.cooldown < a.cooldown) parts.push('faster');
@@ -78,6 +85,9 @@ function upgradeText(id: WeaponId, level: number): string {
       quake: 'stuns longer',
       iceprison: 'freezes longer',
       meteor: 'burns longer',
+      flask: 'poisons longer',
+      clone: 'clones last longer',
+      laser: 'sweeps longer',
     };
     const text = longer[id];
     if (text) parts.push(text);
@@ -125,6 +135,19 @@ function choiceView(c: Choice): {
         text: s.blurb,
         isNew: false,
         tags: s.tags ?? [],
+      };
+    }
+    case 'boost': {
+      const b = BOOSTERS[c.id];
+      return {
+        icon: b.icon,
+        title: b.name,
+        tag: c.level > 1 ? `Booster ×${c.level}` : 'Booster · stacks forever',
+        color: b.color,
+        rarity: 'epic',
+        text: b.blurb,
+        isNew: false,
+        tags: [],
       };
     }
     case 'heal':
@@ -447,12 +470,108 @@ function Overlay({ children }: { children: ReactNode }) {
   );
 }
 
+/** Sections of the full skill list, in the order shown. */
+const ALL_SECTIONS: { title: string; test: (c: Choice) => boolean }[] = [
+  { title: 'Upgrade your skills', test: (c) => c.type === 'weapon' && !c.isNew },
+  { title: 'New skills', test: (c) => c.type === 'weapon' && c.isNew },
+  { title: 'Stats', test: (c) => c.type === 'stat' },
+  { title: 'Boosters', test: (c) => c.type === 'boost' },
+];
+
+/** Every skill on offer, to pick any one instead of the three random cards. */
+function AllSkills({ choices, onPick }: { choices: Choice[]; onPick: (c: Choice) => void }) {
+  const [filter, setFilter] = useState('');
+  const q = filter.trim().toLowerCase();
+  const shown = choices.filter((c) => !q || choiceView(c).title.toLowerCase().includes(q));
+  return (
+    <div className="flex w-full flex-col gap-2 text-left" data-testid="sticky-all-skills">
+      <input
+        type="search"
+        value={filter}
+        onChange={(e) => setFilter(e.target.value)}
+        placeholder={`Search ${choices.length} skills…`}
+        aria-label="Search skills"
+        className="w-full rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-sm text-white outline-none placeholder:text-white/40 focus:border-[#ff4fa3]"
+      />
+      <div className="max-h-[55vh] overflow-y-auto pr-1">
+        {ALL_SECTIONS.map((sec) => {
+          const items = shown
+            .filter(sec.test)
+            .sort(
+              (a, b) =>
+                RARITIES.indexOf(choiceView(b).rarity) - RARITIES.indexOf(choiceView(a).rarity),
+            );
+          if (items.length === 0) return null;
+          return (
+            <div key={sec.title} className="mb-3">
+              <div className="mb-1.5 text-[11px] font-black tracking-wide text-white/55 uppercase">
+                {sec.title} · {items.length}
+              </div>
+              <div className="grid gap-1.5 sm:grid-cols-2">
+                {items.map((c) => {
+                  const v = choiceView(c);
+                  return (
+                    <button
+                      key={`${c.type}-${'id' in c ? c.id : ''}`}
+                      type="button"
+                      onClick={() => onPick(c)}
+                      aria-label={`Take ${v.title}`}
+                      className="flex items-center gap-2 rounded-xl border bg-black/30 p-2 text-left transition-colors hover:bg-white/10"
+                      style={{ borderColor: `${RARITY_INFO[v.rarity].color}66` }}
+                      data-testid="sticky-any-skill"
+                    >
+                      <span
+                        className="grid h-9 w-9 shrink-0 place-items-center rounded-lg"
+                        style={{
+                          background: `${RARITY_INFO[v.rarity].color}2e`,
+                          color: RARITY_INFO[v.rarity].color,
+                        }}
+                      >
+                        <ChoiceIcon icon={v.icon} className="h-5 w-5" />
+                      </span>
+                      <span className="flex min-w-0 flex-col">
+                        <span className="flex flex-wrap items-center gap-1">
+                          <RarityBadge rarity={v.rarity} small />
+                          <span className="text-sm font-extrabold text-white">{v.title}</span>
+                          {v.tags.map((t) => (
+                            <TagChip key={t} tag={t} />
+                          ))}
+                        </span>
+                        <span
+                          className="text-[10px] font-bold uppercase"
+                          style={{ color: v.color }}
+                        >
+                          {v.tag}
+                        </span>
+                        <span className="line-clamp-2 text-[11px] leading-tight text-white/65">
+                          {v.text}
+                        </span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })}
+        {shown.length === 0 ? (
+          <p className="py-6 text-center text-sm text-white/50">No skill matches “{filter}”.</p>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 export default function StickyScreen() {
   const goTo = useApp((s) => s.goTo);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const gameRef = useRef<StickyGame | null>(null);
   const [hud, setHud] = useState<StickyHud | null>(null);
   const [touch] = useState(() => window.matchMedia('(pointer: coarse)').matches);
+  /** The "leave this fight?" question is open; `resume` if it paused a running fight. */
+  const [quitAsk, setQuitAsk] = useState<{ resume: boolean } | null>(null);
+  /** The level-up screen shows every skill instead of three cards. */
+  const [showAll, setShowAll] = useState(false);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -480,6 +599,19 @@ export default function StickyScreen() {
   const game = () => gameRef.current;
   const inRun = hud && hud.phase !== 'ready' && hud.phase !== 'over';
 
+  const askQuit = () => {
+    const g = game();
+    if (!g?.inRun()) {
+      goTo('menu');
+      return;
+    }
+    setQuitAsk({ resume: g.pause() });
+  };
+  const keepFighting = () => {
+    if (quitAsk?.resume) game()?.togglePause();
+    setQuitAsk(null);
+  };
+
   return (
     <div className="relative h-full overflow-hidden bg-black" data-testid="sticky-screen">
       <div className="absolute inset-0">
@@ -498,7 +630,7 @@ export default function StickyScreen() {
             <div className="pointer-events-auto flex gap-1.5">
               <button
                 type="button"
-                onClick={() => goTo('menu')}
+                onClick={askQuit}
                 aria-label="Back to games"
                 className="grid h-9 w-9 place-items-center rounded-full bg-black/45 text-white backdrop-blur"
               >
@@ -699,16 +831,84 @@ export default function StickyScreen() {
         </Overlay>
       ) : null}
 
-      {hud?.phase === 'paused' ? (
+      {hud?.phase === 'paused' && !quitAsk ? (
         <Overlay>
           <h2 className="font-display text-4xl font-black text-white">Paused</h2>
           <div className="flex flex-wrap justify-center gap-3">
             <GlowButton onClick={() => game()?.togglePause()} tone="cyan" autoFocus={!touch}>
               Resume
             </GlowButton>
-            <GlowButton onClick={() => goTo('menu')} tone="plain">
+            <GlowButton onClick={() => setQuitAsk({ resume: false })} tone="plain">
               Quit
             </GlowButton>
+          </div>
+        </Overlay>
+      ) : null}
+
+      {quitAsk && hud && inRun ? (
+        <Overlay>
+          <h2 className="font-display text-3xl font-black text-white sm:text-4xl">
+            Leave this fight?
+          </h2>
+          <p className="-mt-2 text-sm text-white/70">Save what you earned before you go?</p>
+          <div
+            className="grid w-full grid-cols-3 gap-2 text-center"
+            data-testid="sticky-quit-summary"
+          >
+            <div className="rounded-2xl border border-[#ffd84d]/40 bg-[#ffd84d]/10 p-2.5">
+              <div className="flex items-center justify-center gap-1 font-display text-2xl font-black text-[#ffd84d]">
+                <CoinIcon className="h-5 w-5" />
+                <span data-testid="sticky-quit-gold">{hud.runValue}</span>
+              </div>
+              <div className="text-[11px] font-bold text-white/60 uppercase">Gold</div>
+            </div>
+            <div className="rounded-2xl border border-white/15 bg-white/5 p-2.5">
+              <div className="flex items-center justify-center gap-1 font-display text-2xl font-black text-white">
+                <Skull className="h-5 w-5 text-[#ff6b9a]" aria-hidden="true" />
+                <span data-testid="sticky-quit-kills">{hud.kills}</span>
+              </div>
+              <div className="text-[11px] font-bold text-white/60 uppercase">Kills</div>
+            </div>
+            <div className="rounded-2xl border border-white/15 bg-white/5 p-2.5">
+              <div className="flex items-center justify-center gap-1 font-display text-2xl font-black text-white">
+                <Timer className="h-5 w-5 text-[#7fe9ff]" aria-hidden="true" />
+                {formatTime(hud.time)}
+              </div>
+              <div className="text-[11px] font-bold text-white/60 uppercase">Level {hud.level}</div>
+            </div>
+          </div>
+          <p className="text-xs text-white/55">
+            Saving banks the gold for the Forge and keeps your best time and kills for{' '}
+            {DIFFICULTY_INFO[hud.difficulty].label} mode.
+          </p>
+          <div className="flex w-full flex-col gap-2.5">
+            <GlowButton
+              onClick={() => {
+                game()?.saveAndQuit();
+                setQuitAsk(null);
+                goTo('menu');
+              }}
+              autoFocus={!touch}
+            >
+              Save &amp; quit
+            </GlowButton>
+            <GlowButton
+              onClick={() => {
+                game()?.discardRun();
+                setQuitAsk(null);
+                goTo('menu');
+              }}
+              tone="plain"
+            >
+              Quit without saving
+            </GlowButton>
+            <button
+              type="button"
+              className="text-sm text-white/70 underline"
+              onClick={keepFighting}
+            >
+              Keep fighting
+            </button>
           </div>
         </Overlay>
       ) : null}
@@ -716,8 +916,26 @@ export default function StickyScreen() {
       {hud?.phase === 'levelup' && hud.choices ? (
         <Overlay>
           <h2 className="sticky-title font-display text-4xl font-black sm:text-5xl">Level up!</h2>
-          <p className="-mt-2 text-sm text-white/70">Choose one power-up</p>
-          <div className="grid w-full gap-2.5">
+          <p className="-mt-2 text-sm text-white/70">
+            {showAll ? 'Pick any skill you want' : 'Choose one power-up'}
+          </p>
+          <button
+            type="button"
+            onClick={() => setShowAll((v) => !v)}
+            className="-mt-1 rounded-full border border-[#ff4fa3]/60 bg-[#ff4fa3]/15 px-4 py-1.5 text-xs font-black tracking-wide text-white uppercase"
+            data-testid="sticky-show-all"
+          >
+            {showAll ? 'Back to 3 picks' : `Show all skills (${hud.allChoices?.length ?? 0})`}
+          </button>
+          {showAll && hud.allChoices ? (
+            <AllSkills
+              choices={hud.allChoices}
+              onPick={(c) => {
+                game()?.chooseAny(c);
+              }}
+            />
+          ) : null}
+          <div className={`grid w-full gap-2.5 ${showAll ? 'hidden' : ''}`}>
             {hud.choices.map((c, i) => {
               const v = choiceView(c);
               return (

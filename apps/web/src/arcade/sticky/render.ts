@@ -68,6 +68,7 @@ export class StickyRenderer {
     this.drawShadows(world, left - 60, top - 60, right + 60, bottom + 120);
     this.drawEnemies(world, left - 60, top - 20, right + 60, bottom + 140, hi);
     this.drawStatus(world, left - 60, top - 20, right + 60, bottom + 140, time);
+    this.drawClones(world, time, hi);
     this.drawPlayer(world, time);
     this.drawDefence(world, time);
     this.drawBeams(world, time, hi);
@@ -77,6 +78,7 @@ export class StickyRenderer {
     this.drawMeteors(world, hi);
     this.drawWaves(world, time, hi);
     this.drawStrikes(world, time);
+    this.drawLasers(world, time, hi);
     this.drawFx(world, hi);
     this.drawParticles(world, left, top, right, bottom, hi);
     this.drawTexts(world, hi);
@@ -166,11 +168,16 @@ export class StickyRenderer {
     const { ctx } = this;
     for (const key of this.groupN.keys()) this.groupN.set(key, 0);
     let boss: Enemy | null = null;
+    const tanks: Enemy[] = [];
     for (let i = 0; i < world.enemyCount; i++) {
       const e = world.enemies[i]!;
       if (e.x < l || e.x > r || e.y < t || e.y > b) continue;
       if (e.kind === 'boss') {
         boss = e;
+        continue;
+      }
+      if (e.kind === 'tank') {
+        tanks.push(e);
         continue;
       }
       const key = e.flash > 0.06 ? 'flash' : e.elite ? `${e.kind}!` : e.kind;
@@ -216,7 +223,153 @@ export class StickyRenderer {
     const fn = this.groupN.get('flash')!;
     if (fn > 0)
       this.figureGroup(world, this.groups.get('flash')!, fn, '#ffffff', 1, px, false, '#fff');
+    for (const kind of ['zombie', 'soldier', 'samurai'] as const)
+      for (const key of [kind, `${kind}!`]) {
+        const n = this.groupN.get(key)!;
+        if (n > 0) this.drawGear(world, kind, this.groups.get(key)!, n, world.player);
+      }
+    for (const e of tanks) this.drawTank(e, world.player, hi);
     if (boss) this.drawBoss(boss, px, hi);
+  }
+
+  /** Helmets and rifles for soldiers, straw hats and katanas for samurai, red eyes for zombies. */
+  private drawGear(
+    world: World,
+    kind: 'zombie' | 'soldier' | 'samurai',
+    idx: Int32Array,
+    n: number,
+    target: { x: number; y: number },
+  ) {
+    const { ctx } = this;
+    if (kind === 'zombie') {
+      ctx.fillStyle = '#ff2d2d';
+      ctx.beginPath();
+      for (let k = 0; k < n; k++) {
+        const e = world.enemies[idx[k]!]!;
+        if (e.spawnT > 0) continue;
+        const f = target.x >= e.x ? 1 : -1;
+        const s = e.scale;
+        const hx = e.x + f * 4.5 * s;
+        const hy = e.y - 38 * s;
+        ctx.moveTo(hx + 1.8 * s, hy);
+        ctx.arc(hx, hy, 1.8 * s, 0, Math.PI * 2);
+      }
+      ctx.fill();
+      return;
+    }
+    for (let k = 0; k < n; k++) {
+      const e = world.enemies[idx[k]!]!;
+      if (e.spawnT > 0) continue;
+      const s = e.scale;
+      const f = target.x >= e.x ? 1 : -1;
+      const hx = e.x + f * 2.5 * s;
+      const hy = e.y - 37 * s;
+      const shX = e.x + f * 2.5 * s;
+      const shY = e.y - 27 * s;
+      if (kind === 'soldier') {
+        // Rifle pointed at the player.
+        const a = Math.atan2(target.y - 18 - shY, target.x - shX);
+        ctx.strokeStyle = '#2a2f24';
+        ctx.lineWidth = 3.4 * s;
+        ctx.beginPath();
+        ctx.moveTo(shX - Math.cos(a) * 6 * s, shY - Math.sin(a) * 6 * s);
+        ctx.lineTo(shX + Math.cos(a) * 20 * s, shY + Math.sin(a) * 20 * s);
+        ctx.stroke();
+        // Helmet.
+        ctx.fillStyle = '#4b5a2a';
+        ctx.beginPath();
+        ctx.ellipse(hx, hy - 2 * s, 8.5 * s, 6 * s, 0, Math.PI, 0);
+        ctx.fill();
+        ctx.fillRect(hx - 9.5 * s, hy - 2.4 * s, 19 * s, 2 * s);
+      } else {
+        // Katana raised over the shoulder.
+        const a =
+          e.charge < 0 ? Math.atan2(target.y - shY, target.x - shX) : -Math.PI / 2 - f * 0.6;
+        ctx.strokeStyle = '#e6eef8';
+        ctx.lineWidth = 2.6 * s;
+        ctx.beginPath();
+        ctx.moveTo(shX + Math.cos(a) * 4 * s, shY + Math.sin(a) * 4 * s);
+        ctx.lineTo(shX + Math.cos(a) * 30 * s, shY + Math.sin(a) * 30 * s);
+        ctx.stroke();
+        ctx.strokeStyle = '#1a0f0f';
+        ctx.lineWidth = 3.4 * s;
+        ctx.beginPath();
+        ctx.moveTo(shX, shY);
+        ctx.lineTo(shX + Math.cos(a) * 5 * s, shY + Math.sin(a) * 5 * s);
+        ctx.stroke();
+        // Kasa straw hat.
+        ctx.fillStyle = '#e8c873';
+        ctx.beginPath();
+        ctx.moveTo(hx - 13 * s, hy - 1 * s);
+        ctx.lineTo(hx, hy - 10 * s);
+        ctx.lineTo(hx + 13 * s, hy - 1 * s);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = '#8a6a2a';
+        ctx.lineWidth = 1.2 * s;
+        ctx.stroke();
+      }
+    }
+  }
+
+  /** A tank: tracks, hull, turret, and a cannon that follows the player. */
+  private drawTank(e: Enemy, target: { x: number; y: number }, hi: boolean) {
+    const { ctx } = this;
+    const s = e.scale / 2.1;
+    const grow = e.spawnT > 0 ? 1 - (e.spawnT / 0.35) * 0.7 : 1;
+    const flash = e.flash > 0.05;
+    const body = flash ? '#ffffff' : e.elite ? '#c9b24a' : ENEMIES.tank.color;
+    const x = e.x;
+    const y = e.y;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(s * grow, s * grow);
+    if (hi) {
+      const g = this.glow('#9fd36a');
+      ctx.globalAlpha = 0.35;
+      ctx.drawImage(g, -70, -80, 140, 110);
+      ctx.globalAlpha = 1;
+    }
+    // Tracks.
+    ctx.fillStyle = '#2b2f25';
+    roundRect(ctx, -44, -16, 88, 18, 9);
+    ctx.fill();
+    ctx.fillStyle = '#5b6150';
+    const roll = (e.phase * 6) % 12;
+    for (let wx = -38 + roll; wx < 40; wx += 12) {
+      ctx.beginPath();
+      ctx.arc(wx, -7, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Hull.
+    ctx.fillStyle = body;
+    roundRect(ctx, -40, -34, 80, 20, 6);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(0,0,0,0.18)';
+    ctx.fillRect(-40, -18, 80, 4);
+    // Cannon toward the player.
+    const a = Math.atan2(target.y - 16 - (y - 44 * s), target.x - x);
+    ctx.strokeStyle = flash ? '#ffffff' : '#3d4a26';
+    ctx.lineWidth = 7;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(0, -44);
+    ctx.lineTo(Math.cos(a) * 46, -44 + Math.sin(a) * 30);
+    ctx.stroke();
+    // Turret.
+    ctx.fillStyle = body;
+    ctx.beginPath();
+    ctx.ellipse(0, -44, 20, 13, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.25)';
+    ctx.beginPath();
+    ctx.ellipse(-5, -48, 8, 4, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // A red star on the hull.
+    ctx.fillStyle = '#ff3b3b';
+    star(ctx, 22, -24, 5);
+    ctx.fill();
+    ctx.restore();
   }
 
   private figureGroup(
@@ -346,6 +499,81 @@ export class StickyRenderer {
       ctx.lineWidth = p.barrier > 1 ? 3 : 1.8;
       ctx.stroke();
     }
+  }
+
+  /** Shadow Clones: dark purple copies of the fighter. */
+  private drawClones(world: World, time: number, hi: boolean) {
+    if (world.clones.length === 0) return;
+    const { ctx } = this;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (const c of world.clones) {
+      const fade = Math.min(1, c.life / 0.6, (c.max - c.life) / 0.3 + 0.2);
+      const face = Math.cos(c.facing) >= 0 ? 1 : -1;
+      if (hi) {
+        const g = this.glow('#b06bff');
+        ctx.globalAlpha = 0.6 * fade;
+        ctx.drawImage(g, c.x - 44, c.y - 64, 88, 88);
+      }
+      ctx.globalAlpha = 0.85 * fade;
+      ctx.strokeStyle = '#3a1466';
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      figurePath(
+        ctx,
+        c.x,
+        c.y,
+        1.05,
+        c.walk,
+        face,
+        c.swing > 0 ? 'strike' : 'run',
+        c.facing,
+        c.swing,
+      );
+      ctx.stroke();
+      ctx.strokeStyle = '#c99bff';
+      ctx.lineWidth = 3.6;
+      ctx.stroke();
+      ctx.fillStyle = '#c99bff';
+      ctx.beginPath();
+      ctx.arc(c.x + face * 1.5, c.y - 38, 6.8, 0, Math.PI * 2);
+      ctx.fill();
+      // Glowing eyes.
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(c.x + face * 4 - 1, c.y - 40 + Math.sin(time * 3) * 0.3, 2.4, 2.4);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  /** Orbital Lasers: a beam from the sky with a burning spot where it touches down. */
+  private drawLasers(world: World, time: number, hi: boolean) {
+    if (world.lasers.length === 0) return;
+    const { ctx } = this;
+    for (const l of world.lasers) {
+      const fade = Math.min(1, l.life / 0.25, (l.max - l.life) / 0.15);
+      const wob = 1 + Math.sin(time * 40) * 0.08;
+      const w = l.width * wob;
+      const top = l.y - 1400;
+      ctx.globalAlpha = 0.35 * fade;
+      ctx.fillStyle = '#ff3df2';
+      ctx.fillRect(l.x - w * 0.9, top, w * 1.8, l.y - top);
+      ctx.globalAlpha = 0.85 * fade;
+      ctx.fillStyle = '#ffc4fb';
+      ctx.fillRect(l.x - w * 0.35, top, w * 0.7, l.y - top);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(l.x - w * 0.12, top, w * 0.24, l.y - top);
+      if (hi) {
+        const g = this.glow('#ff3df2');
+        ctx.globalAlpha = fade;
+        ctx.drawImage(g, l.x - w * 2.4, l.y - w * 1.6, w * 4.8, w * 3.2);
+      }
+      ctx.globalAlpha = 0.9 * fade;
+      ctx.fillStyle = '#fff0fe';
+      ctx.beginPath();
+      ctx.ellipse(l.x, l.y, w * 1.1, w * 0.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
   }
 
   private drawPlayer(world: World, time: number) {
@@ -801,12 +1029,34 @@ export class StickyRenderer {
       const fade = Math.min(1, b.life / 0.5);
       const flick = 0.85 + Math.sin(time * 13 + b.x) * 0.15;
       const g = ctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, b.radius);
-      g.addColorStop(0, `rgba(255,200,90,${0.45 * fade * flick})`);
-      g.addColorStop(0.6, `rgba(255,90,30,${0.3 * fade})`);
-      g.addColorStop(1, 'rgba(255,60,20,0)');
+      if (b.slow > 0) {
+        // A poison cloud.
+        g.addColorStop(0, hexA(b.color, 0.42 * fade * flick));
+        g.addColorStop(0.65, hexA(b.color, 0.24 * fade));
+        g.addColorStop(1, hexA(b.color, 0));
+      } else {
+        g.addColorStop(0, `rgba(255,200,90,${0.45 * fade * flick})`);
+        g.addColorStop(0.6, `rgba(255,90,30,${0.3 * fade})`);
+        g.addColorStop(1, 'rgba(255,60,20,0)');
+      }
       ctx.fillStyle = g;
       ctx.beginPath();
       ctx.ellipse(b.x, b.y, b.radius, b.radius * 0.6, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    for (const m of world.mines) {
+      // A land mine: a dark disc with a light that blinks once armed.
+      ctx.fillStyle = '#2b2b30';
+      ctx.beginPath();
+      ctx.ellipse(m.x, m.y, 10, 6, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#ff9a3d';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      const on = m.arm <= 0 && Math.floor(time * 4 + m.x) % 2 === 0;
+      ctx.fillStyle = on ? '#ff3b3b' : '#6b2222';
+      ctx.beginPath();
+      ctx.arc(m.x, m.y - 2, 2.6, 0, Math.PI * 2);
       ctx.fill();
     }
     for (const m of world.meteors) {
@@ -968,6 +1218,55 @@ export class StickyRenderer {
           ctx.stroke();
           break;
         }
+        case 'glaive': {
+          // A four-bladed glaive, spinning.
+          if (hi) {
+            const g = this.glow(p.color);
+            ctx.drawImage(g, p.x - 26, p.y - 26, 52, 52);
+          }
+          const spin = p.life * 22;
+          ctx.fillStyle = '#e9fff7';
+          ctx.beginPath();
+          for (let k = 0; k < 4; k++) {
+            const a = spin + (k * Math.PI) / 2;
+            ctx.moveTo(p.x + Math.cos(a) * 4, p.y + Math.sin(a) * 4);
+            ctx.lineTo(p.x + Math.cos(a + 0.35) * 16, p.y + Math.sin(a + 0.35) * 16);
+            ctx.lineTo(p.x + Math.cos(a + 1.1) * 6, p.y + Math.sin(a + 1.1) * 6);
+          }
+          ctx.fill();
+          ctx.fillStyle = p.color;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
+          ctx.fill();
+          break;
+        }
+        case 'shot': {
+          // An enemy rifle round: a hot tracer.
+          if (hi) {
+            const g = this.glow('#ffb347');
+            ctx.drawImage(g, p.x - 12, p.y - 12, 24, 24);
+          }
+          ctx.strokeStyle = '#fff3c4';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(p.x - ux * 14, p.y - uy * 14);
+          ctx.lineTo(p.x, p.y);
+          ctx.stroke();
+          break;
+        }
+        case 'shell': {
+          const g = this.glow('#ff8a3d');
+          ctx.drawImage(g, p.x - 22, p.y - 22, 44, 44);
+          ctx.fillStyle = '#3a3a3a';
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, 7, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#ffd27a';
+          ctx.beginPath();
+          ctx.arc(p.x - 2, p.y - 2, 2.5, 0, Math.PI * 2);
+          ctx.fill();
+          break;
+        }
         case 'spit': {
           const g = this.glow('#2ee6a6');
           ctx.drawImage(g, p.x - 16, p.y - 16, 32, 32);
@@ -1070,6 +1369,48 @@ export class StickyRenderer {
           ctx.strokeStyle = '#ffffff';
           ctx.lineWidth = 4;
           ctx.stroke();
+          break;
+        }
+        case 'breath': {
+          // A cone of dragon fire, flaring out then fading.
+          const half = f.points[0] ?? 0.5;
+          const reach = f.radius * (0.55 + 0.45 * Math.min(1, u * 3));
+          const g = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, reach);
+          g.addColorStop(0, `rgba(255,250,210,${0.9 * (1 - u)})`);
+          g.addColorStop(0.35, `rgba(255,170,60,${0.75 * (1 - u)})`);
+          g.addColorStop(0.8, `rgba(255,70,20,${0.45 * (1 - u)})`);
+          g.addColorStop(1, 'rgba(200,30,10,0)');
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.moveTo(f.x, f.y);
+          ctx.arc(f.x, f.y, reach, f.angle - half, f.angle + half);
+          ctx.closePath();
+          ctx.fill();
+          break;
+        }
+        case 'splash': {
+          // A flask shattering: a green ring and droplets.
+          ctx.globalAlpha = 1 - u;
+          ctx.strokeStyle = f.color;
+          ctx.lineWidth = 4 * (1 - u) + 1;
+          ctx.beginPath();
+          ctx.ellipse(f.x, f.y, f.radius * u, f.radius * 0.6 * u, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.fillStyle = f.color;
+          for (let k = 0; k < 8; k++) {
+            const a = (k / 8) * Math.PI * 2;
+            const r = f.radius * 0.7 * u;
+            ctx.beginPath();
+            ctx.arc(
+              f.x + Math.cos(a) * r,
+              f.y + Math.sin(a) * r * 0.6 - 30 * Math.sin(u * Math.PI),
+              3.5,
+              0,
+              Math.PI * 2,
+            );
+            ctx.fill();
+          }
+          ctx.globalAlpha = 1;
           break;
         }
         case 'blast': {
@@ -1551,6 +1892,33 @@ export function figurePath(
     ctx.lineTo(shX, shY);
     ctx.lineTo(shX - sw * 9 * s, shY + 10 * s);
   }
+}
+
+function roundRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function star(ctx: CanvasRenderingContext2D, x: number, y: number, r: number) {
+  ctx.beginPath();
+  for (let k = 0; k < 10; k++) {
+    const a = -Math.PI / 2 + (k * Math.PI) / 5;
+    const rr = k % 2 === 0 ? r : r * 0.45;
+    ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
+  }
+  ctx.closePath();
 }
 
 // ── Pre-painted art ──────────────────────────────────────────────────────────

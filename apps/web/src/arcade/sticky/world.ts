@@ -12,7 +12,11 @@
  */
 
 import {
+  BOOSTERS,
+  BOOSTER_LEVEL,
+  BOOST_IDS,
   ENEMIES,
+  ENEMY_KINDS,
   MAX_WEAPONS,
   DIFFICULTY_INFO,
   MAX_WEAPON_LEVEL,
@@ -26,9 +30,12 @@ import {
   WEAPON_IDS,
   enemyDamageScale,
   enemyHpScale,
+  enemyLevelDamage,
+  enemyLevelHp,
   spawnRate,
   weaponStats,
   xpForLevel,
+  type BoostId,
   type Category,
   type Difficulty,
   type DifficultyDef,
@@ -90,7 +97,21 @@ export interface Enemy {
 }
 
 export type ProjectileKind =
-  'arrow' | 'bullet' | 'pellet' | 'rocket' | 'fireball' | 'phantom' | 'spit';
+  | 'arrow'
+  | 'bullet'
+  | 'pellet'
+  | 'rocket'
+  | 'fireball'
+  | 'phantom'
+  | 'glaive'
+  | 'spit'
+  | 'shot'
+  | 'shell';
+
+/** Shots fired by enemies (they hurt the player, not the horde). */
+export function isEnemyShot(kind: ProjectileKind): boolean {
+  return kind === 'spit' || kind === 'shot' || kind === 'shell';
+}
 
 export interface Projectile {
   kind: ProjectileKind;
@@ -106,6 +127,8 @@ export interface Projectile {
   hits: number[];
   hitN: number;
   color: string;
+  /** A glaive on its way back to the player. */
+  turned: boolean;
 }
 
 export type DropKind = 'gem' | 'coin' | 'heart' | 'magnet';
@@ -160,7 +183,9 @@ export type FxKind =
   | 'iai'
   | 'reap'
   | 'nuke'
-  | 'voidcut';
+  | 'voidcut'
+  | 'breath'
+  | 'splash';
 
 export interface Fx {
   kind: FxKind;
@@ -226,13 +251,56 @@ export interface Wave {
   hit: Set<number>;
 }
 
-/** Burning ground left by a meteor. */
+/** Burning ground left by a meteor, or a Toxic Flask's poison cloud. */
 export interface BurnZone {
   x: number;
   y: number;
   radius: number;
   life: number;
   max: number;
+  damage: number;
+  tick: number;
+  color: string;
+  /** Seconds of slow put on enemies inside (0 = none). */
+  slow: number;
+}
+
+/** A Land Mine on the ground: goes off when an enemy steps on it. */
+export interface Mine {
+  x: number;
+  y: number;
+  /** Seconds until it is armed, and until it fizzles out. */
+  arm: number;
+  life: number;
+  radius: number;
+  damage: number;
+}
+
+/** A Shadow Clone fighting beside the player. */
+export interface Clone {
+  x: number;
+  y: number;
+  life: number;
+  max: number;
+  timer: number;
+  facing: number;
+  swing: number;
+  walk: number;
+  damage: number;
+  reach: number;
+  speed: number;
+}
+
+/** An Orbital Laser sweeping across the field. */
+export interface Laser {
+  x: number;
+  y: number;
+  dx: number;
+  dy: number;
+  speed: number;
+  life: number;
+  max: number;
+  width: number;
   damage: number;
   tick: number;
 }
@@ -247,6 +315,7 @@ export interface OwnedWeapon {
 export type Choice =
   | { type: 'weapon'; id: WeaponId; level: number; isNew: boolean }
   | { type: 'stat'; id: StatId; level: number }
+  | { type: 'boost'; id: BoostId; level: number }
   | { type: 'heal'; amount: number }
   | { type: 'gold'; amount: number };
 
@@ -358,6 +427,13 @@ export class World {
   auraRadius = 0;
   meteors: Meteor[] = [];
   burns: BurnZone[] = [];
+  mines: Mine[] = [];
+  clones: Clone[] = [];
+  lasers: Laser[] = [];
+  /** How many of each booster the run has taken (they stack without end). */
+  readonly boostLevels = {} as Record<BoostId, number>;
+  /** Late enemy kinds whose arrival has been announced. */
+  private readonly arrived = new Set<EnemyKind>();
   strikes: Strike[] = [];
   waves: Wave[] = [];
   /** Morning Star balls this step, as x, y pairs, for drawing the chains. */
@@ -391,6 +467,7 @@ export class World {
     this.difficulty = options.difficulty ?? 'normal';
     this.mode = DIFFICULTY_INFO[this.difficulty];
     for (const id of STAT_IDS) this.statLevels[id] = 0;
+    for (const id of BOOST_IDS) this.boostLevels[id] = 0;
     for (const id of options.boosts ?? []) {
       STAT_BOOSTS[id].apply(this.stats);
       this.statLevels[id]++;
@@ -454,6 +531,9 @@ export class World {
     this.updateVortices(dt);
     this.updateMeteors(dt);
     this.updateStrikes(dt);
+    this.updateMines(dt);
+    this.updateClones(dt);
+    this.updateLasers(dt);
     this.updateDrops(dt);
     this.updateChests(dt);
     this.sweepDead();
@@ -536,7 +616,7 @@ export class World {
     let bestD = s.deflectR;
     for (let i = 0; i < this.projectileCount; i++) {
       const q = this.projectiles[i]!;
-      if (q.kind !== 'spit' || q.life <= 0) continue;
+      if (!isEnemyShot(q.kind) || q.life <= 0) continue;
       const d = Math.hypot(q.x - p.x, q.y - cy);
       if (d < bestD) {
         bestD = d;
@@ -686,7 +766,14 @@ export class World {
 
   // ── Spawning ───────────────────────────────────────────────────────────────
 
+  /** Whether `kind` has joined the horde yet: by time into the run and by player level. */
+  private unlocked(kind: EnemyKind): boolean {
+    const def = ENEMIES[kind];
+    return def.from <= this.t && (def.level ?? 0) <= this.level;
+  }
+
   private spawn(dt: number) {
+    this.announceArrivals();
     this.spawnAcc += spawnRate(this.t) * this.mode.spawn * dt;
     while (this.spawnAcc >= 1) {
       this.spawnAcc -= 1;
@@ -707,9 +794,9 @@ export class World {
     if (this.t >= this.nextElite) {
       this.nextElite += 40;
       const pos = this.ringPoint(0);
-      const kinds = (['grunt', 'runner', 'brute', 'spitter'] as const).filter(
-        (k) => ENEMIES[k].from <= this.t,
-      );
+      const kinds = (
+        ['grunt', 'runner', 'brute', 'spitter', 'zombie', 'soldier', 'samurai'] as const
+      ).filter((k) => this.unlocked(k));
       const kind = kinds[Math.floor(this.rng() * kinds.length)] ?? 'grunt';
       const e = this.spawnEnemy(kind, pos.x, pos.y, true);
       if (!e) this.dropChest(this.player.x + 120, this.player.y, false);
@@ -724,15 +811,33 @@ export class World {
 
   private pickKind(): EnemyKind {
     let total = 0;
-    for (const k of ['grunt', 'runner', 'brute', 'spitter', 'bomber'] as const)
-      if (ENEMIES[k].from <= this.t) total += ENEMIES[k].weight;
+    for (const k of ENEMY_KINDS) if (k !== 'boss' && this.unlocked(k)) total += ENEMIES[k].weight;
     let roll = this.rng() * total;
-    for (const k of ['grunt', 'runner', 'brute', 'spitter', 'bomber'] as const) {
-      if (ENEMIES[k].from > this.t) continue;
+    for (const k of ENEMY_KINDS) {
+      if (k === 'boss' || !this.unlocked(k)) continue;
       roll -= ENEMIES[k].weight;
       if (roll <= 0) return k;
     }
     return 'grunt';
+  }
+
+  /** Late enemy kinds arrive with a banner and a squad, the first time the player is ready. */
+  private announceArrivals() {
+    let row = 0;
+    for (const kind of ENEMY_KINDS) {
+      const def = ENEMIES[kind];
+      if (!def.level || this.arrived.has(kind) || !this.unlocked(kind)) continue;
+      this.arrived.add(kind);
+      const p = this.player;
+      // Several kinds at once (a big level jump) stack their banners instead of overlapping.
+      this.addLabel(p.x, p.y - 90 - row * 30, `${def.name ?? kind} incoming!`, def.color, true);
+      row++;
+      const squad = kind === 'tank' ? 1 : 6;
+      for (let i = 0; i < squad; i++) {
+        const pos = this.ringPoint(0);
+        this.spawnEnemy(kind, pos.x, pos.y, false, kind === 'tank');
+      }
+    }
   }
 
   /** A point just outside the view, biased toward where the player is heading. */
@@ -752,7 +857,8 @@ export class World {
         ? this.enemies[this.enemyCount++]!
         : this.enemies[Math.floor(this.rng() * this.enemyCount)]!;
     const def = ENEMIES[kind];
-    const hpScale = enemyHpScale(this.t) * this.mode.enemyHp;
+    // Tougher the longer the run goes, and the higher the player's level.
+    const hpScale = enemyHpScale(this.t) * this.mode.enemyHp * enemyLevelHp(this.level);
     e.uid = this.uid++;
     e.kind = kind;
     e.def = def;
@@ -766,7 +872,7 @@ export class World {
     e.radius = def.radius * (elite ? 1.3 : 1);
     e.scale = def.scale * (elite ? 1.35 : 1);
     e.speed = def.speed * (elite ? 1.08 : 1) * (0.92 + this.rng() * 0.16);
-    e.damage = def.damage * (elite ? 1.5 : 1);
+    e.damage = def.damage * (elite ? 1.5 : 1) * enemyLevelDamage(this.level);
     e.slow = 0;
     e.flash = 0;
     e.atk = 0.5;
@@ -775,7 +881,7 @@ export class World {
     e.frozen = false;
     e.warp = 0;
     e.shootCd = 1 + this.rng() * 2;
-    e.charge = kind === 'boss' ? 4 : 0;
+    e.charge = kind === 'boss' ? 4 : kind === 'samurai' ? 1.5 + this.rng() * 1.5 : 0;
     e.phase = this.rng() * 10;
     e.spawnT = 0.35;
     e.dead = false;
@@ -846,6 +952,71 @@ export class World {
             0,
             '#2ee6a6',
           );
+        }
+      } else if (e.kind === 'soldier') {
+        // Holds a firing distance and shoots three-round bursts.
+        const edt = warped ? dt * this.warpSpeed : dt;
+        e.shootCd -= edt;
+        if (d < 230) {
+          vx = -dx * 0.8;
+          vy = -dy * 0.8;
+        } else if (d < 330) {
+          vx = -dy;
+          vy = dx;
+          speed *= 0.5;
+        }
+        if (e.shootCd <= 0 && d < 520) {
+          if (e.charge <= 0) e.charge = 3;
+          e.charge--;
+          e.shootCd = e.charge > 0 ? 0.14 : 2.2 + this.rng() * 0.8;
+          const spread = (this.rng() - 0.5) * 0.12;
+          const a = Math.atan2(dy, dx) + spread;
+          this.fireProjectile(
+            'shot',
+            e.x + Math.cos(a) * 16,
+            e.y - 22 * e.scale,
+            Math.cos(a) * 430,
+            Math.sin(a) * 430,
+            1.6,
+            e.damage,
+            1,
+            4,
+            0,
+            '#ffe08a',
+          );
+        }
+      } else if (e.kind === 'samurai') {
+        // Closes in, then lunges with a slash.
+        e.charge -= warped ? dt * this.warpSpeed : dt;
+        if (e.charge < 0) {
+          if (e.charge + dt >= 0)
+            this.addFx('slash', e.x, e.y - 14, Math.atan2(dy, dx), 60, 0.25, '#ff4040');
+          speed *= 4.2;
+          if (e.charge < -0.32) e.charge = 2 + this.rng() * 1.5;
+        } else if (d > 190) {
+          speed *= 1.1;
+        }
+      } else if (e.kind === 'tank') {
+        // Rolls in slowly and lobs shells that burst where the player stood.
+        e.shootCd -= warped ? dt * this.warpSpeed : dt;
+        if (d < 260) speed *= 0.3;
+        if (e.shootCd <= 0 && d < 620) {
+          e.shootCd = 3.2 + this.rng() * 1.2;
+          const flight = Math.max(0.5, d / 300);
+          this.fireProjectile(
+            'shell',
+            e.x + dx * 40,
+            e.y - 30,
+            (p.x - e.x) / flight,
+            (p.y - 16 - e.y + 30) / flight,
+            flight,
+            e.damage,
+            1,
+            8,
+            75,
+            '#ffb347',
+          );
+          this.addFx('blast', e.x + dx * 52, e.y - 30, 0, 26, 0.25, '#ffd27a');
         }
       } else if (e.kind === 'boss') {
         e.charge -= warped ? dt * this.warpSpeed : dt;
@@ -922,6 +1093,15 @@ export class World {
     }
     if (text) this.addText(e.x, e.y - 40 * e.scale, dmg, crit);
     if (e.hp > 0) return false;
+    if (e.kind === 'zombie' && e.charge === 0 && this.rng() < 0.35) {
+      // Some zombies climb back up once, at half health.
+      e.charge = 1;
+      e.hp = e.maxHp * 0.5;
+      e.spawnT = 0.35;
+      e.stun = Math.max(e.stun, 0.6);
+      this.addLabel(e.x, e.y - 50 * e.scale, 'Rises!', '#8fe05a');
+      return false;
+    }
     e.dead = true;
     this.onKill(e);
     return true;
@@ -1238,6 +1418,134 @@ export class World {
             this.stunEnemy(e, st.duration, true);
             this.hitEnemy(e, st.damage, tx, ty, 0, n < 30);
           }
+        }
+        return;
+      }
+      case 'glaive': {
+        for (let k = 0; k < count; k++) {
+          const target =
+            k === 0 ? this.nearestEnemy(px, py, 520) : this.randomEnemyNear(px, py, 520);
+          const a = target
+            ? Math.atan2(target.y - py, target.x - px)
+            : p.facing + (k - (count - 1) / 2) * 0.9;
+          // Thrown hard enough to reach `area` before it turns back.
+          const sp = Math.sqrt(2 * 1150 * st.area * s.area);
+          this.fireProjectile(
+            'glaive',
+            px,
+            py - 18,
+            Math.cos(a) * sp,
+            Math.sin(a) * sp,
+            st.duration,
+            st.damage,
+            st.pierce,
+            16,
+            0,
+            WEAPONS.glaive.color,
+          );
+        }
+        return;
+      }
+      case 'mines': {
+        for (let k = 0; k < count && this.mines.length < 24; k++) {
+          const a = this.rng() * Math.PI * 2;
+          const r = 30 + this.rng() * 50;
+          this.mines.push({
+            x: px + Math.cos(a) * r,
+            y: py + Math.sin(a) * r * 0.6,
+            arm: 0.6,
+            life: st.duration,
+            radius: st.area * s.area,
+            damage: st.damage,
+          });
+        }
+        return;
+      }
+      case 'flask': {
+        for (let k = 0; k < count && this.burns.length < 16; k++) {
+          const target =
+            k === 0 ? this.crowdedEnemy(px, py, 460) : this.randomEnemyNear(px, py, 460);
+          const a = this.rng() * Math.PI * 2;
+          const x = target ? target.x : px + Math.cos(a) * 180;
+          const y = target ? target.y : py + Math.sin(a) * 180;
+          const r = st.area * s.area;
+          this.addFx('splash', x, y, 0, r, 0.5, WEAPONS.flask.color);
+          this.burns.push({
+            x,
+            y,
+            radius: r,
+            life: st.duration,
+            max: st.duration,
+            damage: st.damage,
+            tick: 0,
+            color: WEAPONS.flask.color,
+            slow: 0.5,
+          });
+        }
+        return;
+      }
+      case 'breath': {
+        const reach = st.area * s.area;
+        const target = this.nearestEnemy(px, py, reach * 1.3);
+        const base = target ? Math.atan2(target.y - py, target.x - px) : p.facing;
+        p.aim = base;
+        for (let k = 0; k < count; k++) {
+          const a = base + (k % 2 === 1 ? Math.PI : 0);
+          this.addFx('breath', px, py - 20, a, reach, st.duration, WEAPONS.breath.color, [
+            st.speed,
+          ]);
+          const n = this.queryCircle(px, py, reach);
+          for (let q = 0; q < n; q++) {
+            const e = this.enemies[this.query[q]!]!;
+            if (Math.abs(angleDiff(Math.atan2(e.y - py, e.x - px), a)) < st.speed)
+              this.hitEnemy(e, st.damage, px, py, 140, n < 50);
+          }
+        }
+        return;
+      }
+      case 'clone': {
+        for (let k = this.clones.length; k < count; k++) {
+          const a = this.rng() * Math.PI * 2;
+          const x = px + Math.cos(a) * 40;
+          const y = py + Math.sin(a) * 24;
+          this.burst(x, y - 18, '#b06bff', 12);
+          this.clones.push({
+            x,
+            y,
+            life: st.duration,
+            max: st.duration,
+            timer: 0.3,
+            facing: a,
+            swing: 0,
+            walk: 0,
+            damage: st.damage,
+            reach: st.area * s.area,
+            speed: st.speed,
+          });
+        }
+        return;
+      }
+      case 'laser': {
+        for (let k = 0; k < count && this.lasers.length < 4; k++) {
+          const target =
+            k === 0 ? this.crowdedEnemy(px, py, 520) : this.randomEnemyNear(px, py, 520);
+          const cx = target ? target.x : px;
+          const cy = target ? target.y : py;
+          // Sweep through the crowd: start on one side of it, cross to the other.
+          const a = this.rng() * Math.PI * 2;
+          const half = (st.speed * st.duration) / 2;
+          this.lasers.push({
+            x: cx - Math.cos(a) * half,
+            y: cy - Math.sin(a) * half,
+            dx: Math.cos(a),
+            dy: Math.sin(a),
+            speed: st.speed,
+            life: st.duration,
+            max: st.duration,
+            width: st.area * s.area,
+            damage: st.damage,
+            tick: 0,
+          });
         }
         return;
       }
@@ -1621,6 +1929,8 @@ export class World {
             max: m.burn,
             damage: m.damage * 0.12,
             tick: 0.3,
+            color: '#ff8a3d',
+            slow: 0,
           });
       }
       this.meteors = this.meteors.filter((m) => m.t > 0);
@@ -1632,24 +1942,91 @@ export class World {
       if (b.tick <= 0) {
         b.tick = 0.3;
         const n = this.queryCircle(b.x, b.y, b.radius);
-        for (let q = 0; q < n; q++)
-          this.hitEnemy(this.enemies[this.query[q]!]!, b.damage, b.x, b.y, 0, false);
+        for (let q = 0; q < n; q++) {
+          const e = this.enemies[this.query[q]!]!;
+          if (b.slow > 0) e.slow = Math.max(e.slow, b.slow);
+          this.hitEnemy(e, b.damage, b.x, b.y, 0, false);
+        }
       }
       if (this.rng() < 0.5 * this.particleScale) {
         const a = this.rng() * Math.PI * 2;
         const r = this.rng() * b.radius;
-        this.particle(
-          b.x + Math.cos(a) * r,
-          b.y + Math.sin(a) * r * 0.6,
-          0,
-          -70,
-          0.5,
-          '#ff8a3d',
-          4,
-        );
+        this.particle(b.x + Math.cos(a) * r, b.y + Math.sin(a) * r * 0.6, 0, -70, 0.5, b.color, 4);
       }
     }
     this.burns = this.burns.filter((b) => b.life > 0);
+  }
+
+  // ── Land Mines, Shadow Clones and the Orbital Laser ────────────────────────
+
+  private updateMines(dt: number) {
+    if (this.mines.length === 0) return;
+    for (const m of this.mines) {
+      m.arm -= dt;
+      m.life -= dt;
+      if (m.arm > 0 || m.life <= 0) continue;
+      if (this.queryCircle(m.x, m.y, 20) === 0) continue;
+      this.explode(m.x, m.y, m.radius, m.damage, WEAPONS.mines.color);
+      m.life = 0;
+    }
+    this.mines = this.mines.filter((m) => m.life > 0);
+  }
+
+  private updateClones(dt: number) {
+    if (this.clones.length === 0) return;
+    const p = this.player;
+    for (const c of this.clones) {
+      c.life -= dt;
+      c.timer -= dt;
+      c.swing = Math.max(0, c.swing - dt);
+      const target = this.nearestEnemy(c.x, c.y, 340);
+      let tx = p.x + Math.cos(c.facing + Math.PI) * 60;
+      let ty = p.y + Math.sin(c.facing + Math.PI) * 30;
+      if (target) {
+        tx = target.x;
+        ty = target.y;
+      }
+      const dx = tx - c.x;
+      const dy = ty - c.y;
+      const d = Math.hypot(dx, dy);
+      if (d > (target ? c.reach * 0.55 : 20)) {
+        c.x += (dx / d) * c.speed * dt;
+        c.y += (dy / d) * c.speed * dt;
+        c.walk += dt * 9;
+      }
+      if (target) c.facing = Math.atan2(dy, dx);
+      if (target && d < c.reach && c.timer <= 0) {
+        c.timer = 0.5;
+        c.swing = 0.25;
+        this.addFx('slash', c.x, c.y - 14, c.facing, c.reach, 0.22, WEAPONS.clone.color);
+        const n = this.queryCircle(c.x, c.y, c.reach);
+        for (let q = 0; q < n; q++) {
+          const e = this.enemies[this.query[q]!]!;
+          if (Math.abs(angleDiff(Math.atan2(e.y - c.y, e.x - c.x), c.facing)) < 1.3)
+            this.hitEnemy(e, c.damage, c.x, c.y, 220, n < 40);
+        }
+      }
+    }
+    for (const c of this.clones) if (c.life <= 0) this.burst(c.x, c.y - 18, '#b06bff', 10);
+    this.clones = this.clones.filter((c) => c.life > 0);
+  }
+
+  private updateLasers(dt: number) {
+    if (this.lasers.length === 0) return;
+    for (const l of this.lasers) {
+      l.life -= dt;
+      l.tick -= dt;
+      l.x += l.dx * l.speed * dt;
+      l.y += l.dy * l.speed * dt;
+      if (this.rng() < 0.8 * this.particleScale)
+        this.particle(l.x, l.y, (this.rng() - 0.5) * 120, -90, 0.4, '#ffb3f7', 5);
+      if (l.tick > 0) continue;
+      l.tick = 0.1;
+      const n = this.queryCircle(l.x, l.y, l.width);
+      for (let q = 0; q < n; q++)
+        this.hitEnemy(this.enemies[this.query[q]!]!, l.damage, l.x, l.y, 60, n < 25);
+    }
+    this.lasers = this.lasers.filter((l) => l.life > 0);
   }
 
   fireProjectile(
@@ -1680,6 +2057,7 @@ export class World {
     p.hits.fill(0);
     p.hitN = 0;
     p.color = color;
+    p.turned = false;
     return p;
   }
 
@@ -1716,19 +2094,38 @@ export class World {
         p.vy = Math.sin(na) * sp;
         if (this.rng() < 0.5 * this.particleScale)
           this.particle(p.x, p.y, -p.vx * 0.05, -p.vy * 0.05, 0.3, '#c4b5ff', 4);
+      } else if (p.kind === 'glaive' && !remove) {
+        // Flies out, slows, and comes back to the player's hand.
+        const tx = pl.x - p.x;
+        const ty = pl.y - 18 - p.y;
+        const td = Math.hypot(tx, ty) || 1;
+        p.vx += (tx / td) * 1150 * dt;
+        p.vy += (ty / td) * 1150 * dt;
+        if (!p.turned && p.vx * tx + p.vy * ty > 0) {
+          p.turned = true;
+          // Everything can be cut again on the way back.
+          p.hits.fill(0);
+        }
+        if (p.turned && td < 26) remove = true;
       } else if (p.kind === 'rocket' && this.rng() < 0.8 * this.particleScale) {
         this.particle(p.x, p.y, -p.vx * 0.15, -p.vy * 0.15, 0.4, '#bbbbbb', 5);
       }
       // Enemy shots crawl inside a Time Warp field.
       const k =
-        p.kind === 'spit' &&
+        isEnemyShot(p.kind) &&
         this.warpRadius > 0 &&
         Math.hypot(p.x - pl.x, p.y - pl.y) < this.warpRadius
           ? this.warpSpeed
           : 1;
       p.x += p.vx * dt * k;
       p.y += p.vy * dt * k;
-      if (!remove && p.kind === 'spit') {
+      if (p.kind === 'shell' && (remove || p.life <= dt)) {
+        // A tank shell bursts where it lands, hurting the player if close.
+        this.addFx('blast', p.x, p.y + 16, 0, p.blast, 0.45, '#ff8a3d');
+        this.burst(p.x, p.y, '#ffb347', 12);
+        if (Math.hypot(p.x - pl.x, p.y + 16 - pl.y) < p.blast + PLAYER_R) this.hurtPlayer(p.damage);
+        remove = true;
+      } else if (!remove && isEnemyShot(p.kind)) {
         if (Math.hypot(p.x - pl.x, p.y - (pl.y - 16)) < PLAYER_R + p.radius + 4) {
           if (pl.inv <= 0 && this.stats.reflect > 0 && this.rng() < this.stats.reflect) {
             this.reflectShot(p);
@@ -1810,7 +2207,7 @@ export class World {
 
   // ── Drops, energy and chests ───────────────────────────────────────────────
 
-  private dropGem(x: number, y: number, value: number) {
+  dropGem(x: number, y: number, value: number) {
     this.addDrop('gem', x, y, value);
   }
 
@@ -1862,7 +2259,7 @@ export class World {
   private collect(d: Drop) {
     switch (d.kind) {
       case 'gem':
-        this.gainXp(d.value);
+        this.gainXp(d.value * this.stats.growth);
         break;
       case 'coin':
         this.gold += Math.round(d.value * this.stats.greed);
@@ -1953,8 +2350,48 @@ export class World {
     return items[items.length - 1];
   }
 
+  private boostOptions(): { choice: Choice; weight: number }[] {
+    if (this.level < BOOSTER_LEVEL) return [];
+    return BOOST_IDS.map((id) => ({
+      choice: { type: 'boost', id, level: this.boostLevels[id] + 1 },
+      weight: 0.45,
+    }));
+  }
+
+  /**
+   * Everything the player could take right now: every new skill, every upgrade, every stat
+   * and every booster. The level-up screen lists them all for players who want to choose.
+   */
+  allChoices(): Choice[] {
+    const out: Choice[] = [];
+    for (const w of this.weapons)
+      if (w.level < MAX_WEAPON_LEVEL)
+        out.push({ type: 'weapon', id: w.id, level: w.level + 1, isNew: false });
+    if (this.weapons.length < MAX_WEAPONS)
+      for (const id of WEAPON_IDS)
+        if (!this.weapons.some((w) => w.id === id))
+          out.push({ type: 'weapon', id, level: 1, isNew: true });
+    for (const id of STAT_IDS) {
+      const level = this.statLevels[id];
+      if (level < STAT_BOOSTS[id].max) out.push({ type: 'stat', id, level: level + 1 });
+    }
+    for (const id of BOOST_IDS) out.push({ type: 'boost', id, level: this.boostLevels[id] + 1 });
+    return out;
+  }
+
+  /** Takes any one choice from `allChoices()` instead of one of the three cards. */
+  chooseAny(choice: Choice) {
+    if (!this.choices) return;
+    const ok = this.allChoices().some(
+      (c) => c.type === choice.type && 'id' in c && 'id' in choice && c.id === choice.id,
+    );
+    if (!ok) return;
+    this.apply(choice);
+    this.choices = null;
+  }
+
   rollChoices(): Choice[] {
-    const pool = [...this.weaponOptions(), ...this.statOptions()];
+    const pool = [...this.weaponOptions(), ...this.statOptions(), ...this.boostOptions()];
     const picks: Choice[] = [];
     while (picks.length < 3 && pool.length > 0) {
       const total = pool.reduce((sum, o) => sum + o.weight, 0);
@@ -1967,8 +2404,12 @@ export class World {
       picks.push(pool[idx]!.choice);
       pool.splice(idx, 1);
     }
-    if (picks.length < 3) picks.push({ type: 'heal', amount: 40 });
-    if (picks.length < 3) picks.push({ type: 'gold', amount: 25 });
+    // Nothing left to learn: boosters fill the empty cards, so there is always a real pick.
+    const boosts = BOOST_IDS.filter((id) => !picks.some((c) => c.type === 'boost' && c.id === id));
+    while (picks.length < 3 && boosts.length > 0) {
+      const id = boosts.splice(Math.floor(this.rng() * boosts.length), 1)[0]!;
+      picks.push({ type: 'boost', id, level: this.boostLevels[id] + 1 });
+    }
     return picks;
   }
 
@@ -2048,6 +2489,20 @@ export class World {
         STAT_BOOSTS[choice.id].apply(this.stats);
         if (choice.id === 'vitality')
           this.player.hp = Math.min(this.stats.maxHp, this.player.hp + 25);
+        break;
+      }
+      case 'boost': {
+        this.boostLevels[choice.id]++;
+        BOOSTERS[choice.id].apply(this.stats);
+        if (choice.id === 'health')
+          this.player.hp = Math.min(this.stats.maxHp, this.player.hp + this.stats.maxHp * 0.4);
+        if (choice.id === 'money') this.gold += 30;
+        this.addLabel(
+          this.player.x,
+          this.player.y - 60,
+          BOOSTERS[choice.id].name,
+          BOOSTERS[choice.id].color,
+        );
         break;
       }
       case 'heal':
@@ -2204,5 +2659,6 @@ function blankProjectile(): Projectile {
     hits: [0, 0, 0, 0, 0, 0, 0, 0],
     hitN: 0,
     color: '#fff',
+    turned: false,
   };
 }
