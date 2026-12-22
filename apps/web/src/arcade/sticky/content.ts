@@ -7,7 +7,17 @@ import type { IconName } from '../../ui/components/icons';
 
 // ── Enemies ──────────────────────────────────────────────────────────────────
 
-export type EnemyKind = 'grunt' | 'runner' | 'brute' | 'spitter' | 'bomber' | 'boss';
+export type EnemyKind =
+  | 'grunt'
+  | 'runner'
+  | 'brute'
+  | 'spitter'
+  | 'bomber'
+  | 'zombie'
+  | 'soldier'
+  | 'samurai'
+  | 'tank'
+  | 'boss';
 
 export interface EnemyDef {
   hp: number;
@@ -24,6 +34,10 @@ export interface EnemyDef {
   from: number;
   /** Relative spawn weight once unlocked. */
   weight: number;
+  /** Player level this kind needs before it joins the horde (none if left out). */
+  level?: number;
+  /** What the arrival banner calls them, e.g. "Zombies". */
+  name?: string;
 }
 
 export const ENEMIES: Record<EnemyKind, EnemyDef> = {
@@ -82,6 +96,63 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
     from: 150,
     weight: 2,
   },
+  // ── The late horde: these only come once the player reaches level 30 and up. ──
+  /** Slow and tough; some climb back up once after they fall. */
+  zombie: {
+    hp: 55,
+    speed: 44,
+    damage: 13,
+    radius: 12,
+    scale: 1.08,
+    color: '#8fe05a',
+    xp: 3,
+    from: 0,
+    weight: 5,
+    level: 30,
+    name: 'Zombies',
+  },
+  /** Keeps its distance and fires three-round bursts from a rifle. */
+  soldier: {
+    hp: 40,
+    speed: 76,
+    damage: 8,
+    radius: 11,
+    scale: 1.05,
+    color: '#d8c27a',
+    xp: 4,
+    from: 0,
+    weight: 3.5,
+    level: 33,
+    name: 'Soldiers',
+  },
+  /** Closes in, then lunges with a katana slash. */
+  samurai: {
+    hp: 75,
+    speed: 92,
+    damage: 18,
+    radius: 12,
+    scale: 1.12,
+    color: '#ff4040',
+    xp: 5,
+    from: 0,
+    weight: 2.4,
+    level: 36,
+    name: 'Samurai',
+  },
+  /** Huge and slow; its cannon lobs shells that explode where you stood. */
+  tank: {
+    hp: 520,
+    speed: 32,
+    damage: 26,
+    radius: 32,
+    scale: 2.1,
+    color: '#7d9a46',
+    xp: 30,
+    from: 0,
+    weight: 0.45,
+    level: 40,
+    name: 'Tanks',
+  },
   boss: {
     hp: 1100,
     speed: 58,
@@ -103,6 +174,13 @@ export function enemyHpScale(t: number): number {
 }
 export function enemyDamageScale(t: number): number {
   return 1 + t / 240;
+}
+/** Enemies also toughen as you level up, and much faster past level 30. */
+export function enemyLevelHp(level: number): number {
+  return 1 + 0.02 * (level - 1) + 0.035 * Math.max(0, level - 30);
+}
+export function enemyLevelDamage(level: number): number {
+  return 1 + 0.01 * (level - 1) + 0.02 * Math.max(0, level - 30);
 }
 /** New enemies per second at `t` seconds. */
 export function spawnRate(t: number): number {
@@ -248,7 +326,13 @@ export type WeaponId =
   | 'scythe'
   | 'voidcut'
   | 'tsunami'
-  | 'nuke';
+  | 'nuke'
+  | 'glaive'
+  | 'mines'
+  | 'flask'
+  | 'breath'
+  | 'clone'
+  | 'laser';
 
 export interface WeaponDef {
   id: WeaponId;
@@ -262,7 +346,8 @@ export interface WeaponDef {
 }
 
 export const MAX_WEAPON_LEVEL = 5;
-export const MAX_WEAPONS = 6;
+/** No cap: a run can hold every skill there is. */
+export const MAX_WEAPONS = Infinity;
 
 export const WEAPONS: Record<WeaponId, WeaponDef> = {
   blade: {
@@ -526,6 +611,67 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     color: '#ffe14d',
     blurb: 'Calls a nuke on the biggest crowd. Nothing inside the blast survives.',
     tags: ['kill', 'aoe'],
+  },
+  glaive: {
+    id: 'glaive',
+    name: 'Boomerang Glaive',
+    category: 'ancient',
+    rarity: 'normal',
+    icon: 'disc',
+    color: '#7ff0c8',
+    blurb:
+      'Throws a spinning glaive that cuts through foes on the way out and again on the way back.',
+    tags: [],
+  },
+  mines: {
+    id: 'mines',
+    name: 'Land Mines',
+    category: 'modern',
+    rarity: 'normal',
+    icon: 'bomb',
+    color: '#ff9a3d',
+    blurb: 'Drops mines around you. Anything that steps on one is blown away.',
+    tags: ['aoe'],
+  },
+  flask: {
+    id: 'flask',
+    name: 'Toxic Flask',
+    category: 'magic',
+    rarity: 'rare',
+    icon: 'flask',
+    color: '#9dff4f',
+    blurb: 'Smashes a flask in the crowd. Its poison cloud hurts and slows everything inside.',
+    tags: ['aoe', 'cc'],
+  },
+  breath: {
+    id: 'breath',
+    name: 'Dragon Breath',
+    category: 'supernatural',
+    rarity: 'rare',
+    icon: 'dragon',
+    color: '#ff7a2e',
+    blurb: 'Breathes a cone of dragon fire at the nearest enemies.',
+    tags: ['aoe'],
+  },
+  clone: {
+    id: 'clone',
+    name: 'Shadow Clone',
+    category: 'supernatural',
+    rarity: 'epic',
+    icon: 'users',
+    color: '#b06bff',
+    blurb: 'Summons shadow copies of you that hunt enemies down and slash them.',
+    tags: ['melee'],
+  },
+  laser: {
+    id: 'laser',
+    name: 'Orbital Laser',
+    category: 'modern',
+    rarity: 'legendary',
+    icon: 'satellite',
+    color: '#ff3df2',
+    blurb: 'A laser from orbit sweeps across the biggest crowd, burning everything in its path.',
+    tags: ['aoe'],
   },
 };
 
@@ -826,6 +972,73 @@ export function weaponStats(id: WeaponId, level: number): WeaponStats {
         speed: 0,
         duration: 1.4,
       };
+    // area: how far it flies out; speed: throw speed.
+    case 'glaive':
+      return {
+        damage: 16 + 6 * l,
+        cooldown: 1.3 - 0.08 * l,
+        count: 1 + step(2) + step(4),
+        area: 260 + 25 * l,
+        pierce: 99,
+        speed: 560,
+        duration: 1.6,
+      };
+    // count: mines per drop; area: blast radius; duration: seconds a mine waits.
+    case 'mines':
+      return {
+        damage: 34 + 14 * l,
+        cooldown: 1.6 - 0.12 * l,
+        count: 1 + step(3),
+        area: 80 + 10 * l,
+        pierce: 99,
+        speed: 0,
+        duration: 18,
+      };
+    // damage: per poison tick; area: cloud radius; duration: cloud seconds.
+    case 'flask':
+      return {
+        damage: 6 + 2.5 * l,
+        cooldown: 3.2 - 0.25 * l,
+        count: 1 + step(2) + step(4),
+        area: 85 + 10 * l,
+        pierce: 99,
+        speed: 0,
+        duration: 3.5 + 0.5 * l,
+      };
+    // area: flame reach; speed: half-width of the cone (radians).
+    case 'breath':
+      return {
+        damage: 10 + 4 * l,
+        cooldown: 1.1 - 0.07 * l,
+        count: 1 + step(3),
+        area: 210 + 20 * l,
+        pierce: 99,
+        speed: 0.42 + 0.04 * l,
+        duration: 0.45,
+      };
+    // count: clones at once; cooldown: seconds between summons; area: slash reach;
+    // speed: run speed; duration: seconds a clone lasts.
+    case 'clone':
+      return {
+        damage: 14 + 6 * l,
+        cooldown: 9 - 0.6 * l,
+        count: 1 + step(2) + step(4),
+        area: 85 + 8 * l,
+        pierce: 99,
+        speed: 230,
+        duration: 7 + l,
+      };
+    // damage: per tick; area: beam half-width; speed: sweep speed; duration: sweep seconds.
+    case 'laser':
+      return {
+        damage: 14 + 5 * l,
+        cooldown: 9 - 0.7 * l,
+        count: 1 + step(3),
+        area: 34 + 4 * l,
+        pierce: 99,
+        speed: 360 + 20 * l,
+        duration: 1.4 + 0.15 * l,
+      };
     // count: beams; area: beam length; speed: turns per second (radians).
     case 'prism':
       return {
@@ -868,6 +1081,8 @@ export interface PlayerStats {
   deflectR: number;
   /** Chance that an enemy shot bounces back instead of hurting you. */
   reflect: number;
+  /** Energy multiplier on every gem picked up. */
+  growth: number;
 }
 
 export function baseStats(): PlayerStats {
@@ -883,6 +1098,7 @@ export function baseStats(): PlayerStats {
     crit: 0.05,
     magnet: 95,
     greed: 1,
+    growth: 1,
     dodge: 0,
     barrier: 0,
     barrierCd: 0,
@@ -1061,6 +1277,75 @@ export const STAT_BOOSTS: Record<StatId, StatDef> = {
 };
 
 export const STAT_IDS = Object.keys(STAT_BOOSTS) as StatId[];
+
+// ── Boosters: endless level-up rewards that stack forever ────────────────────
+
+export type BoostId = 'xp' | 'money' | 'health' | 'power' | 'rapid' | 'iron';
+
+export interface BoostDef {
+  id: BoostId;
+  name: string;
+  icon: IconName;
+  color: string;
+  blurb: string;
+  apply: (s: PlayerStats) => void;
+}
+
+export const BOOSTERS: Record<BoostId, BoostDef> = {
+  xp: {
+    id: 'xp',
+    name: 'Level Booster',
+    icon: 'arrowUp',
+    color: '#7fe9ff',
+    blurb: '+20% energy from every gem, so you level up faster.',
+    apply: (s) => (s.growth += 0.2),
+  },
+  money: {
+    id: 'money',
+    name: 'Money Booster',
+    icon: 'coins',
+    color: '#ffd84d',
+    blurb: '+20% gold from coins and chests, and 30 gold right now.',
+    apply: (s) => (s.greed += 0.2),
+  },
+  health: {
+    id: 'health',
+    name: 'Health Booster',
+    icon: 'heartPulse',
+    color: '#ff6b9a',
+    blurb: '+25 max health, and heals 40% of it.',
+    apply: (s) => (s.maxHp += 25),
+  },
+  power: {
+    id: 'power',
+    name: 'Power Booster',
+    icon: 'bicep',
+    color: '#ff9a3d',
+    blurb: '+8% damage on every skill.',
+    apply: (s) => (s.might += 0.08),
+  },
+  rapid: {
+    id: 'rapid',
+    name: 'Rapid Booster',
+    icon: 'fastForward',
+    color: '#b06bff',
+    blurb: 'Every skill recharges 5% faster.',
+    apply: (s) => (s.haste = Math.max(0.3, s.haste * 0.95)),
+  },
+  iron: {
+    id: 'iron',
+    name: 'Iron Booster',
+    icon: 'shield',
+    color: '#9fb4c8',
+    blurb: '+1.5 armour, so every hit you take is weaker.',
+    apply: (s) => (s.armor += 1.5),
+  },
+};
+
+export const BOOST_IDS = Object.keys(BOOSTERS) as BoostId[];
+
+/** From this level, boosters can turn up among the level-up cards (and fill any empty one). */
+export const BOOSTER_LEVEL = 10;
 
 /** Energy needed to go from `level` to the next one. */
 export function xpForLevel(level: number): number {

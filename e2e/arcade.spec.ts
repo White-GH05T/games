@@ -105,7 +105,7 @@ test('hole it: the round starts and the clock runs', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Paused' })).toBeVisible();
 });
 
-test('sticky fight: the fight starts, the clock runs and a level-up can be picked', async ({
+test('sticky fight: the fight starts, the clock runs, and quitting can save the run', async ({
   page,
 }) => {
   test.setTimeout(150_000);
@@ -130,6 +130,19 @@ test('sticky fight: the fight starts, the clock runs and a level-up can be picke
   await expect(page.getByTestId('sticky-hp')).toContainText('/ 100');
   await page.getByRole('button', { name: 'Pause' }).click();
   await expect(page.getByRole('heading', { name: 'Paused' })).toBeVisible();
+
+  // Quitting asks whether to keep the run's gold and kills.
+  await page.getByRole('button', { name: 'Quit', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Leave this fight?' })).toBeVisible();
+  await expect(page.getByTestId('sticky-quit-kills')).toHaveText(/^\d+$/);
+  await page.getByRole('button', { name: 'Keep fighting' }).click();
+  await expect(page.getByRole('heading', { name: 'Paused' })).toBeVisible();
+  await page.getByRole('button', { name: 'Quit', exact: true }).click();
+  const gold = Number(await page.getByTestId('sticky-quit-gold').innerText());
+  await page.getByRole('button', { name: 'Save & quit' }).click();
+  await expect(page).not.toHaveURL(/sticky-fight/);
+  await page.getByRole('button', { name: 'Play Sticky Fight' }).click();
+  await expect(page.getByTestId('sticky-bank')).toHaveText(String(gold));
 });
 
 test('nova strike: the hangar sells upgrades and a flight starts', async ({ page }) => {

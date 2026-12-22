@@ -70,6 +70,10 @@ import {
   Moon,
   Scissors,
   Radiation,
+  Disc3,
+  FlaskConical,
+  Users,
+  Volcano,
   type LucideIcon,
   type LucideProps,
 } from 'lucide-react';
@@ -149,6 +153,10 @@ export const ICONS = {
   moon: Moon,
   scissors: Scissors,
   radiation: Radiation,
+  disc: Disc3,
+  flask: FlaskConical,
+  dragon: Volcano,
+  users: Users,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;
