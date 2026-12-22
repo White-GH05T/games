@@ -1,4 +1,4 @@
-import { weaponStats, type ForgeId, type StatId, type WeaponId } from './content';
+import { weaponStats, type Difficulty, type ForgeId, type StatId, type WeaponId } from './content';
 import { buyForge, loadSave, startingStats, writeSave, type StickySave } from './meta';
 import { StickyRenderer, type Quality } from './render';
 import { STEP, World, type Choice, type Treasure } from './world';
@@ -29,6 +29,11 @@ export interface StickyHud {
   earned: number;
   newBest: boolean;
   revived: boolean;
+  /** The mode of the run on screen (or the last one). */
+  difficulty: Difficulty;
+  /** Hits the Guardian Barrier can block right now, and at most. */
+  barrier: number;
+  barrierMax: number;
   enemies: number;
   quality: Quality;
 }
@@ -84,6 +89,7 @@ export class StickyGame {
     canvas.addEventListener('pointermove', this.onPointerMove);
     canvas.addEventListener('pointerup', this.onPointerUp);
     canvas.addEventListener('pointercancel', this.onPointerUp);
+    canvas.addEventListener('contextmenu', this.onContextMenu);
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', this.onBlur);
@@ -102,6 +108,7 @@ export class StickyGame {
     this.canvas.removeEventListener('pointermove', this.onPointerMove);
     this.canvas.removeEventListener('pointerup', this.onPointerUp);
     this.canvas.removeEventListener('pointercancel', this.onPointerUp);
+    this.canvas.removeEventListener('contextmenu', this.onContextMenu);
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('blur', this.onBlur);
@@ -148,6 +155,14 @@ export class StickyGame {
     if (this.phase === 'playing') this.world.dash();
   }
 
+  /** Picks the mode for the next run (only between runs). */
+  setDifficulty(difficulty: Difficulty) {
+    if (this.phase !== 'ready' && this.phase !== 'over') return;
+    this.save.difficulty = difficulty;
+    writeSave(this.save);
+    this.emit(true);
+  }
+
   buy(id: ForgeId) {
     if (this.phase === 'playing') return;
     if (buyForge(this.save, id)) {
@@ -163,6 +178,8 @@ export class StickyGame {
       seed: (Date.now() ^ Math.floor(Math.random() * 1e9)) >>> 0,
       stats: startingStats(this.save),
       revive: this.save.forge.revive > 0,
+      difficulty: this.save.difficulty,
+      boosts: this.save.forge.aegis > 0 ? ['barrier'] : [],
     });
     this.applyView(world);
     return world;
@@ -190,11 +207,15 @@ export class StickyGame {
   private finishRun() {
     const w = this.world;
     this.phase = 'over';
-    this.earned = w.gold + Math.floor(w.t / 6) + Math.floor(w.kills / 20);
+    // Harder modes multiply everything the run pays out.
+    this.earned = Math.round(
+      (w.gold + Math.floor(w.t / 6) + Math.floor(w.kills / 20)) * w.mode.gold,
+    );
     this.save.gold += this.earned;
-    this.newBest = w.t > this.save.bestTime;
-    this.save.bestTime = Math.max(this.save.bestTime, w.t);
-    this.save.bestKills = Math.max(this.save.bestKills, w.kills);
+    const best = this.save.best[w.difficulty];
+    this.newBest = w.t > best.time;
+    best.time = Math.max(best.time, w.t);
+    best.kills = Math.max(best.kills, w.kills);
     writeSave(this.save);
     this.stick = null;
     this.stickEl.style.display = 'none';
@@ -296,7 +317,14 @@ export class StickyGame {
       treasure: w.treasure,
       boss,
       dash: 1 - w.player.dashCd / 2.2,
-      save: { ...this.save, forge: { ...this.save.forge } },
+      save: {
+        ...this.save,
+        forge: { ...this.save.forge },
+        best: structuredClone(this.save.best),
+      },
+      difficulty: w.difficulty,
+      barrier: w.player.barrier,
+      barrierMax: w.stats.barrier,
       earned: this.earned,
       newBest: this.newBest,
       revived: w.revived,
@@ -328,8 +356,24 @@ export class StickyGame {
     this.world.player.moveY = y;
   }
 
+  /** The mouse buttons held at the last pointer event, to spot a right button going down. */
+  private mouseButtons = 0;
+
   private readonly onPointerDown = (e: PointerEvent) => {
-    if (this.phase !== 'playing' || this.stick) return;
+    if (this.phase !== 'playing') return;
+    // Dash: a second finger on a touch screen, or the right mouse button (alone or with left).
+    if (e.pointerType === 'mouse') {
+      const pressedRight = (e.buttons & 2) !== 0 && (this.mouseButtons & 2) === 0;
+      this.mouseButtons = e.buttons;
+      if (pressedRight) {
+        this.world.dash();
+        if (e.button === 2) return;
+      }
+    } else if (this.stick && e.pointerId !== this.stick.id) {
+      this.world.dash();
+      return;
+    }
+    if (this.stick) return;
     this.canvas.setPointerCapture(e.pointerId);
     const rect = this.canvas.getBoundingClientRect();
     const x = e.clientX - rect.left;
@@ -341,6 +385,12 @@ export class StickyGame {
   };
 
   private readonly onPointerMove = (e: PointerEvent) => {
+    // A second mouse button pressed during a drag arrives as a move, not a down.
+    if (e.pointerType === 'mouse') {
+      if (this.phase === 'playing' && (e.buttons & 2) !== 0 && (this.mouseButtons & 2) === 0)
+        this.world.dash();
+      this.mouseButtons = e.buttons;
+    }
     if (!this.stick || e.pointerId !== this.stick.id) return;
     const rect = this.canvas.getBoundingClientRect();
     this.stick.x = e.clientX - rect.left;
@@ -353,10 +403,14 @@ export class StickyGame {
   };
 
   private readonly onPointerUp = (e: PointerEvent) => {
+    if (e.pointerType === 'mouse') this.mouseButtons = e.buttons;
     if (!this.stick || e.pointerId !== this.stick.id) return;
     this.stick = null;
     this.stickEl.style.display = 'none';
   };
+
+  /** Right-click dashes, so the browser's menu must not open over the arena. */
+  private readonly onContextMenu = (e: Event) => e.preventDefault();
 
   private readonly onKeyDown = (e: KeyboardEvent) => {
     const k = e.key.toLowerCase();

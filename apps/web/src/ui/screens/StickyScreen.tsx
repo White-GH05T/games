@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   CATEGORY_INFO,
+  DIFFICULTIES,
+  DIFFICULTY_INFO,
   FORGE,
   FORGE_IDS,
   MAX_WEAPON_LEVEL,
@@ -10,6 +12,7 @@ import {
   WEAPONS,
   forgeCost,
   weaponStats,
+  type Difficulty,
   type Rarity,
   type WeaponId,
 } from '../../arcade/sticky/content';
@@ -19,10 +22,13 @@ import {
   ArrowLeft,
   Crown,
   Drumstick,
+  Feather,
+  Flame,
   Gift,
   Heart,
   Pause,
   Play,
+  ShieldPlus,
   Skull,
   Swords,
   Timer,
@@ -287,6 +293,60 @@ function Forge({
   );
 }
 
+const MODE_ICONS: Record<Difficulty, typeof Swords> = {
+  easy: Feather,
+  normal: Swords,
+  difficult: Flame,
+  hell: Skull,
+};
+
+/** Easy, Normal, Difficult or Hell, with the gold each pays; also shows that mode's best. */
+function ModePicker({ hud, onPick }: { hud: StickyHud; onPick: (d: Difficulty) => void }) {
+  const picked = hud.save.difficulty;
+  const info = DIFFICULTY_INFO[picked];
+  const best = hud.save.best[picked];
+  return (
+    <div className="w-full" data-testid="sticky-modes">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="group" aria-label="Mode">
+        {DIFFICULTIES.map((d) => {
+          const m = DIFFICULTY_INFO[d];
+          const Icon = MODE_ICONS[d];
+          const on = d === picked;
+          return (
+            <button
+              key={d}
+              type="button"
+              onClick={() => onPick(d)}
+              aria-pressed={on}
+              aria-label={`${m.label} mode, gold ×${m.gold}`}
+              className="flex flex-col items-center gap-0.5 rounded-xl border-2 px-2 py-2 transition-colors"
+              style={{
+                borderColor: on ? m.color : 'rgba(255,255,255,0.1)',
+                background: on ? `${m.color}24` : 'rgba(255,255,255,0.04)',
+                boxShadow: on ? `0 0 18px ${m.color}55` : 'none',
+              }}
+            >
+              <Icon className="h-5 w-5" style={{ color: m.color }} aria-hidden="true" />
+              <span className="font-display text-sm font-extrabold text-white">{m.label}</span>
+              <span className="flex items-center gap-1 text-[11px] font-bold text-[#ffd84d]">
+                <CoinIcon className="h-3 w-3" />×{m.gold}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      <p className="mt-2 text-xs text-white/60">
+        <span className="font-bold" style={{ color: info.color }}>
+          {info.label}:
+        </span>{' '}
+        {info.blurb} Enemies have ×{info.enemyHp} health and hit ×{info.enemyDamage} as hard; you
+        bank ×{info.gold} gold.
+        {best.time > 0 ? ` Best here: ${formatTime(best.time)} · ${best.kills} kills.` : ''}
+      </p>
+    </div>
+  );
+}
+
 function Overlay({ children }: { children: ReactNode }) {
   return (
     <div className="safe-area absolute inset-0 z-20 grid place-items-center overflow-y-auto bg-black/75 p-3 backdrop-blur-sm">
@@ -368,11 +428,30 @@ export default function StickyScreen() {
               </button>
             </div>
             <div className="flex flex-1 justify-center">
+              <span
+                className="mr-1.5 hidden items-center rounded-full border px-2 text-[11px] font-black tracking-wide uppercase sm:flex"
+                style={{
+                  color: DIFFICULTY_INFO[hud.difficulty].color,
+                  borderColor: `${DIFFICULTY_INFO[hud.difficulty].color}88`,
+                }}
+                data-testid="sticky-mode"
+              >
+                {DIFFICULTY_INFO[hud.difficulty].label}
+              </span>
               <Pill testId="sticky-time">
                 <Timer className="h-4 w-4" aria-hidden="true" />
                 {formatTime(hud.time)}
               </Pill>
             </div>
+            {hud.barrierMax > 0 ? (
+              <Pill testId="sticky-barrier">
+                <ShieldPlus
+                  className={`h-4 w-4 ${hud.barrier > 0 ? 'text-[#7fe9ff]' : 'text-white/30'}`}
+                  aria-label="Barrier"
+                />
+                {hud.barrier}/{hud.barrierMax}
+              </Pill>
+            ) : null}
             <Pill testId="sticky-kills">
               <Skull className="h-4 w-4" aria-label="Kills" />
               {hud.kills}
@@ -488,14 +567,15 @@ export default function StickyScreen() {
             blades, modern guns, magic and supernatural powers. No time limit: how long can you
             last?
           </p>
+          <ModePicker hud={hud} onPick={(d) => game()?.setDifficulty(d)} />
           <GlowButton onClick={() => game()?.start()} label="Start fighting" autoFocus={!touch}>
             <Swords className="h-5 w-5" aria-hidden="true" />
             Fight!
           </GlowButton>
           <p className="text-xs text-white/60">
             {touch
-              ? 'Drag anywhere to move. Tap Dash to slip through the crowd.'
-              : 'Move with WASD or arrow keys · Space to dash · Esc to pause'}
+              ? 'Drag anywhere to move. Tap with a second finger (or the Dash button) to dash.'
+              : 'Move with WASD, arrows or a mouse drag · Space or right-click to dash · Esc to pause'}
           </p>
           <div
             className="flex flex-wrap items-center justify-center gap-1.5 text-[11px] text-white/50"
@@ -506,11 +586,6 @@ export default function StickyScreen() {
               <RarityBadge key={r} rarity={r} small />
             ))}
           </div>
-          {hud.save.bestTime > 0 ? (
-            <p className="text-xs font-bold text-[#ffd84d]">
-              Best: survived {formatTime(hud.save.bestTime)} · {hud.save.bestKills} kills
-            </p>
-          ) : null}
           <Forge hud={hud} onBuy={(id) => game()?.buy(id)} />
           <button
             type="button"
@@ -667,6 +742,13 @@ export default function StickyScreen() {
               </div>
             ))}
           </div>
+          <p className="-mt-1 text-xs text-white/70" data-testid="sticky-mode-reward">
+            <span className="font-bold" style={{ color: DIFFICULTY_INFO[hud.difficulty].color }}>
+              {DIFFICULTY_INFO[hud.difficulty].label} mode
+            </span>{' '}
+            · gold ×{DIFFICULTY_INFO[hud.difficulty].gold}
+          </p>
+          <ModePicker hud={hud} onPick={(d) => game()?.setDifficulty(d)} />
           <GlowButton onClick={() => game()?.start()} autoFocus={!touch}>
             Fight again
           </GlowButton>

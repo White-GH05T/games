@@ -68,6 +68,7 @@ export class StickyRenderer {
     this.drawShadows(world, left - 60, top - 60, right + 60, bottom + 120);
     this.drawEnemies(world, left - 60, top - 20, right + 60, bottom + 140, hi);
     this.drawPlayer(world, time);
+    this.drawDefence(world, time);
     this.drawOrbs(world, hi);
     this.drawProjectiles(world, left - 40, top - 40, right + 40, bottom + 40, hi);
     this.drawFx(world, hi);
@@ -302,6 +303,38 @@ export class StickyRenderer {
     ctx.fill();
     ctx.fillStyle = '#1a0f3d';
     ctx.fillRect(hx + f * 2 * s - 1.5 * s, hy - 2 * s, 3 * s, 3.5 * s);
+  }
+
+  /** The Guardian Barrier bubble and the Deflector's range around the player. */
+  private drawDefence(world: World, time: number) {
+    const { ctx } = this;
+    const p = world.player;
+    const s = world.stats;
+    const cy = p.y - 18;
+    if (s.deflect > 0) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(127,233,255,0.18)';
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([6, 10]);
+      ctx.lineDashOffset = -time * 30;
+      ctx.beginPath();
+      ctx.arc(p.x, cy, s.deflectR, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+    if (p.barrier > 0) {
+      const r = 30 + Math.sin(time * 4) * 1.5;
+      const g = ctx.createRadialGradient(p.x, cy, r * 0.55, p.x, cy, r);
+      g.addColorStop(0, 'rgba(127,233,255,0)');
+      g.addColorStop(1, 'rgba(127,233,255,0.28)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(p.x, cy, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(190,245,255,0.85)';
+      ctx.lineWidth = p.barrier > 1 ? 3 : 1.8;
+      ctx.stroke();
+    }
   }
 
   private drawPlayer(world: World, time: number) {
@@ -670,12 +703,15 @@ export class StickyRenderer {
       drawn++;
       const a = Math.min(1, t.life / 0.3);
       ctx.globalAlpha = a;
-      ctx.font = t.crit ? '900 20px system-ui, sans-serif' : '800 14px system-ui, sans-serif';
+      const text = t.label || String(t.value);
+      ctx.font =
+        t.crit || t.label ? '900 16px system-ui, sans-serif' : '800 14px system-ui, sans-serif';
+      if (t.crit && !t.label) ctx.font = '900 20px system-ui, sans-serif';
       ctx.lineWidth = 4;
-      ctx.strokeStyle = '#1a0f3d';
-      ctx.strokeText(String(t.value), t.x, t.y);
-      ctx.fillStyle = t.crit ? '#ffd84d' : '#ffffff';
-      ctx.fillText(String(t.value), t.x, t.y);
+      ctx.strokeStyle = '#000000';
+      ctx.strokeText(text, t.x, t.y);
+      ctx.fillStyle = t.label ? t.color : t.crit ? '#ffd84d' : '#ffffff';
+      ctx.fillText(text, t.x, t.y);
     }
     ctx.globalAlpha = 1;
   }

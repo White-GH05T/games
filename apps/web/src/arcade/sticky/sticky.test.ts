@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DIFFICULTY_INFO,
   FORGE,
   RARITIES,
   STAT_BOOSTS,
@@ -7,7 +8,9 @@ import {
   baseStats,
   forgeCost,
   xpForLevel,
+  type Difficulty,
   type Rarity,
+  type StatId,
 } from './content';
 import { buyForge, emptySave, loadSave, startingStats, writeSave } from './meta';
 import { MAX_ENEMIES, MAX_PROJECTILES, World, type Treasure } from './world';
@@ -147,6 +150,98 @@ describe('sticky fight world', () => {
     expect(plain.low).toBeGreaterThan(plain.high);
   });
 
+  it('Guardian Barrier blocks a hit, then recharges', () => {
+    const w = new World({ seed: 3, stats: baseStats(), boosts: ['barrier'] });
+    expect(w.player.barrier).toBe(1);
+    w.hurtPlayer(30);
+    expect(w.player.hp).toBe(w.stats.maxHp);
+    expect(w.player.barrier).toBe(0);
+    w.player.inv = 0;
+    w.hurtPlayer(30);
+    expect(w.player.hp).toBeLessThan(w.stats.maxHp);
+    for (let i = 0; i < 60 * 10.5; i++) {
+      w.player.hp = w.stats.maxHp;
+      w.step();
+    }
+    expect(w.player.barrier).toBe(1);
+  });
+
+  it('Evasion can dodge every hit', () => {
+    const stats = baseStats();
+    stats.dodge = 1;
+    const w = new World({ seed: 3, stats });
+    w.hurtPlayer(50);
+    expect(w.player.hp).toBe(stats.maxHp);
+  });
+
+  /** One enemy shot heading straight at the player from `distance` away. */
+  function shotAt(w: World, distance: number) {
+    const p = w.player;
+    return w.fireProjectile('spit', p.x + distance, p.y - 16, -260, 0, 3, 20, 1, 7, 0, '#2ee6a6')!;
+  }
+
+  it('Deflector zaps enemy shots before they reach the player', () => {
+    const w = new World({ seed: 3, stats: baseStats(), boosts: ['deflector'] });
+    w.viewR = 600;
+    shotAt(w, 90);
+    for (let i = 0; i < 30; i++) w.step();
+    expect(w.player.hp).toBe(w.stats.maxHp);
+    expect(w.projectileCount).toBe(0);
+  });
+
+  it("Mirror Ward bounces enemy shots back as the player's own", () => {
+    const stats = baseStats();
+    stats.reflect = 1;
+    const w = new World({ seed: 3, stats });
+    w.viewR = 600;
+    const shot = shotAt(w, 30);
+    for (let i = 0; i < 10; i++) w.step();
+    expect(w.player.hp).toBe(stats.maxHp);
+    expect(shot.kind).toBe('bullet');
+    expect(shot.vx).toBeGreaterThan(0);
+  });
+
+  it('offers the four defensive skills on level-ups, each with a class', () => {
+    const defence: StatId[] = ['evasion', 'barrier', 'deflector', 'mirror'];
+    expect(defence.map((id) => STAT_BOOSTS[id].rarity)).toEqual(RARITIES);
+    const seen = new Set<string>();
+    for (let seed = 1; seed <= 300; seed++)
+      for (const c of world(seed).rollChoices()) if (c.type === 'stat') seen.add(c.id);
+    for (const id of defence) expect(seen).toContain(id);
+  });
+
+  it('harder modes make tougher enemies, pay more gold and find rarer loot', () => {
+    const hp = (difficulty: Difficulty) => {
+      const w = new World({ seed: 1, stats: baseStats(), difficulty });
+      return w.spawnEnemy('grunt', 300, 0)!.maxHp;
+    };
+    expect(hp('easy')).toBeLessThan(hp('normal'));
+    expect(hp('normal')).toBeLessThan(hp('difficult'));
+    expect(hp('difficult')).toBeLessThan(hp('hell'));
+    const gold = (['easy', 'normal', 'difficult', 'hell'] as const).map(
+      (d) => DIFFICULTY_INFO[d].gold,
+    );
+    expect([...gold].sort((a, b) => a - b)).toEqual(gold);
+
+    const legendary = (difficulty: Difficulty) => {
+      let n = 0;
+      for (let seed = 1; seed <= 400; seed++) {
+        const w = new World({ seed, stats: baseStats(), difficulty });
+        for (const c of w.rollChoices()) {
+          const r =
+            c.type === 'weapon'
+              ? WEAPONS[c.id].rarity
+              : c.type === 'stat'
+                ? STAT_BOOSTS[c.id].rarity
+                : null;
+          if (r === 'legendary') n++;
+        }
+      }
+      return n;
+    };
+    expect(legendary('hell')).toBeGreaterThan(legendary('easy'));
+  });
+
   it('an elite drops a treasure chest with a weapon or power', () => {
     const w = world();
     const e = w.spawnEnemy('grunt', 300, 0, true)!;
@@ -227,6 +322,16 @@ describe('sticky fight forge', () => {
     save.forge.greed = 2;
     writeSave(save, storage);
     expect(loadSave(storage)).toEqual(save);
+    save.difficulty = 'hell';
+    save.best.hell = { time: 300, kills: 900 };
+    writeSave(save, storage);
+    expect(loadSave(storage)).toEqual(save);
+    // A save from before modes: its best counts as Normal.
+    store.set('sticky.save', JSON.stringify({ gold: 5, bestTime: 120, bestKills: 80 }));
+    const old = loadSave(storage);
+    expect(old.best.normal).toEqual({ time: 120, kills: 80 });
+    expect(old.best.hell).toEqual({ time: 0, kills: 0 });
+    expect(old.difficulty).toBe('normal');
     store.set('sticky.save', '{not json');
     expect(loadSave(storage)).toEqual(emptySave());
   });

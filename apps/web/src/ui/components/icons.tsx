@@ -53,6 +53,10 @@ import {
   Waves,
   Wheat,
   Zap,
+  Wind,
+  ShieldPlus,
+  ShieldHalf,
+  FlipHorizontal2,
   type LucideIcon,
   type LucideProps,
 } from 'lucide-react';
@@ -115,6 +119,10 @@ export const ICONS = {
   waves: Waves,
   wheat: Wheat,
   zap: Zap,
+  wind: Wind,
+  shieldPlus: ShieldPlus,
+  shieldHalf: ShieldHalf,
+  mirror: FlipHorizontal2,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;
