@@ -185,7 +185,8 @@ export type FxKind =
   | 'nuke'
   | 'voidcut'
   | 'breath'
-  | 'splash';
+  | 'splash'
+  | 'magnet';
 
 export interface Fx {
   kind: FxKind;
@@ -1520,6 +1521,11 @@ export class World {
         }
         return;
       }
+      case 'magnetpulse': {
+        this.pullPoints();
+        this.addFx('magnet', px, py, 0, st.area, st.duration, WEAPONS.magnetpulse.color);
+        return;
+      }
       case 'glaive': {
         for (let k = 0; k < count; k++) {
           const target =
@@ -2332,6 +2338,18 @@ export class World {
     d.pulled = false;
   }
 
+  /**
+   * Magnet Pulse: every gem and coin on the field starts flying to the player. Hearts come
+   * too, but only when they would heal; magnet pickups stay down, to be used when wanted.
+   */
+  private pullPoints() {
+    const hurt = this.player.hp < this.stats.maxHp;
+    for (let i = 0; i < this.dropCount; i++) {
+      const d = this.drops[i]!;
+      if (d.kind === 'gem' || d.kind === 'coin' || (d.kind === 'heart' && hurt)) d.pulled = true;
+    }
+  }
+
   private updateDrops(dt: number) {
     const p = this.player;
     const magnet = this.stats.magnet;
@@ -2342,7 +2360,9 @@ export class World {
       const dist = Math.hypot(dx, dy) || 1;
       if (!d.pulled && dist < magnet) d.pulled = true;
       if (d.pulled) {
-        const sp = Math.min(dist / dt, 420 + (magnet / Math.max(dist, 1)) * 120);
+        // Drops from far across the field fly faster, so a pull never takes long.
+        const far = Math.max(0, dist - 400) * 1.5;
+        const sp = Math.min(dist / dt, 420 + (magnet / Math.max(dist, 1)) * 120 + far);
         d.x += (dx / dist) * sp * dt;
         d.y += (dy / dist) * sp * dt;
       }
