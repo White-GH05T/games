@@ -109,6 +109,30 @@ export function spawnRate(t: number): number {
   return Math.min(30, 2 + t * 0.055 + (t / 130) ** 2 * 1.4);
 }
 
+// ── Rarity ───────────────────────────────────────────────────────────────────
+
+/** How rare a weapon, power or boost is: rarer ones are stronger and turn up less often. */
+export type Rarity = 'normal' | 'rare' | 'epic' | 'legendary';
+
+export const RARITIES: readonly Rarity[] = ['normal', 'rare', 'epic', 'legendary'];
+
+export const RARITY_INFO: Record<
+  Rarity,
+  {
+    label: string;
+    color: string;
+    /** How often it is offered on a level-up, relative to Normal. */
+    weight: number;
+    /** How often it is found in a boss's legendary chest, relative to Normal. */
+    bossWeight: number;
+  }
+> = {
+  normal: { label: 'Normal', color: '#c3cad6', weight: 1, bossWeight: 0.2 },
+  rare: { label: 'Rare', color: '#4da3ff', weight: 0.7, bossWeight: 0.6 },
+  epic: { label: 'Epic', color: '#c26bff', weight: 0.42, bossWeight: 1.2 },
+  legendary: { label: 'Legendary', color: '#ffb82e', weight: 0.2, bossWeight: 1.6 },
+};
+
 // ── Weapons and powers ───────────────────────────────────────────────────────
 
 export type Category = 'ancient' | 'modern' | 'magic' | 'supernatural';
@@ -138,6 +162,7 @@ export interface WeaponDef {
   id: WeaponId;
   name: string;
   category: Category;
+  rarity: Rarity;
   icon: IconName;
   color: string;
   blurb: string;
@@ -151,6 +176,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     id: 'blade',
     name: 'Ancient Blade',
     category: 'ancient',
+    rarity: 'normal',
     icon: 'sword',
     color: '#ffe08a',
     blurb: 'Sweeps a glowing arc through nearby enemies.',
@@ -159,6 +185,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     id: 'spear',
     name: 'Dragon Spear',
     category: 'ancient',
+    rarity: 'rare',
     icon: 'swords',
     color: '#ffb347',
     blurb: 'A long thrust that pierces a whole line of foes.',
@@ -167,6 +194,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     id: 'bow',
     name: 'Elven Longbow',
     category: 'ancient',
+    rarity: 'normal',
     icon: 'bow',
     color: '#c8ff6b',
     blurb: 'Arrows that fly through several enemies.',
@@ -175,6 +203,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     id: 'pistol',
     name: 'Twin Pistols',
     category: 'modern',
+    rarity: 'normal',
     icon: 'crosshair',
     color: '#7fe9ff',
     blurb: 'Rapid shots at the nearest enemy.',
@@ -183,6 +212,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     id: 'shotgun',
     name: 'Street Sweeper',
     category: 'modern',
+    rarity: 'rare',
     icon: 'bomb',
     color: '#ffd166',
     blurb: 'A wide blast of pellets at close range.',
@@ -191,6 +221,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     id: 'rocket',
     name: 'Rocket Launcher',
     category: 'modern',
+    rarity: 'epic',
     icon: 'rocket',
     color: '#ff8c42',
     blurb: 'Rockets that explode across a crowd.',
@@ -199,6 +230,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     id: 'fireball',
     name: 'Phoenix Fireball',
     category: 'magic',
+    rarity: 'epic',
     icon: 'flame',
     color: '#ff6b3d',
     blurb: 'Seeking fireballs that burst on impact.',
@@ -207,6 +239,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     id: 'lightning',
     name: 'Chain Lightning',
     category: 'magic',
+    rarity: 'legendary',
     icon: 'zap',
     color: '#9ad7ff',
     blurb: 'Lightning that jumps from enemy to enemy.',
@@ -215,6 +248,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     id: 'orbs',
     name: 'Arcane Orbs',
     category: 'magic',
+    rarity: 'rare',
     icon: 'orbit',
     color: '#d38bff',
     blurb: 'Orbs that circle you and smash anything they touch.',
@@ -223,6 +257,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     id: 'nova',
     name: 'Frost Nova',
     category: 'supernatural',
+    rarity: 'epic',
     icon: 'snowflake',
     color: '#a8f0ff',
     blurb: 'An icy burst that hurts and slows everyone around you.',
@@ -231,6 +266,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     id: 'vortex',
     name: 'Void Vortex',
     category: 'supernatural',
+    rarity: 'legendary',
     icon: 'tornado',
     color: '#8f7bff',
     blurb: 'Opens a rift that drags enemies in and grinds them down.',
@@ -239,6 +275,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     id: 'aura',
     name: 'Spirit Aura',
     category: 'supernatural',
+    rarity: 'legendary',
     icon: 'ghost',
     color: '#7dffb2',
     blurb: 'A ghostly field that burns every enemy close to you.',
@@ -440,6 +477,7 @@ export interface StatDef {
   id: StatId;
   name: string;
   icon: IconName;
+  rarity: Rarity;
   blurb: string;
   max: number;
   apply: (s: PlayerStats) => void;
@@ -450,6 +488,7 @@ export const STAT_BOOSTS: Record<StatId, StatDef> = {
     id: 'power',
     name: 'Power',
     icon: 'bicep',
+    rarity: 'normal',
     blurb: '+15% damage on everything.',
     max: 8,
     apply: (s) => (s.might += 0.15),
@@ -458,6 +497,7 @@ export const STAT_BOOSTS: Record<StatId, StatDef> = {
     id: 'speed',
     name: 'Swift Feet',
     icon: 'footprints',
+    rarity: 'normal',
     blurb: '+9% movement speed.',
     max: 5,
     apply: (s) => (s.speed *= 1.09),
@@ -466,6 +506,7 @@ export const STAT_BOOSTS: Record<StatId, StatDef> = {
     id: 'haste',
     name: 'Attack Speed',
     icon: 'fastForward',
+    rarity: 'rare',
     blurb: 'Weapons recharge 9% faster.',
     max: 6,
     apply: (s) => (s.haste *= 0.91),
@@ -474,6 +515,7 @@ export const STAT_BOOSTS: Record<StatId, StatDef> = {
     id: 'multi',
     name: 'Multi-hit',
     icon: 'asterisk',
+    rarity: 'legendary',
     blurb: '+1 projectile, swing or hit for every weapon.',
     max: 4,
     apply: (s) => (s.amount += 1),
@@ -482,6 +524,7 @@ export const STAT_BOOSTS: Record<StatId, StatDef> = {
     id: 'vitality',
     name: 'Vitality',
     icon: 'heart',
+    rarity: 'normal',
     blurb: '+25 max health, and heals 25.',
     max: 6,
     apply: (s) => (s.maxHp += 25),
@@ -490,6 +533,7 @@ export const STAT_BOOSTS: Record<StatId, StatDef> = {
     id: 'regen',
     name: 'Regeneration',
     icon: 'heartPulse',
+    rarity: 'epic',
     blurb: 'Recover 0.7 health every second.',
     max: 5,
     apply: (s) => (s.regen += 0.7),
@@ -498,6 +542,7 @@ export const STAT_BOOSTS: Record<StatId, StatDef> = {
     id: 'area',
     name: 'Reach',
     icon: 'globe',
+    rarity: 'rare',
     blurb: '+12% attack size.',
     max: 5,
     apply: (s) => (s.area += 0.12),
@@ -506,6 +551,7 @@ export const STAT_BOOSTS: Record<StatId, StatDef> = {
     id: 'crit',
     name: 'Critical Eye',
     icon: 'target',
+    rarity: 'epic',
     blurb: '+6% chance to deal double damage.',
     max: 5,
     apply: (s) => (s.crit += 0.06),
@@ -514,6 +560,7 @@ export const STAT_BOOSTS: Record<StatId, StatDef> = {
     id: 'armor',
     name: 'Iron Skin',
     icon: 'shield',
+    rarity: 'rare',
     blurb: 'Take 2 less damage from every hit.',
     max: 5,
     apply: (s) => (s.armor += 2),
@@ -522,6 +569,7 @@ export const STAT_BOOSTS: Record<StatId, StatDef> = {
     id: 'magnet',
     name: 'Magnet',
     icon: 'magnet',
+    rarity: 'normal',
     blurb: 'Pick up energy from 35% further away.',
     max: 4,
     apply: (s) => (s.magnet *= 1.35),
@@ -543,6 +591,7 @@ export interface ForgeDef {
   id: ForgeId;
   name: string;
   icon: IconName;
+  rarity: Rarity;
   blurb: string;
   max: number;
   baseCost: number;
@@ -554,6 +603,7 @@ export const FORGE: Record<ForgeId, ForgeDef> = {
     id: 'might',
     name: 'Might',
     icon: 'bicep',
+    rarity: 'normal',
     blurb: '+8% damage per level.',
     max: 5,
     baseCost: 60,
@@ -563,6 +613,7 @@ export const FORGE: Record<ForgeId, ForgeDef> = {
     id: 'vitality',
     name: 'Toughness',
     icon: 'heart',
+    rarity: 'normal',
     blurb: '+15 max health per level.',
     max: 5,
     baseCost: 50,
@@ -572,6 +623,7 @@ export const FORGE: Record<ForgeId, ForgeDef> = {
     id: 'swift',
     name: 'Swiftness',
     icon: 'footprints',
+    rarity: 'normal',
     blurb: '+5% speed per level.',
     max: 5,
     baseCost: 50,
@@ -581,6 +633,7 @@ export const FORGE: Record<ForgeId, ForgeDef> = {
     id: 'haste',
     name: 'Fury',
     icon: 'fastForward',
+    rarity: 'rare',
     blurb: 'Weapons recharge 5% faster per level.',
     max: 5,
     baseCost: 70,
@@ -590,6 +643,7 @@ export const FORGE: Record<ForgeId, ForgeDef> = {
     id: 'multi',
     name: 'Many Hands',
     icon: 'asterisk',
+    rarity: 'epic',
     blurb: '+1 hit for every weapon per level.',
     max: 2,
     baseCost: 400,
@@ -599,6 +653,7 @@ export const FORGE: Record<ForgeId, ForgeDef> = {
     id: 'greed',
     name: 'Greed',
     icon: 'coins',
+    rarity: 'rare',
     blurb: '+15% gold per level.',
     max: 5,
     baseCost: 40,
@@ -608,6 +663,7 @@ export const FORGE: Record<ForgeId, ForgeDef> = {
     id: 'revive',
     name: 'Second Life',
     icon: 'sparkles',
+    rarity: 'legendary',
     blurb: 'Rise again once per run when you fall.',
     max: 1,
     baseCost: 600,
