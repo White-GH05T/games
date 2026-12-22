@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  COSTUMES,
+  COSTUME_IDS,
+  MAX_WEAPON_LEVEL,
+  armoryCost,
   BOOSTERS,
   BOOSTER_LEVEL,
   BOOST_IDS,
@@ -21,7 +25,18 @@ import {
   type Rarity,
   type StatId,
 } from './content';
-import { buyForge, emptySave, loadSave, startingStats, writeSave } from './meta';
+import {
+  buyArmory,
+  buyForge,
+  emptySave,
+  forgeComplete,
+  loadSave,
+  loadout,
+  startingStats,
+  toggleBench,
+  wearCostume,
+  writeSave,
+} from './meta';
 import { MAX_ENEMIES, MAX_PROJECTILES, World, type Enemy, type Treasure } from './world';
 
 function world(seed = 7) {
@@ -717,5 +732,162 @@ describe('sticky fight forge', () => {
     expect(loadSave(storage).starter).toBe('blade');
     store.set('sticky.save', '{not json');
     expect(loadSave(storage)).toEqual(emptySave());
+  });
+});
+
+describe('sticky fight wardrobe and armory', () => {
+  it('buys a costume with gold, wears it, and switches back for free', () => {
+    const save = emptySave();
+    expect(save.costume).toBe('classic');
+    expect(wearCostume(save, 'ninja')).toBe(false);
+    save.gold = COSTUMES.ninja.cost + 10;
+    expect(wearCostume(save, 'ninja')).toBe(true);
+    expect(save.gold).toBe(10);
+    expect(save.costume).toBe('ninja');
+    expect(wearCostume(save, 'classic')).toBe(true);
+    expect(wearCostume(save, 'ninja')).toBe(true);
+    expect(save.gold).toBe(10);
+    expect(save.costumes).toEqual(['classic', 'ninja']);
+  });
+
+  it('has costumes from cheap to legendary, each with a look', () => {
+    expect(COSTUME_IDS.length).toBeGreaterThanOrEqual(12);
+    expect(COSTUMES.classic.cost).toBe(0);
+    for (const id of COSTUME_IDS) {
+      const c = COSTUMES[id];
+      expect(c.name.length, id).toBeGreaterThan(0);
+      expect(RARITIES).toContain(c.rarity);
+    }
+    expect(COSTUME_IDS.some((id) => COSTUMES[id].rarity === 'legendary')).toBe(true);
+  });
+
+  it('knows when every Forge upgrade is bought', () => {
+    const save = emptySave();
+    expect(forgeComplete(save)).toBe(false);
+    save.gold = 1e9;
+    for (const id of Object.keys(FORGE) as (keyof typeof FORGE)[]) while (buyForge(save, id));
+    expect(forgeComplete(save)).toBe(true);
+  });
+
+  it('buys skills in the Armory and upgrades their starting level', () => {
+    const save = emptySave();
+    save.gold = 100;
+    expect(buyArmory(save, 'laser')).toBe(false);
+    save.gold = 1e6;
+    expect(buyArmory(save, 'laser')).toBe(true);
+    expect(save.gold).toBe(1e6 - armoryCost('laser', 0));
+    expect(armoryCost('laser', 1)).toBeGreaterThan(armoryCost('laser', 0));
+    expect(armoryCost('laser', 0)).toBeGreaterThan(armoryCost('glaive', 0));
+    for (let i = 0; i < 10; i++) buyArmory(save, 'laser');
+    expect(save.armory.laser).toBe(MAX_WEAPON_LEVEL);
+    buyArmory(save, 'pistol');
+    expect(loadout(save)).toEqual([
+      { id: 'pistol', level: 1 },
+      { id: 'laser', level: 5 },
+    ]);
+    toggleBench(save, 'laser');
+    expect(loadout(save)).toEqual([{ id: 'pistol', level: 1 }]);
+    toggleBench(save, 'laser');
+    expect(loadout(save)).toHaveLength(2);
+  });
+
+  it('starts a run with every Armory skill at its level', () => {
+    const w = new World({
+      seed: 3,
+      stats: baseStats(),
+      starter: 'katana',
+      loadout: [
+        { id: 'katana', level: 4 },
+        { id: 'laser', level: 2 },
+        { id: 'mines', level: 5 },
+      ],
+    });
+    expect(w.weapons.map((x) => [x.id, x.level])).toEqual([
+      ['katana', 4],
+      ['laser', 2],
+      ['mines', 5],
+    ]);
+  });
+
+  it('keeps costumes and Armory skills in the save', () => {
+    const store = new Map<string, string>();
+    const storage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+    };
+    const save = emptySave();
+    save.gold = 1e6;
+    wearCostume(save, 'king');
+    buyArmory(save, 'flask');
+    buyArmory(save, 'flask');
+    buyArmory(save, 'orbs');
+    toggleBench(save, 'orbs');
+    writeSave(save, storage);
+    expect(loadSave(storage)).toEqual(save);
+    // Unknown or unbought entries are dropped.
+    store.set(
+      'sticky.save',
+      JSON.stringify({
+        costumes: ['bogus', 'king'],
+        costume: 'golden',
+        armory: { nope: 3, laser: 99 },
+        benched: ['pistol'],
+      }),
+    );
+    const loaded = loadSave(storage);
+    expect(loaded.costumes).toEqual(['classic', 'king']);
+    expect(loaded.costume).toBe('classic');
+    expect(loaded.armory).toEqual({ laser: MAX_WEAPON_LEVEL });
+    expect(loaded.benched).toEqual([]);
+  });
+});
+
+describe('sticky fight death', () => {
+  it('names what landed the killing blow', () => {
+    const w = world(40);
+    w.weapons = [];
+    w.player.hp = 1;
+    const e = w.spawnEnemy('samurai', 0, 0)!;
+    w.hurtPlayer(500, { kind: 'samurai', x: 20, y: 0, enemy: e });
+    expect(w.dead).toBe(true);
+    expect(w.killer?.cause).toBe('Slashed by a Samurai');
+    expect(w.deathDir).toBe(-1);
+
+    const s = world(41);
+    s.player.hp = 1;
+    s.hurtPlayer(500, { kind: 'soldier', x: -30, y: 0 }, true);
+    expect(s.killer?.cause).toBe('Shot by a Soldier');
+    expect(s.deathDir).toBe(1);
+  });
+
+  it('a soldier really can shoot the fighter dead, and the cause says so', () => {
+    const w = world(42);
+    w.weapons = [];
+    w.player.hp = 1;
+    const e = w.spawnEnemy('soldier', 280, 0)!;
+    e.spawnT = 0;
+    e.shootCd = 0;
+    for (let i = 0; i < 240 && !w.dead; i++) w.step();
+    expect(w.dead).toBe(true);
+    expect(w.killer?.cause).toBe('Shot by a Soldier');
+  });
+
+  it('after the fatal hit the fight plays on slowly, with nothing new spawning', () => {
+    const w = world(43);
+    w.weapons = [];
+    for (let i = 0; i < 20; i++) w.spawnEnemy('grunt', 200 + i * 10, 100)!.spawnT = 0;
+    w.player.hp = 1;
+    w.hurtPlayer(500);
+    expect(w.killer?.cause).toBe('Overwhelmed by the horde');
+    const count = w.enemyCount;
+    const x = w.enemies[0]!.x;
+    const t = w.t;
+    w.step();
+    expect(w.t).toBe(t);
+    for (let i = 0; i < 30; i++) w.stepDeath(1 / 60);
+    expect(w.deathT).toBeCloseTo(0.5);
+    expect(w.enemies[0]!.x).not.toBe(x);
+    expect(w.enemyCount).toBe(count);
+    expect(w.t).toBe(t);
   });
 });

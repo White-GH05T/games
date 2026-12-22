@@ -145,6 +145,35 @@ test('sticky fight: the fight starts, the clock runs, and quitting can save the 
   await expect(page.getByTestId('sticky-bank')).toHaveText(String(gold));
 });
 
+test('sticky fight: gold buys costumes and Armory skills that start the next run', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.evaluate(() => localStorage.setItem('sticky.save', JSON.stringify({ gold: 5000 })));
+  await page.getByRole('button', { name: 'Play Sticky Fight' }).click();
+  await expect(page.getByTestId('sticky-bank')).toHaveText('5000');
+
+  await page.getByRole('tab', { name: 'Wardrobe' }).click();
+  await page.getByRole('button', { name: 'Buy Ninja costume' }).click();
+  await expect(page.getByTestId('sticky-bank')).toHaveText('4500');
+  await expect(page.getByRole('button', { name: 'Wear Ninja' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  // Switching back to an owned costume is free.
+  await page.getByRole('button', { name: 'Wear Classic' }).click();
+  await expect(page.getByTestId('sticky-bank')).toHaveText('4500');
+
+  await page.getByRole('tab', { name: 'Armory' }).click();
+  await page.getByRole('button', { name: 'Buy Toxic Flask' }).click();
+  await expect(page.getByTestId('sticky-bank')).toHaveText('4200');
+  await page.getByRole('button', { name: 'Upgrade Toxic Flask' }).click();
+  await expect(page.getByTestId('sticky-bank')).toHaveText('3660');
+
+  await page.getByRole('button', { name: 'Start fighting' }).click();
+  await expect(page.locator('[title="Toxic Flask"]')).toBeVisible();
+});
+
 test('nova strike: the hangar sells upgrades and a flight starts', async ({ page }) => {
   await page.goto('/');
   await page.evaluate(() =>

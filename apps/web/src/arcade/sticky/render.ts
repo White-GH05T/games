@@ -3,9 +3,17 @@
  * a single batched path, glows are pre-rendered sprites, and anything off screen is skipped.
  */
 
-import { ENEMIES, ENEMY_KINDS, WEAPONS, type EnemyKind, type WeaponId } from './content';
+import {
+  COSTUMES,
+  ENEMIES,
+  ENEMY_KINDS,
+  WEAPONS,
+  type CostumeDef,
+  type EnemyKind,
+  type WeaponId,
+} from './content';
 import type { World } from './world';
-import { MAX_ENEMIES, type Enemy } from './world';
+import { MAX_ENEMIES, type Enemy, type Player } from './world';
 
 export type Quality = 'high' | 'low';
 
@@ -15,6 +23,8 @@ const GRID = 96;
 
 export class StickyRenderer {
   quality: Quality = 'high';
+  /** The fighter's costume from the Wardrobe. */
+  costume: CostumeDef = COSTUMES.classic;
   private w = 1;
   private h = 1;
   private dpr = 1;
@@ -23,7 +33,11 @@ export class StickyRenderer {
   private readonly groups = new Map<string, Int32Array>();
   private readonly groupN = new Map<string, number>();
 
-  constructor(private readonly ctx: CanvasRenderingContext2D) {
+  constructor(private readonly ctx: CanvasRenderingContext2D) {}
+
+  /** Batching buffers for the horde, made on the first fight frame (previews never need them). */
+  private ensureGroups() {
+    if (this.groups.size > 0) return;
     for (const kind of ENEMY_KINDS) {
       for (const key of [kind, `${kind}!`]) {
         this.groups.set(key, new Int32Array(MAX_ENEMIES));
@@ -32,6 +46,27 @@ export class StickyRenderer {
     }
     this.groups.set('flash', new Int32Array(MAX_ENEMIES));
     this.groupN.set('flash', 0);
+  }
+
+  /**
+   * Draws the fighter alone, centred, in a costume with a weapon in hand: the Wardrobe's
+   * previews. The canvas should already be sized by `resize`.
+   */
+  drawPortrait(look: CostumeDef, held: WeaponId, time: number) {
+    const { ctx } = this;
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.clearRect(0, 0, this.w, this.h);
+    const k = Math.min(this.w / 70, this.h / 84);
+    ctx.save();
+    ctx.translate(this.w / 2 - 4 * k, this.h - 10 * k);
+    ctx.scale(k, k);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    const glow = this.glow(look.glow);
+    ctx.drawImage(glow, -40, -64, 80, 80);
+    this.drawFighter(look, 0, 0, Math.sin(time * 2) * 0.3, 1, 'run', 0, 0, time, false);
+    this.drawHeld(held, 1, -27, Math.PI / 2 - 0.9, 1);
+    ctx.restore();
   }
 
   resize(w: number, h: number, dpr: number) {
@@ -82,10 +117,12 @@ export class StickyRenderer {
     this.drawFx(world, hi);
     this.drawParticles(world, left, top, right, bottom, hi);
     this.drawTexts(world, hi);
+    if (world.dead) this.drawKillerMark(world, time);
     ctx.restore();
 
-    this.drawIndicators(world, camX, camY, zoom);
+    if (!world.dead) this.drawIndicators(world, camX, camY, zoom);
     this.drawVignette(world);
+    if (world.dead) this.drawDeathCam(world);
     if (world.flash > 0) {
       // The nuke's flash: white, fading through gold.
       ctx.fillStyle = `rgba(255,248,220,${Math.min(0.75, world.flash * world.flash * 0.75)})`;
@@ -166,6 +203,7 @@ export class StickyRenderer {
 
   private drawEnemies(world: World, l: number, t: number, r: number, b: number, hi: boolean) {
     const { ctx } = this;
+    this.ensureGroups();
     for (const key of this.groupN.keys()) this.groupN.set(key, 0);
     let boss: Enemy | null = null;
     const tanks: Enemy[] = [];
@@ -579,15 +617,20 @@ export class StickyRenderer {
   private drawPlayer(world: World, time: number) {
     const { ctx } = this;
     const p = world.player;
-    if (world.dead) return;
+    const look = this.costume;
+    if (world.dead) {
+      this.drawFallen(world, time);
+      return;
+    }
     const blink = p.inv > 0.2 && Math.floor(time * 20) % 2 === 0;
     const face = Math.cos(p.facing) >= 0 ? 1 : -1;
     const phase = p.moving ? p.walk : 0;
+    if (look.trail !== 'none' && (p.moving || p.dashT > 0)) this.drawTrail(look, p, time);
     // Dash afterimages.
     if (p.dashT > 0) {
       for (let k = 1; k <= 3; k++) {
         ctx.globalAlpha = 0.25 / k;
-        ctx.strokeStyle = '#7fe9ff';
+        ctx.strokeStyle = look.glow;
         ctx.lineWidth = 4;
         ctx.beginPath();
         figurePath(ctx, p.x - p.dashX * k * 16, p.y - p.dashY * k * 16, 1.05, phase, face, 'run');
@@ -595,44 +638,21 @@ export class StickyRenderer {
       }
       ctx.globalAlpha = 1;
     }
-    const glow = this.glow('#5fe8ff');
+    const glow = this.glow(look.glow);
     ctx.drawImage(glow, p.x - 50, p.y - 70, 100, 100);
     if (blink) ctx.globalAlpha = 0.45;
-    // Bandana tails flowing behind.
-    const hx = p.x + face * 1.5;
-    const hy = p.y - 38;
-    const back = -face;
-    ctx.strokeStyle = '#ff3b6b';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    for (let k = 0; k < 2; k++) {
-      const wave = Math.sin(time * 14 + k * 1.7) * 3;
-      ctx.moveTo(hx + back * 5, hy - 2);
-      ctx.quadraticCurveTo(
-        hx + back * 12,
-        hy - 4 + wave + k * 4,
-        hx + back * 20,
-        hy + 1 + wave * 1.5 + k * 5,
-      );
-    }
-    ctx.stroke();
-    // Body.
-    ctx.beginPath();
-    figurePath(ctx, p.x, p.y, 1.05, phase, face, p.swing > 0 ? 'strike' : 'run', p.aim, p.swing);
-    ctx.strokeStyle = 'rgba(95,232,255,0.35)';
-    ctx.lineWidth = 9;
-    ctx.stroke();
-    ctx.strokeStyle = p.flash > 0 ? '#ff8fa8' : '#ffffff';
-    ctx.lineWidth = 4;
-    ctx.stroke();
-    ctx.fillStyle = p.flash > 0 ? '#ff8fa8' : '#ffffff';
-    ctx.beginPath();
-    ctx.arc(hx, hy, 7, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#ff3b6b';
-    ctx.fillRect(hx - 7, hy - 4, 14, 3);
-    ctx.fillStyle = '#1a0f3d';
-    ctx.fillRect(hx + face * 3 - 1, hy - 1, 2.2, 3);
+    this.drawFighter(
+      look,
+      p.x,
+      p.y,
+      phase,
+      face,
+      p.swing > 0 ? 'strike' : 'run',
+      p.aim,
+      p.swing,
+      time,
+      p.flash > 0,
+    );
     // The weapon in hand: swung while striking, held low otherwise.
     const sx = p.x + face;
     const sy = p.y - 27;
@@ -643,6 +663,227 @@ export class StickyRenderer {
       this.drawHeld(p.held, sx, sy, Math.PI / 2 - face * 0.9, face);
     }
     ctx.globalAlpha = 1;
+  }
+
+  /** The fighter in a costume: cape, stick body, head and hat. */
+  private drawFighter(
+    look: CostumeDef,
+    x: number,
+    y: number,
+    phase: number,
+    face: number,
+    pose: 'run' | 'strike' | 'reach',
+    aim: number,
+    swing: number,
+    time: number,
+    hurt: boolean,
+  ) {
+    const { ctx } = this;
+    const body = hurt ? '#ff8fa8' : paint(look.body, time, 0);
+    const accent = paint(look.accent, time, 120);
+    const hx = x + face * 1.5;
+    const hy = y - 38;
+    if (look.cape) {
+      // A cape from the shoulders, flowing behind and rippling as he runs.
+      const nx = x + face * 1.6;
+      const ny = y - 29;
+      const wave = Math.sin(time * 9 + phase) * 3;
+      ctx.fillStyle = look.cape;
+      ctx.beginPath();
+      ctx.moveTo(nx + face * 3, ny);
+      ctx.quadraticCurveTo(nx - face * 10, ny + 8, nx - face * (17 + wave), y - 4 + wave * 0.5);
+      ctx.lineTo(nx - face * (6 + wave * 0.4), y - 7);
+      ctx.quadraticCurveTo(nx - face * 2, ny + 10, nx - face * 3, ny);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+    if (look.hat === 'bandana' || look.hat === 'ninja') {
+      // Headband tails flowing behind.
+      const back = -face;
+      const long = look.hat === 'ninja' ? 1.5 : 1;
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      for (let k = 0; k < 2; k++) {
+        const wave = Math.sin(time * 14 + k * 1.7) * 3;
+        ctx.moveTo(hx + back * 5, hy - 2);
+        ctx.quadraticCurveTo(
+          hx + back * 12 * long,
+          hy - 4 + wave + k * 4,
+          hx + back * 20 * long,
+          hy + 1 + wave * 1.5 + k * 5,
+        );
+      }
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    figurePath(ctx, x, y, 1.05, phase, face, pose, aim, swing);
+    ctx.strokeStyle = hexA(look.glow, 0.35);
+    ctx.lineWidth = 9;
+    ctx.stroke();
+    ctx.strokeStyle = body;
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.fillStyle = body;
+    ctx.beginPath();
+    ctx.arc(hx, hy, 7, 0, Math.PI * 2);
+    ctx.fill();
+    drawHat(ctx, look, hx, hy, face, time, body, accent);
+  }
+
+  /** What streams behind the fighter while running: sparks, flames, shadows or a rainbow. */
+  private drawTrail(look: CostumeDef, p: Player, time: number) {
+    const { ctx } = this;
+    let dx = p.dashT > 0 ? p.dashX : p.moveX;
+    let dy = p.dashT > 0 ? p.dashY : p.moveY;
+    const len = Math.hypot(dx, dy) || 1;
+    dx /= len;
+    dy /= len;
+    const face = Math.cos(p.facing) >= 0 ? 1 : -1;
+    switch (look.trail) {
+      case 'shadow':
+        ctx.lineWidth = 4;
+        for (let k = 1; k <= 3; k++) {
+          ctx.globalAlpha = 0.3 / k;
+          ctx.strokeStyle = look.glow;
+          ctx.beginPath();
+          figurePath(
+            ctx,
+            p.x - dx * k * 13,
+            p.y - dy * k * 13,
+            1.05,
+            p.walk - k * 0.6,
+            face,
+            'run',
+          );
+          ctx.stroke();
+        }
+        break;
+      case 'spark':
+        for (let k = 1; k <= 7; k++) {
+          const j = Math.sin(time * 37 + k * 2.3) * 5;
+          ctx.globalAlpha = Math.max(0, 0.9 - k * 0.12);
+          ctx.fillStyle = k % 2 ? look.glow : '#ffffff';
+          ctx.beginPath();
+          ctx.arc(
+            p.x - dx * k * 9 - dy * j,
+            p.y - 18 - dy * k * 9 + dx * j,
+            3.2 - k * 0.3,
+            0,
+            Math.PI * 2,
+          );
+          ctx.fill();
+        }
+        break;
+      case 'fire':
+        for (let k = 1; k <= 7; k++) {
+          const flick = Math.sin(time * 30 + k * 1.9) * 2;
+          ctx.globalAlpha = Math.max(0, 0.75 - k * 0.09);
+          ctx.fillStyle = k < 3 ? '#ffe07a' : k < 5 ? '#ff8a1a' : '#ff3b1a';
+          ctx.beginPath();
+          ctx.arc(
+            p.x - dx * k * 8,
+            p.y - 10 - dy * k * 8 - k * 1.5 + flick,
+            8 - k * 0.8,
+            0,
+            Math.PI * 2,
+          );
+          ctx.fill();
+        }
+        break;
+      case 'rainbow':
+        ctx.lineWidth = 7;
+        ctx.lineCap = 'round';
+        for (let k = 0; k < 7; k++) {
+          ctx.globalAlpha = Math.max(0, 0.8 - k * 0.1);
+          ctx.strokeStyle = `hsl(${(time * 200 + k * 45) % 360},100%,62%)`;
+          ctx.beginPath();
+          ctx.moveTo(p.x - dx * k * 9, p.y - 18 - dy * k * 9);
+          ctx.lineTo(p.x - dx * (k + 1) * 9, p.y - 18 - dy * (k + 1) * 9);
+          ctx.stroke();
+        }
+        break;
+      case 'none':
+        break;
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  /** The fatal hit: the fighter topples over, away from the killer, and drops the weapon. */
+  private drawFallen(world: World, time: number) {
+    const { ctx } = this;
+    const p = world.player;
+    const look = this.costume;
+    const dir = world.deathDir;
+    const t = world.deathT;
+    // Falls with gravity, lands, and settles with a small bounce.
+    const fall = Math.min(1, t / 0.5);
+    let angle = (Math.PI / 2) * fall * fall;
+    if (t > 0.5) angle -= Math.sin((t - 0.5) * 18) * Math.exp(-(t - 0.5) * 6) * 0.12;
+    if (t > 0.45) {
+      // A dark pool spreads under the body.
+      const r = Math.min(1, (t - 0.45) / 0.8);
+      ctx.fillStyle = 'rgba(200,20,50,0.35)';
+      ctx.beginPath();
+      ctx.ellipse(p.x + dir * 22, p.y + 2, 26 * r, 7 * r, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const glow = this.glow('#ff2d55');
+    ctx.globalAlpha = 0.6;
+    ctx.drawImage(glow, p.x - 45 + dir * 18 * fall, p.y - 55 + 30 * fall, 90, 90);
+    ctx.globalAlpha = 1;
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(dir * angle);
+    ctx.translate(-p.x, -p.y);
+    this.drawFighter(look, p.x, p.y, 0.9, -dir, 'reach', 0, 0, time * 0.2, false);
+    ctx.restore();
+    // The weapon flies out of his hand and spins to the ground.
+    const u = Math.min(1, t / 0.7);
+    const wx = p.x + dir * (14 + 46 * u);
+    const wy = p.y - 30 + 46 * u * u - 34 * Math.sin(u * Math.PI);
+    this.drawHeld(p.held, wx, wy, t * 9 * dir, dir);
+  }
+
+  /** A red target on whatever landed the killing blow. */
+  private drawKillerMark(world: World, time: number) {
+    const k = world.killer;
+    if (!k) return;
+    const { ctx } = this;
+    const pulse = 1 + Math.sin(time * 8) * 0.08;
+    const r = (k.enemy ? Math.max(22, k.enemy.radius * 1.6) : 26) * pulse;
+    const cy = k.y - (k.enemy ? 14 * k.enemy.scale : 0);
+    ctx.strokeStyle = 'rgba(255,45,85,0.95)';
+    ctx.lineWidth = 3;
+    ctx.setLineDash([10, 6]);
+    ctx.beginPath();
+    ctx.ellipse(k.x, cy, r, r * 0.9, time * 0.8, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    // An arrow pointing down at it.
+    const ay = cy - r - 14 + Math.sin(time * 6) * 3;
+    ctx.fillStyle = '#ff2d55';
+    ctx.beginPath();
+    ctx.moveTo(k.x, ay + 10);
+    ctx.lineTo(k.x - 8, ay - 2);
+    ctx.lineTo(k.x + 8, ay - 2);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  /** Slow-motion look: cinema bars and a dark red tint. */
+  private drawDeathCam(world: World) {
+    const { ctx } = this;
+    const u = Math.min(1, world.deathT / 0.06);
+    ctx.fillStyle = `rgba(90,0,20,${0.22 * u})`;
+    ctx.fillRect(0, 0, this.w, this.h);
+    const bar = Math.round(this.h * 0.09 * u);
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(0, 0, this.w, bar);
+    ctx.fillRect(0, this.h - bar, this.w, bar);
   }
 
   /** Draws a melee weapon held at (x, y), pointing along angle `a`. */
@@ -1891,6 +2132,223 @@ export function figurePath(
     ctx.moveTo(shX + sw * 9 * s, shY + 10 * s);
     ctx.lineTo(shX, shY);
     ctx.lineTo(shX - sw * 9 * s, shY + 10 * s);
+  }
+}
+
+/** A costume colour; 'rainbow' cycles through every hue over time. */
+function paint(color: string, time: number, offset: number): string {
+  return color === 'rainbow' ? `hsl(${(time * 90 + offset) % 360},100%,72%)` : color;
+}
+
+/** The costume's hat, mask or crown on a head at (hx, hy). */
+function drawHat(
+  ctx: CanvasRenderingContext2D,
+  look: CostumeDef,
+  hx: number,
+  hy: number,
+  face: number,
+  time: number,
+  body: string,
+  accent: string,
+) {
+  const eye = () => {
+    ctx.fillStyle = '#1a0f3d';
+    ctx.fillRect(hx + face * 3 - 1, hy - 1, 2.2, 3);
+  };
+  switch (look.hat) {
+    case 'bandana':
+      ctx.fillStyle = accent;
+      ctx.fillRect(hx - 7, hy - 4, 14, 3);
+      eye();
+      break;
+    case 'ninja':
+      // A dark hood with a slit for the eyes.
+      ctx.fillStyle = '#1d1d26';
+      ctx.beginPath();
+      ctx.arc(hx, hy, 7.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = body;
+      ctx.fillRect(hx - 6 + face * 1.5, hy - 2.2, 11, 3.4);
+      ctx.fillStyle = accent;
+      ctx.fillRect(hx - 7.5, hy - 5.5, 15, 2.4);
+      eye();
+      break;
+    case 'cowboy':
+      eye();
+      ctx.fillStyle = accent;
+      ctx.beginPath();
+      ctx.ellipse(hx, hy - 5.5, 14, 3.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(hx - 6.5, hy - 5);
+      ctx.lineTo(hx - 5.5, hy - 14);
+      ctx.quadraticCurveTo(hx, hy - 11, hx + 5.5, hy - 14);
+      ctx.lineTo(hx + 6.5, hy - 5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#3a2210';
+      ctx.fillRect(hx - 6.5, hy - 8, 13, 2);
+      break;
+    case 'pirate':
+      // Eyepatch, then a black tricorn with a white skull.
+      ctx.strokeStyle = '#111';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(hx - 7, hy - 4);
+      ctx.lineTo(hx + 7, hy + 1);
+      ctx.stroke();
+      ctx.fillStyle = '#111';
+      ctx.beginPath();
+      ctx.arc(hx + face * 3, hy, 2.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = accent;
+      ctx.beginPath();
+      ctx.moveTo(hx - 13, hy - 4);
+      ctx.quadraticCurveTo(hx - 8, hy - 9, hx - 6, hy - 14);
+      ctx.quadraticCurveTo(hx, hy - 17, hx + 6, hy - 14);
+      ctx.quadraticCurveTo(hx + 8, hy - 9, hx + 13, hy - 4);
+      ctx.quadraticCurveTo(hx, hy - 8, hx - 13, hy - 4);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(hx, hy - 10, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    case 'kasa':
+      eye();
+      ctx.fillStyle = accent;
+      ctx.beginPath();
+      ctx.moveTo(hx - 14, hy - 2);
+      ctx.lineTo(hx, hy - 12);
+      ctx.lineTo(hx + 14, hy - 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#8a6a2a';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      break;
+    case 'helmet': {
+      // A dome with a visor slit, and a plume streaming back.
+      const wave = Math.sin(time * 10) * 2;
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.moveTo(hx, hy - 8);
+      ctx.quadraticCurveTo(hx - face * 6, hy - 17, hx - face * 15, hy - 11 + wave);
+      ctx.stroke();
+      ctx.fillStyle = body;
+      ctx.beginPath();
+      ctx.arc(hx, hy, 8.2, Math.PI, 0);
+      ctx.lineTo(hx + 8.2, hy + 4);
+      ctx.lineTo(hx - 8.2, hy + 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(0,0,0,0.45)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.fillStyle = '#1a1f2e';
+      ctx.fillRect(hx - 1 + face * 1, hy - 1.5, 8 * face, 2.2);
+      break;
+    }
+    case 'wizard': {
+      eye();
+      const tip = Math.sin(time * 3) * 2;
+      ctx.fillStyle = accent;
+      ctx.beginPath();
+      ctx.moveTo(hx - 10, hy - 4);
+      ctx.quadraticCurveTo(hx - face * 2, hy - 14, hx - face * (8 + tip), hy - 27);
+      ctx.quadraticCurveTo(hx + face * 3, hy - 14, hx + 10, hy - 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(hx, hy - 4, 13, 2.8, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffe14d';
+      for (const [sx, sy] of [
+        [-3, -9],
+        [2, -14],
+        [-1, -19],
+      ] as const) {
+        ctx.beginPath();
+        ctx.arc(hx + sx * face, hy + sy, 1.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      break;
+    }
+    case 'visor':
+      // A glowing band across the eyes and a little antenna.
+      ctx.fillStyle = look.glow;
+      ctx.shadowColor = look.glow;
+      ctx.shadowBlur = 8;
+      ctx.fillRect(hx - 7.5, hy - 3, 15, 4);
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = body;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(hx - face * 3, hy - 6);
+      ctx.lineTo(hx - face * 6, hy - 14);
+      ctx.stroke();
+      ctx.fillStyle = accent;
+      ctx.beginPath();
+      ctx.arc(hx - face * 6, hy - 14, 2, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    case 'horns':
+      eye();
+      ctx.fillStyle = accent;
+      for (const side of [-1, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(hx + side * 3, hy - 5);
+        ctx.quadraticCurveTo(hx + side * 9, hy - 9, hx + side * 8, hy - 16);
+        ctx.quadraticCurveTo(hx + side * 6, hy - 9, hx + side * 6.5, hy - 3.5);
+        ctx.closePath();
+        ctx.fill();
+      }
+      break;
+    case 'halo':
+      eye();
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 2.5;
+      ctx.shadowColor = accent;
+      ctx.shadowBlur = 10;
+      ctx.beginPath();
+      ctx.ellipse(hx, hy - 13 + Math.sin(time * 3) * 1.2, 8, 2.6, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      break;
+    case 'fire':
+      // Hair of flickering flames.
+      for (let k = 0; k < 5; k++) {
+        const fx = hx + (k - 2) * 3.2;
+        const h = 9 + Math.sin(time * 18 + k * 1.7) * 3 + (k === 2 ? 4 : 0);
+        ctx.fillStyle = k % 2 ? '#ff5a1a' : '#ffb347';
+        ctx.beginPath();
+        ctx.moveTo(fx - 3, hy - 4);
+        ctx.quadraticCurveTo(fx - 2, hy - 4 - h * 0.6, fx - face * 2, hy - 4 - h);
+        ctx.quadraticCurveTo(fx + 2, hy - 4 - h * 0.5, fx + 3, hy - 4);
+        ctx.closePath();
+        ctx.fill();
+      }
+      eye();
+      break;
+    case 'crown':
+      eye();
+      ctx.fillStyle = accent;
+      ctx.beginPath();
+      ctx.moveTo(hx - 7.5, hy - 5);
+      ctx.lineTo(hx - 8, hy - 14);
+      ctx.lineTo(hx - 4, hy - 9);
+      ctx.lineTo(hx, hy - 16);
+      ctx.lineTo(hx + 4, hy - 9);
+      ctx.lineTo(hx + 8, hy - 14);
+      ctx.lineTo(hx + 7.5, hy - 5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#ff2d55';
+      ctx.beginPath();
+      ctx.arc(hx, hy - 8, 1.6, 0, Math.PI * 2);
+      ctx.fill();
+      break;
   }
 }
 

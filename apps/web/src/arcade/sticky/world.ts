@@ -351,6 +351,38 @@ export interface Player {
   deflectT: number;
 }
 
+/** What landed the killing blow, for the slow-motion death and the game-over screen. */
+export interface Killer {
+  /** e.g. "Slashed by a Samurai". */
+  cause: string;
+  color: string;
+  x: number;
+  y: number;
+  /** The enemy that did it, while it is still standing. */
+  enemy: Enemy | null;
+}
+
+/** How each enemy kind finishes the fighter off, up close and from range. */
+const DEATH_CAUSE: Record<EnemyKind, { melee: string; shot?: string }> = {
+  grunt: { melee: 'Beaten by a Grunt' },
+  runner: { melee: 'Caught by a Runner' },
+  brute: { melee: 'Crushed by a Brute' },
+  spitter: { melee: 'Mauled by a Spitter', shot: 'Spat on by a Spitter' },
+  bomber: { melee: 'Blown up by a Bomber' },
+  zombie: { melee: 'Bitten by a Zombie' },
+  soldier: { melee: 'Beaten by a Soldier', shot: 'Shot by a Soldier' },
+  samurai: { melee: 'Slashed by a Samurai' },
+  tank: { melee: 'Run over by a Tank', shot: 'Blown up by a Tank shell' },
+  boss: { melee: 'Crushed by the Boss' },
+};
+
+/** The enemy kind behind each kind of enemy shot. */
+const SHOOTER: Partial<Record<ProjectileKind, EnemyKind>> = {
+  spit: 'spitter',
+  shot: 'soldier',
+  shell: 'tank',
+};
+
 // ── Random numbers ───────────────────────────────────────────────────────────
 
 export function mulberry32(seed: number): () => number {
@@ -381,6 +413,8 @@ export interface WorldOptions {
   starter?: WeaponId;
   /** Level-up boosts the run starts with, e.g. a barrier from the Forge's Aegis. */
   boosts?: StatId[];
+  /** Skills bought in the Armory: the run starts with each, at its level. */
+  loadout?: { id: WeaponId; level: number }[];
 }
 
 export class World {
@@ -395,6 +429,12 @@ export class World {
   kills = 0;
   gold = 0;
   dead = false;
+  /** What killed the fighter (set on the fatal hit). */
+  killer: Killer | null = null;
+  /** Seconds of the slow-motion fall since the fatal hit (world time, not real time). */
+  deathT = 0;
+  /** Which way the body falls: away from the killer. */
+  deathDir = 1;
   reviveAvailable: boolean;
   revived = false;
   readonly statLevels = {} as Record<StatId, number>;
@@ -506,6 +546,14 @@ export class World {
       options.starter && STARTERS.includes(options.starter) ? options.starter : 'blade';
     this.weapons.push({ id: starter, level: 1, timer: 0.4, alt: 0 });
     this.player.held = starter;
+    for (const [i, { id, level }] of (options.loadout ?? []).entries()) {
+      if (!WEAPONS[id]) continue;
+      const lv = Math.max(1, Math.min(MAX_WEAPON_LEVEL, Math.floor(level)));
+      const have = this.weapons.find((x) => x.id === id);
+      if (have) have.level = Math.max(have.level, lv);
+      // Staggered so a big loadout doesn't all fire on the first frame.
+      else this.weapons.push({ id, level: lv, timer: 0.6 + i * 0.2, alt: 0 });
+    }
     this.gridHead.fill(-1);
   }
 
@@ -649,7 +697,15 @@ export class World {
     this.addLabel(q.x, q.y - 10, 'Reflect', '#bff6ff');
   }
 
-  hurtPlayer(amount: number) {
+  /**
+   * Damages the fighter. `by` is the enemy that hit (in melee, or the source of a shot), and
+   * `shot` the kind of shot, so a fatal hit can say what killed them.
+   */
+  hurtPlayer(
+    amount: number,
+    by?: { kind: EnemyKind; x: number; y: number; enemy?: Enemy | null },
+    shot = false,
+  ) {
     const p = this.player;
     if (p.inv > 0 || this.dead) return;
     if (this.stats.dodge > 0 && this.rng() < this.stats.dodge) {
@@ -688,7 +744,50 @@ export class World {
     }
     p.hp = 0;
     this.dead = true;
+    this.deathT = 0;
+    if (by) {
+      const def = DEATH_CAUSE[by.kind];
+      this.killer = {
+        cause: (shot ? def.shot : undefined) ?? def.melee,
+        color: ENEMIES[by.kind].color,
+        x: by.x,
+        y: by.y,
+        enemy: by.enemy ?? null,
+      };
+      this.deathDir = p.x >= by.x ? 1 : -1;
+    } else {
+      this.killer = {
+        cause: 'Overwhelmed by the horde',
+        color: '#ff4fa3',
+        x: p.x,
+        y: p.y,
+        enemy: null,
+      };
+    }
     this.burst(p.x, p.y - 18, '#ffffff', 40);
+  }
+
+  /**
+   * After the fatal hit the fight plays on in slow motion (the caller passes a small `dt`):
+   * the killer's blow finishes, the horde closes in and the body falls. Nothing new spawns
+   * and the fighter's skills stop.
+   */
+  stepDeath(dt = STEP): void {
+    if (!this.dead) return;
+    this.deathT += dt;
+    this.buildGrid();
+    this.updateEnemies(dt);
+    this.updateProjectiles(dt);
+    this.sweepDead();
+    this.updateEffects(dt);
+    const k = this.killer;
+    if (k?.enemy) {
+      if (k.enemy.dead) k.enemy = null;
+      else {
+        k.x = k.enemy.x;
+        k.y = k.enemy.y;
+      }
+    }
   }
 
   // ── Spatial grid ───────────────────────────────────────────────────────────
@@ -1062,7 +1161,7 @@ export class World {
       if (d < e.radius + PLAYER_R && e.atk <= 0 && e.spawnT <= 0 && !stunned) {
         e.atk = 0.8;
         if (e.kind === 'bomber') {
-          this.hurtPlayer(e.damage);
+          this.hurtPlayer(e.damage, { kind: e.kind, x: e.x, y: e.y });
           this.addFx('blast', e.x, e.y, 0, 70, 0.4, '#ff7a1a');
           this.burst(e.x, e.y - 10, '#ffb347', 16);
           e.hp = 0;
@@ -1070,7 +1169,7 @@ export class World {
           this.kills++;
           this.dropGem(e.x, e.y, e.def.xp);
         } else {
-          this.hurtPlayer(e.damage);
+          this.hurtPlayer(e.damage, { kind: e.kind, x: e.x, y: e.y, enemy: e });
         }
       }
     }
@@ -2123,14 +2222,15 @@ export class World {
         // A tank shell bursts where it lands, hurting the player if close.
         this.addFx('blast', p.x, p.y + 16, 0, p.blast, 0.45, '#ff8a3d');
         this.burst(p.x, p.y, '#ffb347', 12);
-        if (Math.hypot(p.x - pl.x, p.y + 16 - pl.y) < p.blast + PLAYER_R) this.hurtPlayer(p.damage);
+        if (Math.hypot(p.x - pl.x, p.y + 16 - pl.y) < p.blast + PLAYER_R)
+          this.hurtPlayer(p.damage, { kind: 'tank', x: p.x, y: p.y }, true);
         remove = true;
       } else if (!remove && isEnemyShot(p.kind)) {
         if (Math.hypot(p.x - pl.x, p.y - (pl.y - 16)) < PLAYER_R + p.radius + 4) {
           if (pl.inv <= 0 && this.stats.reflect > 0 && this.rng() < this.stats.reflect) {
             this.reflectShot(p);
           } else {
-            this.hurtPlayer(p.damage);
+            this.hurtPlayer(p.damage, { kind: SHOOTER[p.kind] ?? 'spitter', x: p.x, y: p.y }, true);
             remove = true;
           }
         }

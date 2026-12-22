@@ -2,6 +2,11 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   BOOSTERS,
   CATEGORY_INFO,
+  COSTUMES,
+  COSTUME_IDS,
+  WEAPON_IDS,
+  armoryCost,
+  type CostumeId,
   DIFFICULTIES,
   DIFFICULTY_INFO,
   FORGE,
@@ -21,6 +26,7 @@ import {
   type WeaponId,
 } from '../../arcade/sticky/content';
 import { StickyGame, type StickyHud } from '../../arcade/sticky/StickyGame';
+import { StickyRenderer } from '../../arcade/sticky/render';
 import type { Choice } from '../../arcade/sticky/world';
 import {
   ArrowLeft,
@@ -30,13 +36,17 @@ import {
   Flame,
   Gift,
   Heart,
+  Check,
   Pause,
   Play,
+  Shirt,
+  Sword,
   ShieldPlus,
   Skull,
   Swords,
   Timer,
   Trophy,
+  Hammer,
 } from 'lucide-react';
 import { useApp } from '../../state/appStore';
 import { GameLogo } from '../components/GameLogo';
@@ -299,18 +309,14 @@ function Forge({
   hud: StickyHud;
   onBuy: (id: (typeof FORGE_IDS)[number]) => void;
 }) {
+  const complete = FORGE_IDS.every((id) => hud.save.forge[id] >= FORGE[id].max);
   return (
     <div className="w-full">
-      <div className="mb-2 flex items-center justify-between">
-        <h2 className="font-display text-lg font-bold text-[#ffd84d]">The Forge</h2>
-        <span
-          className="flex items-center gap-1 rounded-full bg-black/40 px-3 py-0.5 text-sm font-extrabold text-[#ffd84d]"
-          data-testid="sticky-bank"
-        >
-          <CoinIcon />
-          {hud.save.gold}
-        </span>
-      </div>
+      {complete ? (
+        <p className="mb-2 rounded-xl border border-[#7dffb2]/40 bg-[#7dffb2]/10 p-2 text-xs font-bold text-[#7dffb2]">
+          The Forge is complete! Spend your gold in the Armory and the Wardrobe.
+        </p>
+      ) : null}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
         {FORGE_IDS.map((id) => {
           const def = FORGE[id];
@@ -361,6 +367,245 @@ function Forge({
           );
         })}
       </div>
+    </div>
+  );
+}
+
+/** Skills in the Armory: priciest (rarest) first. */
+const ARMORY_ORDER = [...WEAPON_IDS].sort(
+  (a, b) =>
+    RARITIES.indexOf(WEAPONS[b].rarity) - RARITIES.indexOf(WEAPONS[a].rarity) ||
+    WEAPONS[a].name.localeCompare(WEAPONS[b].name),
+);
+
+/** Buy skills and weapons for the start of every run, and raise their starting level. */
+function Armory({
+  hud,
+  onUpgrade,
+  onToggle,
+}: {
+  hud: StickyHud;
+  onUpgrade: (id: WeaponId) => void;
+  onToggle: (id: WeaponId) => void;
+}) {
+  const owned = ARMORY_ORDER.filter((id) => (hud.save.armory[id] ?? 0) > 0);
+  const taking = owned.filter((id) => !hud.save.benched.includes(id));
+  return (
+    <div className="w-full">
+      <p className="mb-2 text-left text-xs text-white/65">
+        Every skill you buy here is yours from the first second of every run, at the level you
+        upgraded it to.{' '}
+        <span className="font-bold text-white" data-testid="sticky-armory-count">
+          {taking.length} of {owned.length}
+        </span>{' '}
+        bought skills going into fights.
+      </p>
+      <div className="grid max-h-[46vh] grid-cols-1 gap-1.5 overflow-y-auto pr-1">
+        {ARMORY_ORDER.map((id) => {
+          const def = WEAPONS[id];
+          const level = hud.save.armory[id] ?? 0;
+          const maxed = level >= MAX_WEAPON_LEVEL;
+          const cost = armoryCost(id, level);
+          const afford = hud.save.gold >= cost;
+          const benched = hud.save.benched.includes(id);
+          const color = RARITY_INFO[def.rarity].color;
+          return (
+            <div
+              key={id}
+              className={`flex items-center gap-2 rounded-xl border bg-white/5 p-1.5 text-left ${level > 0 && benched ? 'opacity-55' : ''}`}
+              style={{ borderColor: `${color}${level > 0 ? 'aa' : '44'}` }}
+              data-testid="sticky-armory-item"
+            >
+              <span
+                className="grid h-9 w-9 shrink-0 place-items-center rounded-lg"
+                style={{ background: `${color}2e`, color }}
+              >
+                <GameIcon name={def.icon} className="h-5 w-5" />
+              </span>
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="truncate text-sm font-extrabold text-white">{def.name}</span>
+                <span className="mt-0.5 flex items-center gap-1.5">
+                  <RarityBadge rarity={def.rarity} small />
+                  <span className="flex gap-0.5" aria-label={`Starting level ${level}`}>
+                    {Array.from({ length: MAX_WEAPON_LEVEL }, (_, i) => (
+                      <span
+                        key={i}
+                        className="h-1.5 w-3 rounded-sm"
+                        style={{ background: i < level ? color : 'rgba(255,255,255,0.15)' }}
+                      />
+                    ))}
+                  </span>
+                  <span className="hidden truncate text-[10px] text-white/50 sm:inline">
+                    {level > 0 ? `Starts at level ${level}` : def.blurb}
+                  </span>
+                </span>
+              </span>
+              {level > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => onToggle(id)}
+                  aria-pressed={!benched}
+                  aria-label={
+                    benched ? `Take ${def.name} into runs` : `Leave ${def.name} out of runs`
+                  }
+                  title={benched ? 'Left out of runs' : 'Going into runs'}
+                  className={`grid h-7 w-7 shrink-0 place-items-center rounded-full border ${benched ? 'border-white/25 text-white/40' : 'border-[#7dffb2] bg-[#7dffb2]/20 text-[#7dffb2]'}`}
+                >
+                  <Check className="h-4 w-4" aria-hidden="true" />
+                </button>
+              ) : null}
+              <button
+                type="button"
+                disabled={maxed || !afford}
+                onClick={() => onUpgrade(id)}
+                aria-label={level > 0 ? `Upgrade ${def.name}` : `Buy ${def.name}`}
+                className={`flex min-w-[4.6rem] shrink-0 flex-col items-center rounded-lg px-1.5 py-1 text-[10px] font-black uppercase disabled:opacity-60 ${maxed ? 'text-[#7dffb2]' : afford ? 'bg-[#ffd84d]/15 text-[#ffd84d] enabled:hover:bg-[#ffd84d]/25' : 'text-white/45'}`}
+              >
+                {maxed ? (
+                  'Maxed'
+                ) : (
+                  <>
+                    <span>{level > 0 ? `Lv ${level + 1}` : 'Buy'}</span>
+                    <span className="flex items-center gap-0.5 text-xs">
+                      <CoinIcon className="h-3 w-3" />
+                      {cost}
+                    </span>
+                  </>
+                )}
+              </button>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/** A costume on a little animated fighter, drawn with the game's own renderer. */
+function CostumePreview({ id, held }: { id: CostumeId; held: WeaponId }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const canvas = ref.current;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx) return;
+    const r = new StickyRenderer(ctx);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = canvas.clientWidth || 64;
+    const h = canvas.clientHeight || 76;
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    r.resize(w, h, dpr);
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    let raf = 0;
+    const start = performance.now();
+    const draw = (now: number) => {
+      r.drawPortrait(COSTUMES[id], held, (now - start) / 1000);
+      if (!reduce) raf = requestAnimationFrame(draw);
+    };
+    raf = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(raf);
+  }, [id, held]);
+  return <canvas ref={ref} className="h-[76px] w-16" aria-hidden="true" />;
+}
+
+/** Costumes for the fighter: buy once, wear any time. */
+function Wardrobe({ hud, onWear }: { hud: StickyHud; onWear: (id: CostumeId) => void }) {
+  return (
+    <div className="grid w-full grid-cols-3 gap-1.5 sm:grid-cols-5">
+      {COSTUME_IDS.map((id) => {
+        const def = COSTUMES[id];
+        const owned = hud.save.costumes.includes(id);
+        const wearing = hud.save.costume === id;
+        const afford = hud.save.gold >= def.cost;
+        const color = RARITY_INFO[def.rarity].color;
+        return (
+          <button
+            key={id}
+            type="button"
+            disabled={!owned && !afford}
+            onClick={() => onWear(id)}
+            aria-pressed={wearing}
+            aria-label={owned ? `Wear ${def.name}` : `Buy ${def.name} costume`}
+            title={def.blurb}
+            className={`flex flex-col items-center gap-0.5 rounded-xl border-2 bg-white/5 p-1.5 transition-colors enabled:hover:bg-white/10 ${!owned && !afford ? 'opacity-50' : ''}`}
+            style={{
+              borderColor: wearing ? '#7dffb2' : `${color}66`,
+              boxShadow: wearing ? '0 0 14px rgba(125,255,178,0.35)' : undefined,
+            }}
+            data-testid="sticky-costume"
+          >
+            <CostumePreview id={id} held={hud.save.starter} />
+            <span className="text-center text-[11px] leading-tight font-extrabold text-white">
+              {def.name}
+            </span>
+            <RarityBadge rarity={def.rarity} small />
+            <span
+              className={`flex items-center gap-0.5 text-[11px] font-black ${wearing ? 'text-[#7dffb2]' : owned ? 'text-white/70' : afford ? 'text-[#ffd84d]' : 'text-white/45'}`}
+            >
+              {wearing ? (
+                'Wearing'
+              ) : owned ? (
+                'Wear'
+              ) : (
+                <>
+                  <CoinIcon className="h-3 w-3" />
+                  {def.cost}
+                </>
+              )}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+type ShopTab = 'forge' | 'armory' | 'wardrobe';
+
+/** Where gold is spent between runs: Forge upgrades, Armory skills and Wardrobe costumes. */
+function Shop({ hud, game }: { hud: StickyHud; game: () => StickyGame | null }) {
+  const forgeDone = FORGE_IDS.every((id) => hud.save.forge[id] >= FORGE[id].max);
+  const [tab, setTab] = useState<ShopTab>(forgeDone ? 'armory' : 'forge');
+  const tabs: { id: ShopTab; label: string; icon: typeof Swords }[] = [
+    { id: 'forge', label: 'Forge', icon: Hammer },
+    { id: 'armory', label: 'Armory', icon: Sword },
+    { id: 'wardrobe', label: 'Wardrobe', icon: Shirt },
+  ];
+  return (
+    <div className="w-full" data-testid="sticky-shop">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <div className="flex gap-1 rounded-full bg-black/40 p-1" role="tablist">
+          {tabs.map(({ id, label, icon: Icon }) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={tab === id}
+              onClick={() => setTab(id)}
+              className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-black sm:text-sm ${tab === id ? 'bg-[#ffd84d] text-[#3a2400]' : 'text-white/70 hover:text-white'}`}
+            >
+              <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+              {label}
+            </button>
+          ))}
+        </div>
+        <span
+          className="flex items-center gap-1 rounded-full bg-black/40 px-3 py-0.5 text-sm font-extrabold text-[#ffd84d]"
+          data-testid="sticky-bank"
+        >
+          <CoinIcon />
+          {hud.save.gold}
+        </span>
+      </div>
+      {tab === 'forge' ? <Forge hud={hud} onBuy={(id) => game()?.buy(id)} /> : null}
+      {tab === 'armory' ? (
+        <Armory
+          hud={hud}
+          onUpgrade={(id) => game()?.upgradeSkill(id)}
+          onToggle={(id) => game()?.toggleSkill(id)}
+        />
+      ) : null}
+      {tab === 'wardrobe' ? <Wardrobe hud={hud} onWear={(id) => game()?.wear(id)} /> : null}
     </div>
   );
 }
@@ -597,7 +842,7 @@ export default function StickyScreen() {
   }, [hud]);
 
   const game = () => gameRef.current;
-  const inRun = hud && hud.phase !== 'ready' && hud.phase !== 'over';
+  const inRun = hud && hud.phase !== 'ready' && hud.phase !== 'over' && hud.phase !== 'dying';
 
   const askQuit = () => {
     const g = game();
@@ -777,6 +1022,29 @@ export default function StickyScreen() {
         </button>
       ) : null}
 
+      {hud?.phase === 'dying' ? (
+        <div
+          className="safe-area pointer-events-none absolute inset-x-0 top-[12%] z-20 flex flex-col items-center gap-1 text-center"
+          data-testid="sticky-dying"
+        >
+          <div className="sticky-ko font-display text-7xl font-black text-white drop-shadow-[0_0_24px_rgba(255,45,85,0.9)] sm:text-8xl">
+            K.O.
+          </div>
+          <div
+            className="sticky-ko-cause rounded-full bg-black/60 px-4 py-1 font-display text-lg font-extrabold sm:text-2xl"
+            style={{ color: hud.killerColor }}
+            data-testid="sticky-killer-live"
+          >
+            {hud.killer}
+          </div>
+        </div>
+      ) : null}
+      {hud?.phase === 'dying' ? (
+        <div className="pointer-events-none absolute inset-x-0 bottom-[3%] z-20 text-center text-xs font-black tracking-[0.5em] text-white/70 uppercase">
+          Slow motion
+        </div>
+      ) : null}
+
       {hud?.phase === 'ready' ? (
         <Overlay>
           <GameLogo id="sticky-fight" className="h-16 w-16 drop-shadow-xl" />
@@ -820,7 +1088,7 @@ export default function StickyScreen() {
               </span>
             ))}
           </div>
-          <Forge hud={hud} onBuy={(id) => game()?.buy(id)} />
+          <Shop hud={hud} game={game} />
           <button
             type="button"
             className="text-sm text-white/60 underline"
@@ -1052,6 +1320,16 @@ export default function StickyScreen() {
           <h2 className="font-display text-4xl font-black text-white">
             {hud.newBest ? 'New record!' : 'You fell!'}
           </h2>
+          {hud.killer ? (
+            <p
+              className="-mt-2 flex items-center gap-1.5 text-sm font-bold"
+              style={{ color: hud.killerColor }}
+              data-testid="sticky-killer"
+            >
+              <Skull className="h-4 w-4" aria-hidden="true" />
+              {hud.killer}
+            </p>
+          ) : null}
           <div className="grid w-full grid-cols-2 gap-2 sm:grid-cols-4">
             {[
               ['Survived', formatTime(hud.time)],
@@ -1079,7 +1357,7 @@ export default function StickyScreen() {
           <GlowButton onClick={() => game()?.start()} autoFocus={!touch}>
             Fight again
           </GlowButton>
-          <Forge hud={hud} onBuy={(id) => game()?.buy(id)} />
+          <Shop hud={hud} game={game} />
           <button
             type="button"
             className="text-sm text-white/60 underline"

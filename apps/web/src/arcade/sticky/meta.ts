@@ -1,10 +1,16 @@
 import {
+  COSTUMES,
+  COSTUME_IDS,
   DIFFICULTIES,
   FORGE,
   FORGE_IDS,
+  MAX_WEAPON_LEVEL,
   STARTERS,
+  WEAPON_IDS,
+  armoryCost,
   baseStats,
   forgeCost,
+  type CostumeId,
   type Difficulty,
   type ForgeId,
   type PlayerStats,
@@ -25,6 +31,13 @@ export interface StickySave {
   /** The melee weapon runs start with. */
   starter: WeaponId;
   best: Record<Difficulty, Best>;
+  /** Costumes bought in the Wardrobe, and the one being worn. */
+  costumes: CostumeId[];
+  costume: CostumeId;
+  /** Armory: the level each bought skill starts every run at. */
+  armory: Partial<Record<WeaponId, number>>;
+  /** Bought skills the player chose to leave out of their runs. */
+  benched: WeaponId[];
 }
 
 const KEY = 'sticky.save';
@@ -34,7 +47,17 @@ export function emptySave(): StickySave {
   for (const id of FORGE_IDS) forge[id] = 0;
   const best = {} as Record<Difficulty, Best>;
   for (const d of DIFFICULTIES) best[d] = { time: 0, kills: 0 };
-  return { gold: 0, forge, difficulty: 'normal', starter: 'blade', best };
+  return {
+    gold: 0,
+    forge,
+    difficulty: 'normal',
+    starter: 'blade',
+    best,
+    costumes: ['classic'],
+    costume: 'classic',
+    armory: {},
+    benched: [],
+  };
 }
 
 export function loadSave(storage: Pick<Storage, 'getItem'> | null = safeStorage()): StickySave {
@@ -60,6 +83,17 @@ export function loadSave(storage: Pick<Storage, 'getItem'> | null = safeStorage(
       const level = Math.floor(Number(data.forge?.[id]) || 0);
       save.forge[id] = Math.max(0, Math.min(FORGE[id].max, level));
     }
+    if (Array.isArray(data.costumes))
+      for (const id of data.costumes)
+        if (COSTUME_IDS.includes(id) && !save.costumes.includes(id)) save.costumes.push(id);
+    if (save.costumes.includes(data.costume as CostumeId)) save.costume = data.costume as CostumeId;
+    for (const id of WEAPON_IDS) {
+      const level = Math.floor(Number(data.armory?.[id]) || 0);
+      if (level > 0) save.armory[id] = Math.min(MAX_WEAPON_LEVEL, level);
+    }
+    if (Array.isArray(data.benched))
+      for (const id of data.benched)
+        if (save.armory[id] && !save.benched.includes(id)) save.benched.push(id);
   } catch {
     // A damaged save just starts fresh.
   }
@@ -86,6 +120,57 @@ export function buyForge(save: StickySave, id: ForgeId): boolean {
   save.gold -= cost;
   save.forge[id] = level + 1;
   return true;
+}
+
+/** True once every Forge upgrade is at its max level. */
+export function forgeComplete(save: StickySave): boolean {
+  return FORGE_IDS.every((id) => save.forge[id] >= FORGE[id].max);
+}
+
+/**
+ * Wears a costume: one already owned is just put on; a new one is bought first if there is
+ * enough gold. Returns true if the fighter is now wearing it.
+ */
+export function wearCostume(save: StickySave, id: CostumeId): boolean {
+  if (!COSTUME_IDS.includes(id)) return false;
+  if (!save.costumes.includes(id)) {
+    const cost = COSTUMES[id].cost;
+    if (save.gold < cost) return false;
+    save.gold -= cost;
+    save.costumes.push(id);
+  }
+  save.costume = id;
+  return true;
+}
+
+/** Buys a skill in the Armory, or raises its starting level. Returns true on success. */
+export function buyArmory(save: StickySave, id: WeaponId): boolean {
+  if (!WEAPON_IDS.includes(id)) return false;
+  const level = save.armory[id] ?? 0;
+  if (level >= MAX_WEAPON_LEVEL) return false;
+  const cost = armoryCost(id, level);
+  if (save.gold < cost) return false;
+  save.gold -= cost;
+  save.armory[id] = level + 1;
+  return true;
+}
+
+/** Takes a bought skill out of runs, or puts it back in. */
+export function toggleBench(save: StickySave, id: WeaponId): void {
+  if (!save.armory[id]) return;
+  const i = save.benched.indexOf(id);
+  if (i === -1) save.benched.push(id);
+  else save.benched.splice(i, 1);
+}
+
+/** The skills a run starts with from the Armory, at their bought levels. */
+export function loadout(save: StickySave): { id: WeaponId; level: number }[] {
+  const out: { id: WeaponId; level: number }[] = [];
+  for (const id of WEAPON_IDS) {
+    const level = save.armory[id] ?? 0;
+    if (level > 0 && !save.benched.includes(id)) out.push({ id, level });
+  }
+  return out;
 }
 
 /** Starting stats for a run, with every Forge upgrade applied. */
