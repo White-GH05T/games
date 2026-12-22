@@ -67,10 +67,13 @@ export class StickyRenderer {
     this.drawChests(world, time);
     this.drawShadows(world, left - 60, top - 60, right + 60, bottom + 120);
     this.drawEnemies(world, left - 60, top - 20, right + 60, bottom + 140, hi);
+    this.drawStatus(world, left - 60, top - 20, right + 60, bottom + 140, time);
     this.drawPlayer(world, time);
     this.drawDefence(world, time);
+    this.drawBeams(world, time, hi);
     this.drawOrbs(world, hi);
     this.drawProjectiles(world, left - 40, top - 40, right + 40, bottom + 40, hi);
+    this.drawMeteors(world, hi);
     this.drawFx(world, hi);
     this.drawParticles(world, left, top, right, bottom, hi);
     this.drawTexts(world, hi);
@@ -413,9 +416,194 @@ export class StickyRenderer {
 
   // ── Weapons and effects ────────────────────────────────────────────────────
 
+  /** Frozen enemies sit in a block of ice; stunned ones have stars circling their heads. */
+  private drawStatus(world: World, l: number, t: number, r: number, b: number, time: number) {
+    const { ctx } = this;
+    ctx.beginPath();
+    let ice = false;
+    for (let i = 0; i < world.enemyCount; i++) {
+      const e = world.enemies[i]!;
+      if (e.dead || e.stun <= 0 || !e.frozen) continue;
+      if (e.x < l || e.x > r || e.y < t || e.y > b) continue;
+      const s = e.scale;
+      ctx.roundRect(e.x - 15 * s, e.y - 48 * s, 30 * s, 50 * s, 6 * s);
+      ice = true;
+    }
+    if (ice) {
+      ctx.fillStyle = 'rgba(150,225,255,0.32)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(220,248,255,0.85)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#ffe36b';
+    ctx.beginPath();
+    for (let i = 0; i < world.enemyCount; i++) {
+      const e = world.enemies[i]!;
+      if (e.dead || e.stun <= 0 || e.frozen) continue;
+      if (e.x < l || e.x > r || e.y < t || e.y > b) continue;
+      const s = e.scale;
+      for (let k = 0; k < 3; k++) {
+        const a = time * 6 + (k * Math.PI * 2) / 3;
+        const sx = e.x + Math.cos(a) * 11 * s;
+        const sy = e.y - 50 * s + Math.sin(a) * 3.5 * s;
+        ctx.moveTo(sx + 3, sy);
+        ctx.arc(sx, sy, 3, 0, Math.PI * 2);
+      }
+    }
+    ctx.fill();
+  }
+
+  /** Prism Beam: rainbow lasers turning around the player. */
+  private drawBeams(world: World, time: number, hi: boolean) {
+    if (world.beams.length === 0) return;
+    const { ctx } = this;
+    const p = world.player;
+    const cx = p.x;
+    const cy = p.y - 16;
+    const len = world.beamLength;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.globalCompositeOperation = 'lighter';
+    world.beams.forEach((a, k) => {
+      const ex = cx + Math.cos(a) * len;
+      const ey = cy + Math.sin(a) * len;
+      const hue = (time * 140 + k * 70) % 360;
+      const g = ctx.createLinearGradient(cx, cy, ex, ey);
+      g.addColorStop(0, `hsla(${hue},100%,70%,0.95)`);
+      g.addColorStop(0.5, `hsla(${(hue + 60) % 360},100%,65%,0.8)`);
+      g.addColorStop(1, `hsla(${(hue + 120) % 360},100%,60%,0)`);
+      if (hi) {
+        ctx.strokeStyle = g;
+        ctx.globalAlpha = 0.35;
+        ctx.lineWidth = 22;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(ex, ey);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = g;
+      ctx.lineWidth = 8;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(ex, ey);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + (ex - cx) * 0.8, cy + (ey - cy) * 0.8);
+      ctx.stroke();
+    });
+    // The prism itself: a small spinning crystal at the player's chest.
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.translate(cx, cy);
+    ctx.rotate(time * 2);
+    ctx.fillStyle = 'rgba(255,255,255,0.9)';
+    ctx.beginPath();
+    ctx.moveTo(0, -8);
+    ctx.lineTo(7, 0);
+    ctx.lineTo(0, 8);
+    ctx.lineTo(-7, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  /** Meteor Storm: each meteor streaks down from the sky toward its marked spot. */
+  private drawMeteors(world: World, hi: boolean) {
+    const { ctx } = this;
+    for (const m of world.meteors) {
+      const u = 1 - m.t / m.max;
+      const mx = m.x + 160 * (1 - u);
+      const my = m.y - 520 * (1 - u) - 10;
+      const g = this.glow('#ff7a2e');
+      ctx.drawImage(g, mx - 34, my - 34, 68, 68);
+      if (hi) {
+        ctx.strokeStyle = 'rgba(255,170,80,0.45)';
+        ctx.lineWidth = 12;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(mx + 70, my - 220);
+        ctx.lineTo(mx, my);
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#fff1c2';
+      ctx.beginPath();
+      ctx.arc(mx, my, 9, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
   private drawAuraAndVortices(world: World, time: number) {
     const { ctx } = this;
     const p = world.player;
+    if (world.warpRadius > 0) {
+      // Time Warp: a slow golden clock face around the player.
+      const r = world.warpRadius;
+      const cy = p.y - 10;
+      const g = ctx.createRadialGradient(p.x, cy, r * 0.3, p.x, cy, r);
+      g.addColorStop(0, 'rgba(255,216,77,0)');
+      g.addColorStop(0.85, 'rgba(255,216,77,0.08)');
+      g.addColorStop(1, 'rgba(255,216,77,0.16)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.ellipse(p.x, cy, r, r * 0.8, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,224,120,0.55)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.beginPath();
+      for (let k = 0; k < 12; k++) {
+        const a = (k / 12) * Math.PI * 2;
+        const c = Math.cos(a);
+        const sn = Math.sin(a);
+        ctx.moveTo(p.x + c * r * 0.9, cy + sn * r * 0.8 * 0.9);
+        ctx.lineTo(p.x + c * r, cy + sn * r * 0.8);
+      }
+      ctx.stroke();
+      // Clock hands, turning slowly.
+      ctx.strokeStyle = 'rgba(255,224,120,0.35)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      for (const [speed, len] of [
+        [0.5, 0.75],
+        [0.06, 0.5],
+      ] as const) {
+        const a = time * speed - Math.PI / 2;
+        ctx.moveTo(p.x, cy);
+        ctx.lineTo(p.x + Math.cos(a) * r * len, cy + Math.sin(a) * r * 0.8 * len);
+      }
+      ctx.stroke();
+    }
+    for (const b of world.burns) {
+      const fade = Math.min(1, b.life / 0.5);
+      const flick = 0.85 + Math.sin(time * 13 + b.x) * 0.15;
+      const g = ctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, b.radius);
+      g.addColorStop(0, `rgba(255,200,90,${0.45 * fade * flick})`);
+      g.addColorStop(0.6, `rgba(255,90,30,${0.3 * fade})`);
+      g.addColorStop(1, 'rgba(255,60,20,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.ellipse(b.x, b.y, b.radius, b.radius * 0.6, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    for (const m of world.meteors) {
+      // Where the meteor will land: a red target that tightens as it falls.
+      const u = 1 - m.t / m.max;
+      ctx.strokeStyle = `rgba(255,90,50,${0.35 + 0.5 * u})`;
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([8, 8]);
+      ctx.beginPath();
+      ctx.ellipse(m.x, m.y, m.radius, m.radius * 0.6, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = `rgba(255,90,50,${0.12 + 0.18 * u})`;
+      ctx.beginPath();
+      ctx.ellipse(m.x, m.y, m.radius * u, m.radius * 0.6 * u, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
     if (world.auraRadius > 0) {
       const r = world.auraRadius;
       const g = ctx.createRadialGradient(p.x, p.y - 10, r * 0.2, p.x, p.y - 10, r);
@@ -538,6 +726,28 @@ export class StickyRenderer {
           ctx.fill();
           break;
         }
+        case 'phantom': {
+          // A ghostly sword, point first.
+          if (hi) {
+            const g = this.glow(p.color);
+            ctx.drawImage(g, p.x - ux * 12 - 22, p.y - uy * 12 - 22, 44, 44);
+          }
+          ctx.strokeStyle = 'rgba(235,230,255,0.95)';
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.moveTo(p.x - ux * 22, p.y - uy * 22);
+          ctx.lineTo(p.x + ux * 8, p.y + uy * 8);
+          ctx.stroke();
+          ctx.strokeStyle = p.color;
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(p.x - ux * 16 - uy * 7, p.y - uy * 16 + ux * 7);
+          ctx.lineTo(p.x - ux * 16 + uy * 7, p.y - uy * 16 - ux * 7);
+          ctx.moveTo(p.x - ux * 16, p.y - uy * 16);
+          ctx.lineTo(p.x - ux * 26, p.y - uy * 26);
+          ctx.stroke();
+          break;
+        }
         case 'spit': {
           const g = this.glow('#2ee6a6');
           ctx.drawImage(g, p.x - 16, p.y - 16, 32, 32);
@@ -657,6 +867,59 @@ export class StickyRenderer {
           ctx.beginPath();
           ctx.ellipse(f.x, f.y, r, r * 0.75, 0, 0, Math.PI * 2);
           ctx.stroke();
+          break;
+        }
+        case 'quake': {
+          // A shockwave with cracks running out from the impact.
+          const r = f.radius * (0.2 + 0.8 * Math.sqrt(u));
+          ctx.globalAlpha = (1 - u) * 0.25;
+          ctx.fillStyle = f.color;
+          ctx.beginPath();
+          ctx.ellipse(f.x, f.y, r, r * 0.6, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.globalAlpha = 1 - u;
+          ctx.strokeStyle = f.color;
+          ctx.lineWidth = 6 * (1 - u) + 2;
+          ctx.stroke();
+          ctx.strokeStyle = '#c9a26b';
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          for (let k = 0; k < 9; k++) {
+            const a = f.angle + (k / 9) * Math.PI * 2;
+            const len = f.radius * (0.55 + ((k * 37) % 10) / 22);
+            const bend = a + (((k * 53) % 7) - 3) * 0.06;
+            ctx.moveTo(f.x + Math.cos(a) * 14, f.y + Math.sin(a) * 8);
+            ctx.lineTo(f.x + Math.cos(bend) * len * 0.5, f.y + Math.sin(bend) * len * 0.3);
+            ctx.lineTo(f.x + Math.cos(a) * len, f.y + Math.sin(a) * len * 0.6);
+          }
+          ctx.stroke();
+          break;
+        }
+        case 'ice': {
+          // Ice crystals bursting up out of the ground.
+          const grow = Math.min(1, u * 4);
+          ctx.globalAlpha = 1 - u * u;
+          ctx.fillStyle = 'rgba(160,230,255,0.25)';
+          ctx.beginPath();
+          ctx.ellipse(f.x, f.y, f.radius, f.radius * 0.6, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = 'rgba(210,245,255,0.8)';
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 1.5;
+          for (let k = 0; k < 10; k++) {
+            const a = f.angle + (k / 10) * Math.PI * 2;
+            const d = f.radius * (0.35 + ((k * 29) % 10) / 16);
+            const bx = f.x + Math.cos(a) * d;
+            const by = f.y + Math.sin(a) * d * 0.6;
+            const h = (22 + ((k * 17) % 18)) * grow;
+            ctx.beginPath();
+            ctx.moveTo(bx - 6, by);
+            ctx.lineTo(bx, by - h);
+            ctx.lineTo(bx + 6, by);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+          }
           break;
         }
         case 'ring': {

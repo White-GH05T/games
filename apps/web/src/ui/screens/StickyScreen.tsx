@@ -8,12 +8,14 @@ import {
   MAX_WEAPON_LEVEL,
   RARITIES,
   RARITY_INFO,
+  SKILL_TAG_INFO,
   STAT_BOOSTS,
   WEAPONS,
   forgeCost,
   weaponStats,
   type Difficulty,
   type Rarity,
+  type SkillTag,
   type WeaponId,
 } from '../../arcade/sticky/content';
 import { StickyGame, type StickyHud } from '../../arcade/sticky/StickyGame';
@@ -51,11 +53,29 @@ function upgradeText(id: WeaponId, level: number): string {
   const parts: string[] = [];
   if (b.damage > a.damage)
     parts.push(`+${Math.round(((b.damage - a.damage) / a.damage) * 100)}% damage`);
-  if (b.count > a.count) parts.push(`+${b.count - a.count} ${id === 'orbs' ? 'orb' : 'hit'}`);
+  const unit: Partial<Record<WeaponId, string>> = {
+    orbs: 'orb',
+    meteor: 'meteor',
+    iceprison: 'ice prison',
+    phantom: 'blade',
+    prism: 'beam',
+  };
+  if (b.count > a.count) parts.push(`+${b.count - a.count} ${unit[id] ?? 'hit'}`);
   if (b.cooldown < a.cooldown) parts.push('faster');
   if (b.area > a.area) parts.push('bigger');
   if (b.pierce > a.pierce && b.pierce < 50) parts.push('pierces more');
-  if (b.duration > a.duration && id === 'vortex') parts.push('lasts longer');
+  if (b.duration > a.duration) {
+    const longer: Partial<Record<WeaponId, string>> = {
+      vortex: 'lasts longer',
+      quake: 'stuns longer',
+      iceprison: 'freezes longer',
+      meteor: 'burns longer',
+    };
+    const text = longer[id];
+    if (text) parts.push(text);
+  }
+  if (id === 'timewarp' && b.speed < a.speed) parts.push('slows more');
+  if (id === 'prism' && b.speed > a.speed) parts.push('spins faster');
   return parts.join(', ') || 'Stronger.';
 }
 
@@ -68,6 +88,7 @@ function choiceView(c: Choice): {
   rarity: Rarity;
   text: string;
   isNew: boolean;
+  tags: SkillTag[];
 } {
   switch (c.type) {
     case 'weapon': {
@@ -81,6 +102,7 @@ function choiceView(c: Choice): {
         rarity: w.rarity,
         text: upgradeText(c.id, c.level),
         isNew: c.isNew,
+        tags: w.tags,
       };
     }
     case 'stat': {
@@ -93,6 +115,7 @@ function choiceView(c: Choice): {
         rarity: s.rarity,
         text: s.blurb,
         isNew: false,
+        tags: s.tags ?? [],
       };
     }
     case 'heal':
@@ -104,6 +127,7 @@ function choiceView(c: Choice): {
         rarity: 'normal',
         text: `Heal ${c.amount} health.`,
         isNew: false,
+        tags: [],
       };
     case 'gold':
       return {
@@ -114,6 +138,7 @@ function choiceView(c: Choice): {
         rarity: 'normal',
         text: `+${c.amount} gold.`,
         isNew: false,
+        tags: [],
       };
   }
 }
@@ -126,6 +151,21 @@ function RarityBadge({ rarity, small }: { rarity: Rarity; small?: boolean }) {
       className={`inline-flex items-center rounded-full border font-black tracking-wider uppercase ${small ? 'px-1.5 text-[9px]' : 'px-2 py-px text-[10px]'} ${rarity === 'legendary' ? 'rarity-legendary' : ''}`}
       style={{ color: info.color, borderColor: `${info.color}99`, background: `${info.color}1f` }}
       data-testid="sticky-rarity"
+    >
+      {info.label}
+    </span>
+  );
+}
+
+/** What a skill does: AOE (area damage), CC (crowd control) or DEF (defence). */
+function TagChip({ tag }: { tag: SkillTag }) {
+  const info = SKILL_TAG_INFO[tag];
+  return (
+    <span
+      className="inline-flex items-center rounded px-1 text-[9px] font-black tracking-wider"
+      style={{ color: '#000', background: info.color }}
+      title={info.title}
+      data-testid="sticky-tag"
     >
       {info.label}
     </span>
@@ -586,6 +626,17 @@ export default function StickyScreen() {
               <RarityBadge key={r} rarity={r} small />
             ))}
           </div>
+          <div
+            className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] text-white/50"
+            aria-label="Kinds of skills"
+          >
+            {(Object.keys(SKILL_TAG_INFO) as SkillTag[]).map((t) => (
+              <span key={t} className="flex items-center gap-1">
+                <TagChip tag={t} />
+                {SKILL_TAG_INFO[t].title.split(':')[0]}
+              </span>
+            ))}
+          </div>
           <Forge hud={hud} onBuy={(id) => game()?.buy(id)} />
           <button
             type="button"
@@ -643,6 +694,9 @@ export default function StickyScreen() {
                       <span className="font-display text-base font-extrabold text-white">
                         {v.title}
                       </span>
+                      {v.tags.map((t) => (
+                        <TagChip key={t} tag={t} />
+                      ))}
                       {v.isNew ? (
                         <span className="rounded-full bg-[#ffd84d] px-1.5 text-[10px] font-black text-[#5a2a00]">
                           NEW!
@@ -698,6 +752,9 @@ export default function StickyScreen() {
                     <span className="flex flex-wrap items-center gap-1.5">
                       <RarityBadge rarity={v.rarity} />
                       <span className="font-display font-extrabold text-white">{v.title}</span>
+                      {v.tags.map((t) => (
+                        <TagChip key={t} tag={t} />
+                      ))}
                     </span>
                     <span className="text-[11px] font-bold uppercase" style={{ color: v.color }}>
                       {v.tag}

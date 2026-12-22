@@ -9,6 +9,7 @@ import {
   forgeCost,
   xpForLevel,
   type Difficulty,
+  type WeaponId,
   type Rarity,
   type StatId,
 } from './content';
@@ -278,6 +279,107 @@ describe('sticky fight world', () => {
       run(w, 3, true);
       expect(hp(), id).toBeLessThan(before);
     }
+  });
+
+  /** A world with only this skill, and enemies standing still around the player. */
+  function skillWorld(id: WeaponId) {
+    const w = world(13);
+    w.weapons = [{ id, level: 3, timer: 0, alt: 0 }];
+    w.viewR = 600;
+    return w;
+  }
+
+  it('tags area and crowd-control skills, including the six new ones', () => {
+    for (const def of Object.values(WEAPONS)) expect(Array.isArray(def.tags)).toBe(true);
+    expect(WEAPONS.quake.tags).toEqual(['aoe', 'cc']);
+    expect(WEAPONS.iceprison.tags).toContain('cc');
+    expect(WEAPONS.meteor.tags).toContain('aoe');
+    expect(WEAPONS.timewarp.tags).toContain('cc');
+    expect(WEAPONS.prism.tags).toContain('aoe');
+    expect(STAT_BOOSTS.barrier.tags).toEqual(['def']);
+  });
+
+  it('Earthshaker stuns everyone around the player', () => {
+    const w = skillWorld('quake');
+    const e = w.spawnEnemy('brute', 80, 0)!;
+    e.spawnT = 0;
+    w.step();
+    expect(e.stun).toBeGreaterThan(0);
+    expect(e.frozen).toBe(false);
+  });
+
+  it('Ice Prison freezes enemies so they stop moving and shooting', () => {
+    const w = skillWorld('iceprison');
+    const e = w.spawnEnemy('spitter', 260, 0)!;
+    e.spawnT = 0;
+    e.hp = e.maxHp = 1e6;
+    w.step();
+    expect(e.frozen).toBe(true);
+    const x = e.x;
+    e.shootCd = 0;
+    for (let i = 0; i < 40; i++) w.step();
+    expect(e.x).toBeCloseTo(x, 0);
+    expect(w.projectileCount).toBe(0);
+  });
+
+  it('Time Warp slows enemies and their shots inside the field', () => {
+    const moved = (warp: boolean) => {
+      const w = warp ? skillWorld('timewarp') : world(13);
+      if (!warp) w.weapons = [];
+      const e = w.spawnEnemy('grunt', 120, 0)!;
+      e.spawnT = 0;
+      e.hp = e.maxHp = 1e6;
+      const shot = w.fireProjectile('spit', 120, -16, -100, 0, 3, 1, 1, 7, 0, '#0f0')!;
+      w.step();
+      const ex = e.x;
+      const sx = shot.x;
+      for (let i = 0; i < 20; i++) w.step();
+      return { enemy: ex - e.x, shot: sx - shot.x };
+    };
+    const slow = moved(true);
+    const normal = moved(false);
+    expect(slow.enemy).toBeLessThan(normal.enemy * 0.5);
+    expect(slow.shot).toBeLessThan(normal.shot * 0.5);
+  });
+
+  it('Meteor Storm marks a spot, then blasts it and leaves it burning', () => {
+    const w = skillWorld('meteor');
+    const e = w.spawnEnemy('brute', 200, 0)!;
+    e.spawnT = 0;
+    e.hp = e.maxHp = 1e6;
+    w.step();
+    expect(w.meteors.length).toBeGreaterThan(0);
+    expect(e.hp).toBe(1e6);
+    for (let i = 0; i < 90; i++) w.step();
+    expect(e.hp).toBeLessThan(1e6);
+    expect(w.burns.length).toBeGreaterThan(0);
+  });
+
+  it('Prism Beam sweeps beams around the player that burn what they touch', () => {
+    const w = skillWorld('prism');
+    const e = w.spawnEnemy('brute', 150, 0)!;
+    e.spawnT = 0;
+    e.hp = e.maxHp = 1e6;
+    for (let i = 0; i < 300; i++) {
+      e.x = 150;
+      e.y = 0;
+      w.step();
+    }
+    expect(w.beams.length).toBe(3);
+    expect(e.hp).toBeLessThan(1e6);
+  });
+
+  it('Phantom Blades hunt enemies down', () => {
+    const w = skillWorld('phantom');
+    const e = w.spawnEnemy('brute', -250, 120)!;
+    e.spawnT = 0;
+    e.hp = e.maxHp = 1e6;
+    for (let i = 0; i < 90; i++) {
+      e.x = -250;
+      e.y = 120;
+      w.step();
+    }
+    expect(e.hp).toBeLessThan(1e6);
   });
 
   it('the player falls when overwhelmed, and Second Life revives once', () => {

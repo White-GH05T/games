@@ -207,6 +207,15 @@ export const CATEGORY_INFO: Record<Category, { label: string; color: string }> =
   supernatural: { label: 'Supernatural power', color: '#7dffb2' },
 };
 
+/** What kind of skill it is: area damage, crowd control or defence. */
+export type SkillTag = 'aoe' | 'cc' | 'def';
+
+export const SKILL_TAG_INFO: Record<SkillTag, { label: string; title: string; color: string }> = {
+  aoe: { label: 'AOE', title: 'Area damage: hits every enemy in a zone', color: '#ff9a3d' },
+  cc: { label: 'CC', title: 'Crowd control: stuns, freezes, slows or pulls', color: '#7fe9ff' },
+  def: { label: 'DEF', title: 'Defence: avoids or blocks hits', color: '#8dffb0' },
+};
+
 export type WeaponId =
   | 'blade'
   | 'spear'
@@ -219,7 +228,13 @@ export type WeaponId =
   | 'orbs'
   | 'nova'
   | 'vortex'
-  | 'aura';
+  | 'aura'
+  | 'quake'
+  | 'iceprison'
+  | 'meteor'
+  | 'phantom'
+  | 'timewarp'
+  | 'prism';
 
 export interface WeaponDef {
   id: WeaponId;
@@ -229,6 +244,7 @@ export interface WeaponDef {
   icon: IconName;
   color: string;
   blurb: string;
+  tags: SkillTag[];
 }
 
 export const MAX_WEAPON_LEVEL = 5;
@@ -243,6 +259,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     icon: 'sword',
     color: '#ffe08a',
     blurb: 'Sweeps a glowing arc through nearby enemies.',
+    tags: [],
   },
   spear: {
     id: 'spear',
@@ -252,6 +269,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     icon: 'swords',
     color: '#ffb347',
     blurb: 'A long thrust that pierces a whole line of foes.',
+    tags: [],
   },
   bow: {
     id: 'bow',
@@ -261,6 +279,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     icon: 'bow',
     color: '#c8ff6b',
     blurb: 'Arrows that fly through several enemies.',
+    tags: [],
   },
   pistol: {
     id: 'pistol',
@@ -270,6 +289,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     icon: 'crosshair',
     color: '#7fe9ff',
     blurb: 'Rapid shots at the nearest enemy.',
+    tags: [],
   },
   shotgun: {
     id: 'shotgun',
@@ -279,6 +299,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     icon: 'bomb',
     color: '#ffd166',
     blurb: 'A wide blast of pellets at close range.',
+    tags: [],
   },
   rocket: {
     id: 'rocket',
@@ -288,6 +309,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     icon: 'rocket',
     color: '#ff8c42',
     blurb: 'Rockets that explode across a crowd.',
+    tags: ['aoe'],
   },
   fireball: {
     id: 'fireball',
@@ -297,6 +319,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     icon: 'flame',
     color: '#ff6b3d',
     blurb: 'Seeking fireballs that burst on impact.',
+    tags: ['aoe'],
   },
   lightning: {
     id: 'lightning',
@@ -306,6 +329,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     icon: 'zap',
     color: '#9ad7ff',
     blurb: 'Lightning that jumps from enemy to enemy.',
+    tags: [],
   },
   orbs: {
     id: 'orbs',
@@ -315,6 +339,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     icon: 'orbit',
     color: '#d38bff',
     blurb: 'Orbs that circle you and smash anything they touch.',
+    tags: [],
   },
   nova: {
     id: 'nova',
@@ -324,6 +349,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     icon: 'snowflake',
     color: '#a8f0ff',
     blurb: 'An icy burst that hurts and slows everyone around you.',
+    tags: ['aoe', 'cc'],
   },
   vortex: {
     id: 'vortex',
@@ -333,6 +359,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     icon: 'tornado',
     color: '#8f7bff',
     blurb: 'Opens a rift that drags enemies in and grinds them down.',
+    tags: ['aoe', 'cc'],
   },
   aura: {
     id: 'aura',
@@ -342,6 +369,67 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     icon: 'ghost',
     color: '#7dffb2',
     blurb: 'A ghostly field that burns every enemy close to you.',
+    tags: ['aoe'],
+  },
+  quake: {
+    id: 'quake',
+    name: 'Earthshaker',
+    category: 'ancient',
+    rarity: 'normal',
+    icon: 'hammer',
+    color: '#ffb84d',
+    blurb: 'Slams the ground: the shockwave hurts, throws back and stuns everyone around you.',
+    tags: ['aoe', 'cc'],
+  },
+  iceprison: {
+    id: 'iceprison',
+    name: 'Ice Prison',
+    category: 'magic',
+    rarity: 'rare',
+    icon: 'hexagon',
+    color: '#8fe3ff',
+    blurb: "Freezes a crowd solid: they can't move, hit or shoot until the ice breaks.",
+    tags: ['cc'],
+  },
+  meteor: {
+    id: 'meteor',
+    name: 'Meteor Storm',
+    category: 'magic',
+    rarity: 'epic',
+    icon: 'flameKindling',
+    color: '#ff7a2e',
+    blurb: 'Calls blazing meteors down on the crowds and leaves the ground burning.',
+    tags: ['aoe'],
+  },
+  phantom: {
+    id: 'phantom',
+    name: 'Phantom Blades',
+    category: 'supernatural',
+    rarity: 'epic',
+    icon: 'slice',
+    color: '#c4b5ff',
+    blurb: 'Ghost swords that hunt enemies down and slice straight through them.',
+    tags: [],
+  },
+  timewarp: {
+    id: 'timewarp',
+    name: 'Time Warp',
+    category: 'supernatural',
+    rarity: 'legendary',
+    icon: 'hourglass',
+    color: '#ffd84d',
+    blurb: 'Bends time around you: enemies and their shots crawl inside the field.',
+    tags: ['aoe', 'cc'],
+  },
+  prism: {
+    id: 'prism',
+    name: 'Prism Beam',
+    category: 'magic',
+    rarity: 'legendary',
+    icon: 'rainbow',
+    color: '#ff7bd5',
+    blurb: 'Rainbow lasers sweep around you, burning through everything they touch.',
+    tags: ['aoe'],
   },
 };
 
@@ -485,6 +573,71 @@ export function weaponStats(id: WeaponId, level: number): WeaponStats {
         speed: 0,
         duration: 0,
       };
+    // duration: seconds stunned.
+    case 'quake':
+      return {
+        damage: 18 + 7 * l,
+        cooldown: 3.6 - 0.25 * l,
+        count: 1,
+        area: 125 + 16 * l,
+        pierce: 99,
+        speed: 0,
+        duration: 0.7 + 0.12 * l,
+      };
+    // count: crowds frozen per cast; duration: seconds frozen.
+    case 'iceprison':
+      return {
+        damage: 8 + 4 * l,
+        cooldown: 5 - 0.35 * l,
+        count: 1 + step(2) + step(4),
+        area: 85 + 12 * l,
+        pierce: 99,
+        speed: 0,
+        duration: 1.7 + 0.25 * l,
+      };
+    // count: meteors per cast; duration: seconds the ground burns.
+    case 'meteor':
+      return {
+        damage: 46 + 16 * l,
+        cooldown: 4.2 - 0.3 * l,
+        count: 2 + Math.floor(l / 2),
+        area: 88 + 10 * l,
+        pierce: 99,
+        speed: 0,
+        duration: 2 + 0.3 * l,
+      };
+    case 'phantom':
+      return {
+        damage: 14 + 5 * l,
+        cooldown: 2.1 - 0.15 * l,
+        count: 2 + step(1) + step(3),
+        area: 10,
+        pierce: 3 + l,
+        speed: 540,
+        duration: 3,
+      };
+    // speed: how fast enemies move inside the field (lower is slower).
+    case 'timewarp':
+      return {
+        damage: 3 + 1.5 * l,
+        cooldown: 0.25,
+        count: 1,
+        area: 150 + 18 * l,
+        pierce: 99,
+        speed: 0.38 - 0.04 * l,
+        duration: 0,
+      };
+    // count: beams; area: beam length; speed: turns per second (radians).
+    case 'prism':
+      return {
+        damage: 5 + 2.4 * l,
+        cooldown: 0.18,
+        count: 2 + step(1) + step(3),
+        area: 230 + 25 * l,
+        pierce: 99,
+        speed: 1.3 + 0.15 * l,
+        duration: 0,
+      };
   }
 }
 
@@ -563,6 +716,7 @@ export interface StatDef {
   rarity: Rarity;
   blurb: string;
   max: number;
+  tags?: SkillTag[];
   apply: (s: PlayerStats) => void;
 }
 
@@ -664,6 +818,7 @@ export const STAT_BOOSTS: Record<StatId, StatDef> = {
     icon: 'wind',
     rarity: 'normal',
     blurb: '+8% chance to dodge any hit.',
+    tags: ['def'],
     max: 4,
     apply: (s) => (s.dodge += 0.08),
   },
@@ -673,6 +828,7 @@ export const STAT_BOOSTS: Record<StatId, StatDef> = {
     icon: 'shieldPlus',
     rarity: 'rare',
     blurb: 'A bubble blocks one hit, then recharges. Faster each level; two hits at level 3.',
+    tags: ['def'],
     max: 4,
     // Recharge 10 s, 8.5 s, 7 s, 5.5 s; holds two hits from level 3.
     apply: (s) => {
@@ -686,6 +842,7 @@ export const STAT_BOOSTS: Record<StatId, StatDef> = {
     icon: 'shieldHalf',
     rarity: 'epic',
     blurb: 'Zaps enemy shots before they reach you. Faster and wider each level.',
+    tags: ['def'],
     max: 4,
     apply: (s) => {
       s.deflect = s.deflect === 0 ? 0.7 : s.deflect * 0.72;
@@ -698,6 +855,7 @@ export const STAT_BOOSTS: Record<StatId, StatDef> = {
     icon: 'mirror',
     rarity: 'legendary',
     blurb: '25% of enemy shots that reach you bounce back and hit them instead.',
+    tags: ['def'],
     max: 3,
     apply: (s) => (s.reflect += 0.25),
   },
