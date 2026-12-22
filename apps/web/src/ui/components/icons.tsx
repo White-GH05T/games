@@ -57,6 +57,12 @@ import {
   ShieldPlus,
   ShieldHalf,
   FlipHorizontal2,
+  Hammer,
+  Hexagon,
+  FlameKindling,
+  Slice,
+  Hourglass,
+  Rainbow,
   type LucideIcon,
   type LucideProps,
 } from 'lucide-react';
@@ -123,6 +129,12 @@ export const ICONS = {
   shieldPlus: ShieldPlus,
   shieldHalf: ShieldHalf,
   mirror: FlipHorizontal2,
+  hammer: Hammer,
+  hexagon: Hexagon,
+  flameKindling: FlameKindling,
+  slice: Slice,
+  hourglass: Hourglass,
+  rainbow: Rainbow,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;

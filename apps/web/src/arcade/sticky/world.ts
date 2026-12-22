@@ -70,6 +70,12 @@ export interface Enemy {
   damage: number;
   elite: boolean;
   slow: number;
+  /** Seconds stunned or frozen: no moving, hitting or shooting. */
+  stun: number;
+  /** Frozen in ice (Ice Prison) rather than dazed (Earthshaker). */
+  frozen: boolean;
+  /** Seconds left inside a Time Warp field. */
+  warp: number;
   flash: number;
   atk: number;
   orbCd: number;
@@ -81,7 +87,8 @@ export interface Enemy {
   stamp: number;
 }
 
-export type ProjectileKind = 'arrow' | 'bullet' | 'pellet' | 'rocket' | 'fireball' | 'spit';
+export type ProjectileKind =
+  'arrow' | 'bullet' | 'pellet' | 'rocket' | 'fireball' | 'phantom' | 'spit';
 
 export interface Projectile {
   kind: ProjectileKind;
@@ -138,7 +145,7 @@ export interface DamageText {
   color: string;
 }
 
-export type FxKind = 'slash' | 'thrust' | 'bolt' | 'nova' | 'blast' | 'ring';
+export type FxKind = 'slash' | 'thrust' | 'bolt' | 'nova' | 'blast' | 'ring' | 'quake' | 'ice';
 
 export interface Fx {
   kind: FxKind;
@@ -160,6 +167,28 @@ export interface Vortex {
   max: number;
   damage: number;
   pull: number;
+  tick: number;
+}
+
+/** A meteor on its way down: it lands when `t` reaches 0. */
+export interface Meteor {
+  x: number;
+  y: number;
+  t: number;
+  max: number;
+  radius: number;
+  damage: number;
+  burn: number;
+}
+
+/** Burning ground left by a meteor. */
+export interface BurnZone {
+  x: number;
+  y: number;
+  radius: number;
+  life: number;
+  max: number;
+  damage: number;
   tick: number;
 }
 
@@ -278,6 +307,15 @@ export class World {
   orbs: number[] = [];
   orbSpin = 0;
   auraRadius = 0;
+  meteors: Meteor[] = [];
+  burns: BurnZone[] = [];
+  /** Prism Beam: the angle of each beam this step, and their length. */
+  beams: number[] = [];
+  beamLength = 0;
+  private beamSpin = 0;
+  /** Time Warp: field radius this step (0 = none) and enemy speed inside it. */
+  warpRadius = 0;
+  private warpSpeed = 1;
 
   private uid = 1;
   private stamp = 1;
@@ -354,6 +392,7 @@ export class World {
     this.updateWeapons(dt);
     this.updateProjectiles(dt);
     this.updateVortices(dt);
+    this.updateMeteors(dt);
     this.updateDrops(dt);
     this.updateChests(dt);
     this.sweepDead();
@@ -671,6 +710,9 @@ export class World {
     e.flash = 0;
     e.atk = 0.5;
     e.orbCd = 0;
+    e.stun = 0;
+    e.frozen = false;
+    e.warp = 0;
     e.shootCd = 1 + this.rng() * 2;
     e.charge = kind === 'boss' ? 4 : 0;
     e.phase = this.rng() * 10;
@@ -692,6 +734,13 @@ export class World {
       e.atk -= dt;
       e.orbCd -= dt;
       e.slow -= dt;
+      e.warp -= dt;
+      if (e.stun > 0) {
+        e.stun -= dt;
+        if (e.stun <= 0) e.frozen = false;
+      }
+      const stunned = e.stun > 0;
+      const warped = e.warp > 0;
       e.spawnT = Math.max(0, e.spawnT - dt);
       let dx = p.x - e.x;
       let dy = p.y - e.y;
@@ -706,11 +755,13 @@ export class World {
         e.spawnT = 0.35;
         continue;
       }
-      let speed = e.speed * (e.slow > 0 ? 0.45 : 1);
+      let speed = e.speed * (e.slow > 0 ? 0.45 : 1) * (warped ? this.warpSpeed : 1);
       let vx = dx;
       let vy = dy;
-      if (e.kind === 'spitter') {
-        e.shootCd -= dt;
+      if (stunned) {
+        speed = 0;
+      } else if (e.kind === 'spitter') {
+        e.shootCd -= warped ? dt * this.warpSpeed : dt;
         if (d < 190) {
           vx = -dx * 0.7;
           vy = -dy * 0.7;
@@ -736,7 +787,7 @@ export class World {
           );
         }
       } else if (e.kind === 'boss') {
-        e.charge -= dt;
+        e.charge -= warped ? dt * this.warpSpeed : dt;
         if (e.charge < 0) {
           speed *= 3.2;
           if (e.charge < -0.7) e.charge = 4 + this.rng() * 2;
@@ -774,9 +825,9 @@ export class World {
       e.y += (vy * speed + e.ky) * dt + sy * 0.35;
       e.kx *= knockDecay;
       e.ky *= knockDecay;
-      e.phase += dt * (4 + speed * 0.05);
+      if (!stunned) e.phase += dt * (4 + speed * 0.05);
       // Touching the player.
-      if (d < e.radius + PLAYER_R && e.atk <= 0 && e.spawnT <= 0) {
+      if (d < e.radius + PLAYER_R && e.atk <= 0 && e.spawnT <= 0 && !stunned) {
         e.atk = 0.8;
         if (e.kind === 'bomber') {
           this.hurtPlayer(e.damage);
@@ -853,9 +904,19 @@ export class World {
     const s = this.stats;
     this.orbs.length = 0;
     this.auraRadius = 0;
+    this.beams.length = 0;
+    this.warpRadius = 0;
     for (const w of this.weapons) {
       const st = weaponStats(w.id, w.level);
       const count = st.count + s.amount;
+      if (w.id === 'prism') {
+        this.beamSpin += st.speed * dt;
+        this.beamLength = st.area * s.area;
+        for (let k = 0; k < count; k++) this.beams.push(this.beamSpin + (k / count) * Math.PI * 2);
+      } else if (w.id === 'timewarp') {
+        this.warpRadius = st.area * s.area;
+        this.warpSpeed = st.speed;
+      }
       if (w.id === 'orbs') {
         this.orbSpin += st.speed * dt;
         const n = count;
@@ -1064,9 +1125,184 @@ export class World {
         }
         return;
       }
+      case 'quake': {
+        const r = st.area * s.area;
+        p.swing = 0.25;
+        this.addFx('quake', px, py, this.rng() * Math.PI, r, 0.6, WEAPONS.quake.color);
+        this.burst(px, py, '#c9a26b', 14);
+        const n = this.queryCircle(px, py, r);
+        for (let q = 0; q < n; q++) {
+          const e = this.enemies[this.query[q]!]!;
+          this.stunEnemy(e, st.duration, false);
+          this.hitEnemy(e, st.damage, px, py, 520, n < 40);
+        }
+        return;
+      }
+      case 'iceprison': {
+        const r = st.area * s.area;
+        for (let k = 0; k < count; k++) {
+          const target = this.crowdedEnemy(px, py, 460);
+          if (!target) return;
+          const tx = target.x;
+          const ty = target.y;
+          this.addFx('ice', tx, ty, this.rng() * Math.PI, r, 0.7, WEAPONS.iceprison.color);
+          this.burst(tx, ty - 16, '#dff8ff', 12);
+          const n = this.queryCircle(tx, ty, r);
+          for (let q = 0; q < n; q++) {
+            const e = this.enemies[this.query[q]!]!;
+            this.stunEnemy(e, st.duration, true);
+            this.hitEnemy(e, st.damage, tx, ty, 0, n < 30);
+          }
+        }
+        return;
+      }
+      case 'meteor': {
+        for (let k = 0; k < count && this.meteors.length < 16; k++) {
+          const target =
+            k === 0 ? this.crowdedEnemy(px, py, 520) : this.randomEnemyNear(px, py, 520);
+          const a = this.rng() * Math.PI * 2;
+          const fall = 0.75 + k * 0.18;
+          this.meteors.push({
+            x: target ? target.x : px + Math.cos(a) * 220,
+            y: target ? target.y : py + Math.sin(a) * 220,
+            t: fall,
+            max: fall,
+            radius: st.area * s.area,
+            damage: st.damage,
+            burn: st.duration,
+          });
+        }
+        return;
+      }
+      case 'phantom': {
+        for (let k = 0; k < count; k++) {
+          const a = p.facing + Math.PI + (k - (count - 1) / 2) * 0.7;
+          this.fireProjectile(
+            'phantom',
+            px + Math.cos(a) * 20,
+            py - 30 + Math.sin(a) * 20,
+            Math.cos(a) * st.speed * 0.6,
+            Math.sin(a) * st.speed * 0.6 - 120,
+            st.duration,
+            st.damage,
+            st.pierce,
+            st.area,
+            0,
+            WEAPONS.phantom.color,
+          );
+        }
+        return;
+      }
+      case 'timewarp': {
+        const r = st.area * s.area;
+        const n = this.queryCircle(px, py, r);
+        for (let q = 0; q < n; q++) {
+          const e = this.enemies[this.query[q]!]!;
+          e.warp = 0.35;
+          this.hitEnemy(e, st.damage, px, py, 0, false);
+        }
+        return;
+      }
+      case 'prism': {
+        const len = this.beamLength;
+        const cy = py - 16;
+        const n = this.queryCircle(px, cy, len);
+        for (let q = 0; q < n; q++) {
+          const e = this.enemies[this.query[q]!]!;
+          const ex = e.x - px;
+          const ey = e.y - 18 * e.scale - cy;
+          for (const a of this.beams) {
+            const along = ex * Math.cos(a) + ey * Math.sin(a);
+            const across = Math.abs(-ex * Math.sin(a) + ey * Math.cos(a));
+            if (along > 0 && along < len && across < e.radius + 12) {
+              this.hitEnemy(e, st.damage, px, py, 40, n < 40);
+              break;
+            }
+          }
+        }
+        return;
+      }
       case 'orbs':
         return;
     }
+  }
+
+  /** Stuns or freezes an enemy; bosses and elites shake it off sooner. */
+  stunEnemy(e: Enemy, seconds: number, frozen: boolean) {
+    if (e.dead) return;
+    const t = seconds * (e.kind === 'boss' ? 0.25 : e.elite ? 0.6 : 1);
+    if (t > e.stun) {
+      e.stun = t;
+      e.frozen = frozen;
+    }
+  }
+
+  /** An enemy near (x, y) with plenty of others around it, for area skills to aim at. */
+  private crowdedEnemy(x: number, y: number, maxR: number): Enemy | null {
+    let best: Enemy | null = null;
+    let bestN = -1;
+    for (let tries = 0; tries < 6; tries++) {
+      const e = this.randomEnemyNear(x, y, maxR);
+      if (!e) break;
+      const n = this.queryCircle(e.x, e.y, 90);
+      if (n > bestN) {
+        bestN = n;
+        best = e;
+      }
+    }
+    return best;
+  }
+
+  private updateMeteors(dt: number) {
+    if (this.meteors.length > 0) {
+      for (const m of this.meteors) {
+        m.t -= dt;
+        if (m.t > 0) continue;
+        this.addFx('blast', m.x, m.y, 0, m.radius * 1.15, 0.55, WEAPONS.meteor.color);
+        this.burst(m.x, m.y - 10, '#ffb347', 18);
+        const n = this.queryCircle(m.x, m.y, m.radius);
+        for (let q = 0; q < n; q++) {
+          const e = this.enemies[this.query[q]!]!;
+          this.hitEnemy(e, m.damage, m.x, m.y, 380, n < 40);
+        }
+        if (this.burns.length < 12)
+          this.burns.push({
+            x: m.x,
+            y: m.y,
+            radius: m.radius * 0.8,
+            life: m.burn,
+            max: m.burn,
+            damage: m.damage * 0.12,
+            tick: 0.3,
+          });
+      }
+      this.meteors = this.meteors.filter((m) => m.t > 0);
+    }
+    if (this.burns.length === 0) return;
+    for (const b of this.burns) {
+      b.life -= dt;
+      b.tick -= dt;
+      if (b.tick <= 0) {
+        b.tick = 0.3;
+        const n = this.queryCircle(b.x, b.y, b.radius);
+        for (let q = 0; q < n; q++)
+          this.hitEnemy(this.enemies[this.query[q]!]!, b.damage, b.x, b.y, 0, false);
+      }
+      if (this.rng() < 0.5 * this.particleScale) {
+        const a = this.rng() * Math.PI * 2;
+        const r = this.rng() * b.radius;
+        this.particle(
+          b.x + Math.cos(a) * r,
+          b.y + Math.sin(a) * r * 0.6,
+          0,
+          -70,
+          0.5,
+          '#ff8a3d',
+          4,
+        );
+      }
+    }
+    this.burns = this.burns.filter((b) => b.life > 0);
   }
 
   fireProjectile(
@@ -1119,11 +1355,32 @@ export class World {
         }
         if (this.rng() < 0.7 * this.particleScale)
           this.particle(p.x, p.y, -p.vx * 0.1, -p.vy * 0.1, 0.35, '#ffb347', 6);
+      } else if (p.kind === 'phantom' && !remove) {
+        // Phantom Blades hunt: they turn hard toward the closest enemy.
+        const t = this.nearestEnemy(p.x, p.y + 18, 520);
+        const sp = Math.min(Math.hypot(p.vx, p.vy) + 900 * dt, 560);
+        const cur = Math.atan2(p.vy, p.vx);
+        let na = cur;
+        if (t) {
+          const a = Math.atan2(t.y - 18 * t.scale - p.y, t.x - p.x);
+          na = cur + Math.max(-7 * dt, Math.min(7 * dt, angleDiff(a, cur)));
+        }
+        p.vx = Math.cos(na) * sp;
+        p.vy = Math.sin(na) * sp;
+        if (this.rng() < 0.5 * this.particleScale)
+          this.particle(p.x, p.y, -p.vx * 0.05, -p.vy * 0.05, 0.3, '#c4b5ff', 4);
       } else if (p.kind === 'rocket' && this.rng() < 0.8 * this.particleScale) {
         this.particle(p.x, p.y, -p.vx * 0.15, -p.vy * 0.15, 0.4, '#bbbbbb', 5);
       }
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
+      // Enemy shots crawl inside a Time Warp field.
+      const k =
+        p.kind === 'spit' &&
+        this.warpRadius > 0 &&
+        Math.hypot(p.x - pl.x, p.y - pl.y) < this.warpRadius
+          ? this.warpSpeed
+          : 1;
+      p.x += p.vx * dt * k;
+      p.y += p.vy * dt * k;
       if (!remove && p.kind === 'spit') {
         if (Math.hypot(p.x - pl.x, p.y - (pl.y - 16)) < PLAYER_R + p.radius + 4) {
           if (pl.inv <= 0 && this.stats.reflect > 0 && this.rng() < this.stats.reflect) {
@@ -1570,6 +1827,9 @@ function blankEnemy(): Enemy {
     damage: 0,
     elite: false,
     slow: 0,
+    stun: 0,
+    frozen: false,
+    warp: 0,
     flash: 0,
     atk: 0,
     orbCd: 0,
