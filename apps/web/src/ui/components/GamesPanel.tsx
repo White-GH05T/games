@@ -1,206 +1,195 @@
+import type { CSSProperties } from 'react';
+import {
+  Box,
+  Castle,
+  Cpu,
+  Crosshair,
+  Flame,
+  Infinity as Endless,
+  Joystick,
+  Layers,
+  Play,
+  Sparkles,
+  Swords,
+  User,
+  type LucideIcon,
+} from 'lucide-react';
 import { GAMES, type GameEntry } from '../../arcade/catalog';
 import { useApp } from '../../state/appStore';
+import { GameLogo } from './GameLogo';
 
-/** Small hand-drawn artwork for each game card. */
-function GameArt({ game }: { game: GameEntry }) {
-  switch (game.id) {
-    case 'carrom':
-      return (
-        <svg viewBox="0 0 48 48" aria-hidden="true" className="h-full w-full">
-          <rect x="3" y="3" width="42" height="42" rx="4" fill="#5a3a20" />
-          <rect x="7" y="7" width="34" height="34" rx="2" fill="#e8cf9c" />
-          {[
-            [9, 9],
-            [39, 9],
-            [9, 39],
-            [39, 39],
-          ].map(([cx, cy]) => (
-            <circle key={`${cx}-${cy}`} cx={cx} cy={cy} r="3.2" fill="#1d1410" />
-          ))}
-          <circle cx="24" cy="24" r="7" fill="none" stroke="#a5452f" strokeWidth="0.8" />
-          <circle cx="24" cy="24" r="2.2" fill="#c8323a" />
-          <circle cx="19.6" cy="24" r="2.2" fill="#f3ead8" />
-          <circle cx="28.4" cy="24" r="2.2" fill="#2b2420" />
-          <circle cx="21.8" cy="20.2" r="2.2" fill="#2b2420" />
-          <circle cx="26.2" cy="20.2" r="2.2" fill="#f3ead8" />
-          <circle cx="21.8" cy="27.8" r="2.2" fill="#f3ead8" />
-          <circle cx="26.2" cy="27.8" r="2.2" fill="#2b2420" />
-          <circle cx="24" cy="36" r="3" fill="#7fb0d8" stroke="#fff" strokeWidth="0.6" />
-        </svg>
-      );
-    case 'hole-it':
-      return (
-        <svg viewBox="0 0 48 48" aria-hidden="true" className="h-full w-full">
-          <defs>
-            <radialGradient id="hole-glow">
-              <stop offset="45%" stopColor="#000" />
-              <stop offset="62%" stopColor="#f0a24b" />
-              <stop offset="78%" stopColor="#9b7bf0" stopOpacity="0.6" />
-              <stop offset="100%" stopColor="#9b7bf0" stopOpacity="0" />
-            </radialGradient>
-          </defs>
-          <rect width="48" height="48" rx="6" fill="#3d4650" />
-          <rect x="0" y="20" width="48" height="8" fill="#2a3037" />
-          <rect x="4" y="4" width="10" height="12" rx="1" fill="#8fa3b8" />
-          <rect x="34" y="32" width="10" height="12" rx="1" fill="#b98c6a" />
-          <circle cx="38" cy="9" r="4" fill="#5d9e57" />
-          <circle cx="8" cy="38" r="3.5" fill="#5d9e57" />
-          <circle cx="24" cy="24" r="14" fill="url(#hole-glow)" />
-          <rect
-            x="18"
-            y="13"
-            width="5"
-            height="3"
-            rx="1"
-            fill="#d94a3d"
-            transform="rotate(25 20 14)"
+const TAG_ICONS: Record<string, LucideIcon> = {
+  '3D strategy': Castle,
+  Survival: Flame,
+  'Single player': User,
+  'vs Computer': Cpu,
+  Arcade: Joystick,
+  Stages: Layers,
+  Action: Swords,
+  Endless,
+  Shooter: Crosshair,
+  '3D': Box,
+};
+
+function Tag({ label }: { label: string }) {
+  const Icon = TAG_ICONS[label];
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[11px] font-medium text-white/70">
+      {Icon ? <Icon className="h-3 w-3" strokeWidth={2.2} aria-hidden="true" /> : null}
+      {label}
+    </span>
+  );
+}
+
+function accentStyle(game: GameEntry): CSSProperties {
+  return { '--accent': game.accent } as CSSProperties;
+}
+
+/** Big banner for the newest game at the top of the home page. */
+export function FeaturedGame() {
+  const goTo = useApp((s) => s.goTo);
+  const game = GAMES[GAMES.length - 1]!;
+  return (
+    <section
+      className="glass relative mb-10 overflow-hidden rounded-3xl"
+      style={accentStyle(game)}
+      aria-labelledby="featured-heading"
+      data-testid="featured-game"
+    >
+      <div
+        className="absolute inset-0"
+        style={{
+          background: `radial-gradient(ellipse 70% 90% at 85% 50%, ${game.accent}40, transparent 65%), linear-gradient(120deg, ${game.gradient[1]}f0 0%, ${game.gradient[1]}99 45%, ${game.gradient[0]}66 100%)`,
+        }}
+        aria-hidden="true"
+      />
+      <div className="arcade-grid absolute inset-0 opacity-60" aria-hidden="true" />
+      <div className="relative flex flex-col-reverse items-start gap-6 p-6 sm:flex-row sm:items-center sm:p-10">
+        <div className="min-w-0 flex-1">
+          <span
+            className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold tracking-wider text-white uppercase"
+            style={{
+              background: `${game.accent}33`,
+              boxShadow: `inset 0 0 0 1px ${game.accent}66`,
+            }}
+          >
+            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" style={{ color: game.accent }} />
+            New game
+          </span>
+          <h2
+            id="featured-heading"
+            className="mt-4 text-3xl font-extrabold tracking-tight text-white sm:text-6xl"
+          >
+            {game.title}
+          </h2>
+          <p className="mt-3 max-w-xl text-sm leading-relaxed text-white/70 sm:text-base">
+            {game.tagline}
+          </p>
+          <div className="mt-4 flex flex-wrap gap-1.5">
+            {game.tags.map((tag) => (
+              <Tag key={tag} label={tag} />
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => goTo(game.screen)}
+            aria-label={`Start ${game.title}`}
+            className="mt-6 inline-flex items-center gap-2 rounded-full px-6 py-3 text-sm font-bold text-[#04101f] transition-transform hover:scale-[1.03] active:scale-[0.98]"
+            style={{
+              background: `linear-gradient(135deg, #ffffff, ${game.accent})`,
+              boxShadow: `0 12px 32px -8px ${game.accent}`,
+            }}
+          >
+            <Play className="h-4 w-4 fill-current" aria-hidden="true" />
+            Play now
+          </button>
+        </div>
+        <div className="relative shrink-0 self-center">
+          <div
+            className="absolute inset-[-30%] rounded-full blur-3xl"
+            style={{ background: `${game.accent}55` }}
+            aria-hidden="true"
           />
-        </svg>
-      );
-    case 'sticky-fight':
-      return (
-        <svg viewBox="0 0 48 48" aria-hidden="true" className="h-full w-full">
-          <defs>
-            <radialGradient id="sticky-glow">
-              <stop offset="0%" stopColor="#5fe8ff" stopOpacity="0.8" />
-              <stop offset="100%" stopColor="#5fe8ff" stopOpacity="0" />
-            </radialGradient>
-          </defs>
-          <rect width="48" height="48" rx="6" fill="#2a1760" />
-          <circle cx="24" cy="26" r="14" fill="url(#sticky-glow)" />
-          <g stroke="#ff4d6d" strokeWidth="2" strokeLinecap="round" fill="none">
-            <path d="M6 40 L8 34 L10 40 M8 34 L9 28 M14 30 L9 30 L13 33" />
-            <path d="M38 40 L40 34 L42 40 M40 34 L39 28 M34 30 L39 30 L35 33" />
-          </g>
-          <circle cx="9" cy="25" r="2.4" fill="#ff4d6d" />
-          <circle cx="39" cy="25" r="2.4" fill="#ffc43d" />
-          <g stroke="#ffffff" strokeWidth="2.4" strokeLinecap="round" fill="none">
-            <path d="M20 38 L24 31 L28 38 M24 31 L24 22 M24 24 L18 28 M24 24 L31 19" />
-          </g>
-          <circle cx="24" cy="18" r="3.2" fill="#ffffff" />
-          <path d="M21 16.5 L27 16.5" stroke="#ff3b6b" strokeWidth="1.6" />
-          <path d="M31 19 L40 10" stroke="#ffe08a" strokeWidth="2.4" strokeLinecap="round" />
-          <circle
-            cx="36"
-            cy="14"
-            r="5"
-            fill="none"
-            stroke="#fff8c8"
-            strokeWidth="1"
-            opacity="0.7"
+          <div
+            className="absolute inset-[-14%] rounded-full border border-white/10"
+            aria-hidden="true"
           />
-        </svg>
-      );
-    case 'nova-strike':
-      return (
-        <svg viewBox="0 0 48 48" aria-hidden="true" className="h-full w-full">
-          <defs>
-            <linearGradient id="nova-sky" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#0b0f3a" />
-              <stop offset="100%" stopColor="#3a1466" />
-            </linearGradient>
-            <radialGradient id="nova-flame">
-              <stop offset="0%" stopColor="#ffffff" />
-              <stop offset="60%" stopColor="#5fd3ff" stopOpacity="0.8" />
-              <stop offset="100%" stopColor="#5fd3ff" stopOpacity="0" />
-            </radialGradient>
-          </defs>
-          <rect width="48" height="48" rx="6" fill="url(#nova-sky)" />
-          <g fill="#ffffff" opacity="0.8">
-            <circle cx="7" cy="8" r="0.8" />
-            <circle cx="40" cy="6" r="0.7" />
-            <circle cx="33" cy="16" r="0.6" />
-            <circle cx="12" cy="20" r="0.6" />
-            <circle cx="42" cy="28" r="0.8" />
-          </g>
-          <path d="M10 12 h4 M12 10 v4" stroke="#ff4a4a" strokeWidth="1.6" />
-          <circle cx="36" cy="10" r="2.6" fill="#c9ced8" />
-          <circle cx="36" cy="10" r="1" fill="#ff3b3b" />
-          <path
-            d="M23 20 v-8 M25 20 v-8"
-            stroke="#5fe8ff"
-            strokeWidth="1.4"
-            strokeLinecap="round"
-          />
-          <ellipse cx="24" cy="43" rx="4" ry="5" fill="url(#nova-flame)" />
-          <path
-            d="M24 18 L27 28 L38 35 L38 38 L27 36 L26 40 L22 40 L21 36 L10 38 L10 35 L21 28 Z"
-            fill="#3d8fff"
-            stroke="#e8f0ff"
-            strokeWidth="0.8"
-          />
-          <ellipse cx="24" cy="27" rx="1.6" ry="3" fill="#0c1830" />
-          <path
-            d="M10 35 L13 35.5 L13 37.6 L10 38 Z M38 35 L35 35.5 L35 37.6 L38 38 Z"
-            fill="#e8f0ff"
-          />
-        </svg>
-      );
-    default:
-      return (
-        <svg viewBox="0 0 48 48" aria-hidden="true" className="h-full w-full">
-          <rect width="48" height="48" rx="6" fill="#1d2a22" />
-          <path d="M0 36 L14 20 L24 30 L33 18 L48 34 L48 48 L0 48 Z" fill="#3e5a3a" />
-          <path d="M14 20 L18 25 L10 25 Z" fill="#ece4d6" opacity="0.8" />
-          <circle cx="36" cy="10" r="4" fill="#e0a64b" />
-          <path d="M20 40 L24 32 L28 40 Z" fill="#e0a64b" />
-        </svg>
-      );
-  }
+          <GameLogo id={game.id} className="relative h-20 w-20 drop-shadow-2xl sm:h-44 sm:w-44" />
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function GameCard({ game }: { game: GameEntry }) {
+  const goTo = useApp((s) => s.goTo);
+  return (
+    <article
+      className="game-card glass group relative flex h-full flex-col overflow-hidden rounded-2xl"
+      style={accentStyle(game)}
+      data-testid={`game-card-${game.id}`}
+    >
+      <div
+        className="relative h-32 overflow-hidden"
+        style={{
+          background: `radial-gradient(circle at 78% 30%, ${game.accent}55, transparent 55%), linear-gradient(135deg, ${game.gradient[0]}, ${game.gradient[1]})`,
+        }}
+      >
+        <div className="arcade-grid absolute inset-0 opacity-70" aria-hidden="true" />
+        <GameLogo
+          id={game.id}
+          className="pointer-events-none absolute -top-8 -right-10 h-48 w-48 rotate-12 opacity-[0.14]"
+        />
+        <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/40 to-transparent" />
+        <GameLogo
+          id={game.id}
+          className="game-card-logo absolute bottom-4 left-5 h-20 w-20 drop-shadow-[0_10px_18px_rgba(0,0,0,0.55)]"
+        />
+      </div>
+      <div className="flex flex-1 flex-col p-5">
+        <h3 className="text-lg font-bold tracking-tight text-white">{game.title}</h3>
+        <p className="mt-1 line-clamp-2 text-sm leading-relaxed text-white/60">{game.tagline}</p>
+        <div className="mt-auto flex items-end justify-between gap-3 pt-4">
+          <div className="flex flex-wrap gap-1.5">
+            {game.tags.map((tag) => (
+              <Tag key={tag} label={tag} />
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => goTo(game.screen)}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-full py-2 pr-4 pl-3 text-sm font-bold text-[#0a0a14] transition-transform hover:scale-105 active:scale-95"
+            style={{ background: game.accent, boxShadow: `0 8px 22px -8px ${game.accent}` }}
+            aria-label={`Play ${game.title}`}
+          >
+            <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+            Play
+          </button>
+        </div>
+      </div>
+    </article>
+  );
 }
 
 /** The home page's list of every game in the collection. */
 export function GamesPanel() {
-  const goTo = useApp((s) => s.goTo);
   return (
-    <section
-      className="panel w-full p-4"
-      aria-labelledby="my-games-heading"
-      data-testid="games-panel"
-    >
-      <div className="mb-3 flex items-baseline justify-between">
-        <h2 id="my-games-heading" className="font-display text-xl text-ink">
-          My games
-        </h2>
-        <span className="text-xs text-ink-faint">{GAMES.length} games</span>
+    <section aria-labelledby="my-games-heading" data-testid="games-panel">
+      <div className="mb-5 flex items-end justify-between gap-4">
+        <div>
+          <h2 id="my-games-heading" className="text-2xl font-bold tracking-tight text-white">
+            My games
+          </h2>
+          <p className="mt-1 text-sm text-white/50">Tap a game to jump straight in.</p>
+        </div>
+        <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1 text-xs font-semibold text-white/70">
+          {GAMES.length} games
+        </span>
       </div>
-      <ul className="grid gap-2 md:grid-cols-2">
+      <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
         {GAMES.map((game) => (
           <li key={game.id}>
-            <article
-              className="group flex items-center gap-3 rounded-lg border border-edge bg-surface/60 p-2.5 transition-colors hover:border-edge-strong"
-              data-testid={`game-card-${game.id}`}
-            >
-              <div
-                className="h-14 w-14 shrink-0 overflow-hidden rounded-md"
-                style={{ boxShadow: `0 0 0 1px ${game.accent}55` }}
-              >
-                <GameArt game={game} />
-              </div>
-              <div className="min-w-0 flex-1">
-                <h3 className="text-sm font-semibold text-ink">{game.title}</h3>
-                <p className="mt-0.5 line-clamp-2 text-xs text-ink-muted">{game.tagline}</p>
-                <div className="mt-1 flex flex-wrap gap-1">
-                  {game.tags.map((tag) => (
-                    <span
-                      key={tag}
-                      className="rounded-full border border-edge px-1.5 py-px text-[10px] text-ink-faint"
-                    >
-                      {tag}
-                    </span>
-                  ))}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => goTo(game.screen)}
-                className="shrink-0 rounded-md px-3 py-1.5 text-xs font-semibold text-night transition-opacity hover:opacity-90"
-                style={{ background: game.accent }}
-                aria-label={`Play ${game.title}`}
-              >
-                Play
-              </button>
-            </article>
+            <GameCard game={game} />
           </li>
         ))}
       </ul>

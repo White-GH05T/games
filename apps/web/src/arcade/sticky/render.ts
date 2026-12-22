@@ -10,8 +10,8 @@ import { MAX_ENEMIES, type Enemy } from './world';
 export type Quality = 'high' | 'low';
 
 const GEM_COLORS = ['#5fd3ff', '#7dffb2', '#ff6bd6', '#ffd84d'];
-const TILE = 360;
-const DECO_CELL = 420;
+/** Spacing of the faint floor grid that shows the arena moving. */
+const GRID = 96;
 
 export class StickyRenderer {
   quality: Quality = 'high';
@@ -19,9 +19,7 @@ export class StickyRenderer {
   private h = 1;
   private dpr = 1;
   private readonly glows = new Map<string, HTMLCanvasElement>();
-  private ground: CanvasPattern | null = null;
   private vignette: HTMLCanvasElement | null = null;
-  private decos: HTMLCanvasElement[] = [];
   private readonly groups = new Map<string, Int32Array>();
   private readonly groupN = new Map<string, number>();
 
@@ -48,7 +46,7 @@ export class StickyRenderer {
     const { ctx } = this;
     const hi = this.quality === 'high';
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    ctx.fillStyle = '#1a0f3d';
+    ctx.fillStyle = '#000000';
     ctx.fillRect(0, 0, this.w, this.h);
 
     const halfW = this.w / 2 / zoom;
@@ -64,7 +62,6 @@ export class StickyRenderer {
     ctx.translate(-camX, -camY);
 
     this.drawGround(left, top, right, bottom);
-    this.drawDecorations(left, top, right, bottom, time);
     this.drawAuraAndVortices(world, time);
     this.drawDrops(world, left, top, right, bottom, time);
     this.drawChests(world, time);
@@ -84,40 +81,21 @@ export class StickyRenderer {
 
   // ── Background ─────────────────────────────────────────────────────────────
 
+  /** A plain black floor with a faint grid, so movement still reads without busy colours. */
   private drawGround(left: number, top: number, right: number, bottom: number) {
     const { ctx } = this;
-    if (!this.ground) {
-      const tile = paintGroundTile();
-      const pattern = ctx.createPattern(tile, 'repeat');
-      if (pattern && typeof DOMMatrix !== 'undefined')
-        pattern.setTransform(new DOMMatrix().scale(0.5));
-      this.ground = pattern;
+    ctx.strokeStyle = 'rgba(255,255,255,0.05)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let x = Math.floor(left / GRID) * GRID; x <= right; x += GRID) {
+      ctx.moveTo(x, top);
+      ctx.lineTo(x, bottom);
     }
-    if (!this.ground) return;
-    ctx.fillStyle = this.ground;
-    ctx.fillRect(left - 2, top - 2, right - left + 4, bottom - top + 4);
-  }
-
-  private drawDecorations(left: number, top: number, right: number, bottom: number, time: number) {
-    if (this.decos.length === 0) this.decos = paintDecorations();
-    const { ctx } = this;
-    const c0 = Math.floor((left - 120) / DECO_CELL);
-    const c1 = Math.floor((right + 120) / DECO_CELL);
-    const r0 = Math.floor((top - 160) / DECO_CELL);
-    const r1 = Math.floor((bottom + 60) / DECO_CELL);
-    for (let cy = r0; cy <= r1; cy++) {
-      for (let cx = c0; cx <= c1; cx++) {
-        const h = hash2(cx, cy);
-        if ((h & 7) > 4) continue;
-        const sprite = this.decos[(h >>> 3) % this.decos.length]!;
-        const x = cx * DECO_CELL + ((h >>> 8) % 300) + 60;
-        const y = cy * DECO_CELL + ((h >>> 16) % 300) + 60;
-        const bob = Math.sin(time * 1.5 + (h & 255)) * 1.5;
-        const sw = sprite.width / 2;
-        const sh = sprite.height / 2;
-        ctx.drawImage(sprite, x - sw / 2, y - sh + bob, sw, sh);
-      }
+    for (let y = Math.floor(top / GRID) * GRID; y <= bottom; y += GRID) {
+      ctx.moveTo(left, y);
+      ctx.lineTo(right, y);
     }
+    ctx.stroke();
   }
 
   private drawVignette(world: World) {
@@ -128,8 +106,8 @@ export class StickyRenderer {
       c.height = 256;
       const g = c.getContext('2d')!;
       const grad = g.createRadialGradient(128, 128, 60, 128, 128, 182);
-      grad.addColorStop(0, 'rgba(10,0,30,0)');
-      grad.addColorStop(1, 'rgba(10,0,30,0.55)');
+      grad.addColorStop(0, 'rgba(0,0,0,0)');
+      grad.addColorStop(1, 'rgba(0,0,0,0.6)');
       g.fillStyle = grad;
       g.fillRect(0, 0, 256, 256);
       this.vignette = c;
@@ -916,195 +894,9 @@ export function figurePath(
 
 // ── Pre-painted art ──────────────────────────────────────────────────────────
 
-function hash2(x: number, y: number) {
-  let h = Math.imul(x, 374761393) ^ Math.imul(y, 668265263);
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  return (h ^ (h >>> 16)) >>> 0;
-}
-
 function hexA(hex: string, a: number) {
   const n = parseInt(hex.slice(1), 16);
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
-}
-
-/** A seamless neon-meadow ground tile, drawn at double resolution. */
-function paintGroundTile(): HTMLCanvasElement {
-  const size = TILE * 2;
-  const c = document.createElement('canvas');
-  c.width = size;
-  c.height = size;
-  const g = c.getContext('2d')!;
-  g.fillStyle = '#2a1760';
-  g.fillRect(0, 0, size, size);
-  let seed = 1234;
-  const rnd = () => {
-    seed = (seed * 16807) % 2147483647;
-    return seed / 2147483647;
-  };
-  // Soft colour pools, wrapped so the tile is seamless.
-  const pools = ['#3d1f8a', '#173f7a', '#5b1f6e', '#1f5a6e'];
-  for (let i = 0; i < 9; i++) {
-    const x = rnd() * size;
-    const y = rnd() * size;
-    const r = 120 + rnd() * 200;
-    const col = pools[i % pools.length]!;
-    for (const ox of [-size, 0, size])
-      for (const oy of [-size, 0, size]) {
-        const grad = g.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, r);
-        grad.addColorStop(0, hexA(col, 0.7));
-        grad.addColorStop(1, hexA(col, 0));
-        g.fillStyle = grad;
-        g.fillRect(x + ox - r, y + oy - r, r * 2, r * 2);
-      }
-  }
-  // Hex grid lines.
-  g.strokeStyle = 'rgba(255,255,255,0.05)';
-  g.lineWidth = 2;
-  const hs = size / 6;
-  for (let row = -1; row <= 7; row++)
-    for (let col = -1; col <= 7; col++) {
-      const cx = col * hs + (row % 2 ? hs / 2 : 0);
-      const cy = row * hs * 0.87;
-      g.beginPath();
-      for (let k = 0; k <= 6; k++) {
-        const a = (k / 6) * Math.PI * 2 + Math.PI / 6;
-        const px = cx + Math.cos(a) * hs * 0.5;
-        const py = cy + Math.sin(a) * hs * 0.5;
-        if (k === 0) g.moveTo(px, py);
-        else g.lineTo(px, py);
-      }
-      g.stroke();
-    }
-  // Tiny glowing flowers and sparkles.
-  const petals = ['#ff6bd6', '#5fd3ff', '#ffd84d', '#7dffb2', '#ff8c42'];
-  for (let i = 0; i < 24; i++) {
-    const x = 10 + rnd() * (size - 20);
-    const y = 10 + rnd() * (size - 20);
-    const col = petals[i % petals.length]!;
-    if (i % 2 === 0) {
-      g.fillStyle = hexA(col, 0.6);
-      for (let k = 0; k < 5; k++) {
-        const a = (k / 5) * Math.PI * 2;
-        g.beginPath();
-        g.arc(x + Math.cos(a) * 4, y + Math.sin(a) * 4, 3, 0, Math.PI * 2);
-        g.fill();
-      }
-      g.fillStyle = '#fff6c2';
-      g.beginPath();
-      g.arc(x, y, 2.5, 0, Math.PI * 2);
-      g.fill();
-    } else {
-      g.fillStyle = hexA(col, 0.18);
-      g.beginPath();
-      g.arc(x, y, 2 + rnd() * 1.5, 0, Math.PI * 2);
-      g.fill();
-    }
-  }
-  // Grass tufts.
-  g.strokeStyle = 'rgba(125,255,178,0.22)';
-  g.lineWidth = 2.5;
-  g.lineCap = 'round';
-  for (let i = 0; i < 60; i++) {
-    const x = 10 + rnd() * (size - 20);
-    const y = 10 + rnd() * (size - 20);
-    g.beginPath();
-    g.moveTo(x - 4, y);
-    g.lineTo(x - 6, y - 8);
-    g.moveTo(x, y);
-    g.lineTo(x, y - 11);
-    g.moveTo(x + 4, y);
-    g.lineTo(x + 6, y - 8);
-    g.stroke();
-  }
-  return c;
-}
-
-/** Glowing crystals, mushrooms and ancient pillars scattered over the field. */
-function paintDecorations(): HTMLCanvasElement[] {
-  const make = (w: number, h: number, paint: (g: CanvasRenderingContext2D) => void) => {
-    const c = document.createElement('canvas');
-    c.width = w * 2;
-    c.height = h * 2;
-    const g = c.getContext('2d')!;
-    g.scale(2, 2);
-    paint(g);
-    return c;
-  };
-  const crystal = (col: string) =>
-    make(90, 110, (g) => {
-      const glow = g.createRadialGradient(45, 80, 0, 45, 80, 45);
-      glow.addColorStop(0, hexA(col, 0.5));
-      glow.addColorStop(1, hexA(col, 0));
-      g.fillStyle = glow;
-      g.fillRect(0, 30, 90, 80);
-      const shards: [number, number, number][] = [
-        [45, 100, 70],
-        [30, 102, 45],
-        [60, 102, 50],
-      ];
-      for (const [x, y, h] of shards) {
-        const grad = g.createLinearGradient(x - 9, 0, x + 9, 0);
-        grad.addColorStop(0, '#ffffff');
-        grad.addColorStop(0.4, col);
-        grad.addColorStop(1, hexA(col, 0.6));
-        g.fillStyle = grad;
-        g.beginPath();
-        g.moveTo(x - 9, y);
-        g.lineTo(x - 7, y - h * 0.75);
-        g.lineTo(x, y - h);
-        g.lineTo(x + 7, y - h * 0.75);
-        g.lineTo(x + 9, y);
-        g.closePath();
-        g.fill();
-      }
-    });
-  const mushroom = (col: string) =>
-    make(70, 70, (g) => {
-      g.fillStyle = '#efe3ff';
-      g.fillRect(31, 36, 8, 30);
-      const glow = g.createRadialGradient(35, 34, 0, 35, 34, 34);
-      glow.addColorStop(0, hexA(col, 0.6));
-      glow.addColorStop(1, hexA(col, 0));
-      g.fillStyle = glow;
-      g.fillRect(0, 0, 70, 70);
-      g.fillStyle = col;
-      g.beginPath();
-      g.ellipse(35, 36, 24, 14, 0, Math.PI, 0);
-      g.fill();
-      g.fillStyle = 'rgba(255,255,255,0.8)';
-      for (const [x, y] of [
-        [26, 30],
-        [38, 26],
-        [46, 32],
-      ] as const) {
-        g.beginPath();
-        g.arc(x, y, 2.6, 0, Math.PI * 2);
-        g.fill();
-      }
-    });
-  const pillar = make(60, 130, (g) => {
-    g.fillStyle = '#6e5a9e';
-    g.fillRect(14, 20, 32, 104);
-    g.fillStyle = '#8b77c2';
-    g.fillRect(10, 112, 40, 14);
-    g.fillRect(10, 14, 40, 10);
-    g.fillStyle = '#5a4886';
-    g.fillRect(22, 26, 3, 84);
-    g.fillRect(35, 26, 3, 84);
-    g.fillStyle = '#7dffb2';
-    g.shadowColor = '#7dffb2';
-    g.shadowBlur = 8;
-    g.fillRect(27, 50, 6, 6);
-    g.fillRect(27, 74, 6, 6);
-  });
-  return [
-    crystal('#5fd3ff'),
-    crystal('#ff6bd6'),
-    mushroom('#ffd84d'),
-    mushroom('#7dffb2'),
-    pillar,
-    crystal('#c77dff'),
-  ];
 }
 
 export function enemyColor(kind: EnemyKind) {

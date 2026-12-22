@@ -12,7 +12,22 @@ import {
 } from '../../arcade/sticky/content';
 import { StickyGame, type StickyHud } from '../../arcade/sticky/StickyGame';
 import type { Choice } from '../../arcade/sticky/world';
+import {
+  ArrowLeft,
+  Crown,
+  Drumstick,
+  Gift,
+  Heart,
+  Pause,
+  Play,
+  Skull,
+  Swords,
+  Timer,
+  Trophy,
+} from 'lucide-react';
 import { useApp } from '../../state/appStore';
+import { GameLogo } from '../components/GameLogo';
+import { CoinIcon, GameIcon, type IconName } from '../components/icons';
 
 function formatTime(seconds: number) {
   const s = Math.floor(seconds);
@@ -35,7 +50,14 @@ function upgradeText(id: WeaponId, level: number): string {
   return parts.join(', ') || 'Stronger.';
 }
 
-function choiceView(c: Choice) {
+function choiceView(c: Choice): {
+  icon: IconName | 'feast';
+  title: string;
+  tag: string;
+  color: string;
+  text: string;
+  isNew: boolean;
+} {
   switch (c.type) {
     case 'weapon': {
       const w = WEAPONS[c.id];
@@ -62,7 +84,7 @@ function choiceView(c: Choice) {
     }
     case 'heal':
       return {
-        icon: '🍗',
+        icon: 'feast',
         title: 'Feast',
         tag: 'Recover',
         color: '#ff6b9a',
@@ -71,7 +93,7 @@ function choiceView(c: Choice) {
       };
     case 'gold':
       return {
-        icon: '🪙',
+        icon: 'coins',
         title: 'Gold pouch',
         tag: 'Treasure',
         color: '#ffd84d',
@@ -79,6 +101,14 @@ function choiceView(c: Choice) {
         isNew: false,
       };
   }
+}
+
+function ChoiceIcon({ icon, className }: { icon: IconName | 'feast'; className: string }) {
+  return icon === 'feast' ? (
+    <Drumstick className={className} aria-hidden="true" />
+  ) : (
+    <GameIcon name={icon} className={className} />
+  );
 }
 
 function Bar({
@@ -104,7 +134,7 @@ function Bar({
         style={{ width: `${pct}%`, background: `linear-gradient(90deg, ${from}, ${to})` }}
       />
       <span
-        className="absolute inset-0 grid place-items-center text-[10px] leading-none font-extrabold text-white [text-shadow:0_1px_2px_#000] sm:text-xs"
+        className="absolute inset-0 flex items-center justify-center gap-1 text-[10px] leading-none font-extrabold text-white [text-shadow:0_1px_2px_#000] sm:text-xs"
         data-testid={testId}
       >
         {label}
@@ -148,7 +178,7 @@ function GlowButton({
       onClick={onClick}
       aria-label={label}
       autoFocus={autoFocus}
-      className={`rounded-2xl px-6 py-3 font-display text-lg font-extrabold tracking-wide text-white uppercase transition-transform active:translate-y-1 ${tones[tone]}`}
+      className={`inline-flex items-center justify-center gap-2 rounded-2xl px-6 py-3 font-display text-lg font-extrabold tracking-wide text-white uppercase transition-transform active:translate-y-1 ${tones[tone]}`}
     >
       {children}
     </button>
@@ -167,10 +197,11 @@ function Forge({
       <div className="mb-2 flex items-center justify-between">
         <h2 className="font-display text-lg font-bold text-[#ffd84d]">The Forge</h2>
         <span
-          className="rounded-full bg-black/40 px-3 py-0.5 text-sm font-extrabold text-[#ffd84d]"
+          className="flex items-center gap-1 rounded-full bg-black/40 px-3 py-0.5 text-sm font-extrabold text-[#ffd84d]"
           data-testid="sticky-bank"
         >
-          🪙 {hud.save.gold}
+          <CoinIcon />
+          {hud.save.gold}
         </span>
       </div>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
@@ -190,8 +221,9 @@ function Forge({
               aria-label={`Buy ${def.name}`}
             >
               <span className="flex w-full items-center justify-between text-sm font-bold text-white">
-                <span>
-                  {def.icon} {def.name}
+                <span className="flex items-center gap-1.5">
+                  <GameIcon name={def.icon} className="h-4 w-4 text-[#ff9bd0]" />
+                  {def.name}
                 </span>
                 <span className="text-[10px] text-white/60">
                   {level}/{def.max}
@@ -199,9 +231,16 @@ function Forge({
               </span>
               <span className="text-[11px] leading-tight text-white/70">{def.blurb}</span>
               <span
-                className={`text-xs font-extrabold ${maxed ? 'text-[#7dffb2]' : afford ? 'text-[#ffd84d]' : 'text-white/50'}`}
+                className={`flex items-center gap-1 text-xs font-extrabold ${maxed ? 'text-[#7dffb2]' : afford ? 'text-[#ffd84d]' : 'text-white/50'}`}
               >
-                {maxed ? 'Maxed' : `🪙 ${cost}`}
+                {maxed ? (
+                  'Maxed'
+                ) : (
+                  <>
+                    <CoinIcon className="h-3.5 w-3.5" />
+                    {cost}
+                  </>
+                )}
               </span>
             </button>
           );
@@ -213,8 +252,8 @@ function Forge({
 
 function Overlay({ children }: { children: ReactNode }) {
   return (
-    <div className="safe-area absolute inset-0 z-20 grid place-items-center overflow-y-auto bg-[#12082b]/70 p-3 backdrop-blur-sm">
-      <div className="sticky-pop flex w-full max-w-xl flex-col items-center gap-4 rounded-3xl border-2 border-white/15 bg-gradient-to-b from-[#3b1a7a]/95 to-[#1d0d44]/95 p-5 text-center shadow-[0_0_60px_rgba(177,92,255,0.45)] sm:p-7">
+    <div className="safe-area absolute inset-0 z-20 grid place-items-center overflow-y-auto bg-black/75 p-3 backdrop-blur-sm">
+      <div className="sticky-pop flex w-full max-w-xl flex-col items-center gap-4 rounded-3xl border border-[#ff4fa3]/25 bg-gradient-to-b from-[#16151b]/95 to-[#08080a]/95 p-5 text-center shadow-[0_0_60px_rgba(255,79,163,0.18)] sm:p-7">
         {children}
       </div>
     </div>
@@ -255,7 +294,7 @@ export default function StickyScreen() {
   const inRun = hud && hud.phase !== 'ready' && hud.phase !== 'over';
 
   return (
-    <div className="relative h-full overflow-hidden bg-[#1a0f3d]" data-testid="sticky-screen">
+    <div className="relative h-full overflow-hidden bg-black" data-testid="sticky-screen">
       <div className="absolute inset-0">
         <canvas
           ref={canvasRef}
@@ -274,31 +313,49 @@ export default function StickyScreen() {
                 type="button"
                 onClick={() => goTo('menu')}
                 aria-label="Back to games"
-                className="grid h-9 w-9 place-items-center rounded-full bg-black/45 text-lg text-white backdrop-blur"
+                className="grid h-9 w-9 place-items-center rounded-full bg-black/45 text-white backdrop-blur"
               >
-                ←
+                <ArrowLeft className="h-5 w-5" aria-hidden="true" />
               </button>
               <button
                 type="button"
                 onClick={() => game()?.togglePause()}
                 aria-label={hud.phase === 'paused' ? 'Resume' : 'Pause'}
-                className="grid h-9 w-9 place-items-center rounded-full bg-black/45 text-sm text-white backdrop-blur"
+                className="grid h-9 w-9 place-items-center rounded-full bg-black/45 text-white backdrop-blur"
               >
-                {hud.phase === 'paused' ? '▶' : '❚❚'}
+                {hud.phase === 'paused' ? (
+                  <Play className="h-4 w-4 fill-current" aria-hidden="true" />
+                ) : (
+                  <Pause className="h-4 w-4 fill-current" aria-hidden="true" />
+                )}
               </button>
             </div>
             <div className="flex flex-1 justify-center">
-              <Pill testId="sticky-time">⏱ {formatTime(hud.time)}</Pill>
+              <Pill testId="sticky-time">
+                <Timer className="h-4 w-4" aria-hidden="true" />
+                {formatTime(hud.time)}
+              </Pill>
             </div>
-            <Pill testId="sticky-kills">💀 {hud.kills}</Pill>
-            <Pill>🪙 {hud.gold}</Pill>
+            <Pill testId="sticky-kills">
+              <Skull className="h-4 w-4" aria-label="Kills" />
+              {hud.kills}
+            </Pill>
+            <Pill>
+              <CoinIcon />
+              {hud.gold}
+            </Pill>
           </div>
           <Bar
             value={hud.hp}
             max={hud.maxHp}
             from="#ff3b6b"
             to="#ff8fb0"
-            label={`❤ ${Math.ceil(hud.hp)} / ${Math.round(hud.maxHp)}`}
+            label={
+              <>
+                <Heart className="h-3 w-3 fill-current" aria-hidden="true" />
+                {Math.ceil(hud.hp)} / {Math.round(hud.maxHp)}
+              </>
+            }
             testId="sticky-hp"
           />
           <Bar
@@ -317,7 +374,11 @@ export default function StickyScreen() {
                 title={WEAPONS[w.id].name}
                 style={{ boxShadow: `0 0 10px ${CATEGORY_INFO[WEAPONS[w.id].category].color}55` }}
               >
-                <span className="text-sm leading-none">{WEAPONS[w.id].icon}</span>
+                <GameIcon
+                  name={WEAPONS[w.id].icon}
+                  className="h-3.5 w-3.5 text-white"
+                  style={{ color: CATEGORY_INFO[WEAPONS[w.id].category].color }}
+                />
                 <span className="flex gap-px">
                   {Array.from({ length: MAX_WEAPON_LEVEL }, (_, i) => (
                     <span
@@ -337,7 +398,18 @@ export default function StickyScreen() {
           </div>
           {hud.boss !== null ? (
             <div className="mx-auto w-full max-w-md">
-              <Bar value={hud.boss} max={1} from="#ff2e97" to="#ffd84d" label="👑 WARLORD" />
+              <Bar
+                value={hud.boss}
+                max={1}
+                from="#ff2e97"
+                to="#ffd84d"
+                label={
+                  <>
+                    <Crown className="h-3 w-3 fill-current" aria-hidden="true" />
+                    WARLORD
+                  </>
+                }
+              />
             </div>
           ) : null}
         </div>
@@ -358,7 +430,7 @@ export default function StickyScreen() {
             opacity: hud.dash >= 1 ? 1 : 0.7,
           }}
         >
-          <span className="grid h-full w-full place-items-center rounded-full bg-[#1d0d44]/70">
+          <span className="grid h-full w-full place-items-center rounded-full bg-black/70">
             Dash
           </span>
         </button>
@@ -366,7 +438,8 @@ export default function StickyScreen() {
 
       {hud?.phase === 'ready' ? (
         <Overlay>
-          <h1 className="sticky-title font-display text-5xl font-black tracking-tight sm:text-6xl">
+          <GameLogo id="sticky-fight" className="h-16 w-16 drop-shadow-xl" />
+          <h1 className="sticky-title -mt-2 font-display text-5xl font-black tracking-tight sm:text-6xl">
             Sticky Fight
           </h1>
           <p className="max-w-md text-sm text-white/80">
@@ -376,7 +449,8 @@ export default function StickyScreen() {
             last?
           </p>
           <GlowButton onClick={() => game()?.start()} label="Start fighting" autoFocus={!touch}>
-            ⚔️ Fight!
+            <Swords className="h-5 w-5" aria-hidden="true" />
+            Fight!
           </GlowButton>
           <p className="text-xs text-white/60">
             {touch
@@ -430,10 +504,10 @@ export default function StickyScreen() {
                   data-testid="sticky-choice"
                 >
                   <span
-                    className="grid h-12 w-12 shrink-0 place-items-center rounded-xl text-2xl"
-                    style={{ background: `${v.color}33` }}
+                    className="grid h-12 w-12 shrink-0 place-items-center rounded-xl"
+                    style={{ background: `${v.color}33`, color: v.color }}
                   >
-                    {v.icon}
+                    <ChoiceIcon icon={v.icon} className="h-6 w-6" />
                   </span>
                   <span className="flex min-w-0 flex-col">
                     <span className="flex items-center gap-2">
@@ -461,7 +535,13 @@ export default function StickyScreen() {
 
       {hud?.phase === 'treasure' && hud.treasure ? (
         <Overlay>
-          <div className="sticky-chest text-6xl">{hud.treasure.boss ? '👑' : '🎁'}</div>
+          <div className="sticky-chest grid h-20 w-20 place-items-center rounded-2xl bg-gradient-to-b from-[#ffe14d] to-[#ff9a1f] shadow-[0_0_40px_rgba(255,190,60,0.6)]">
+            {hud.treasure.boss ? (
+              <Crown className="h-11 w-11 text-[#5a2a00]" aria-hidden="true" />
+            ) : (
+              <Gift className="h-11 w-11 text-[#5a2a00]" aria-hidden="true" />
+            )}
+          </div>
           <h2 className="sticky-title font-display text-4xl font-black">
             {hud.treasure.boss ? 'Legendary treasure!' : 'Treasure!'}
           </h2>
@@ -474,7 +554,12 @@ export default function StickyScreen() {
                   className="flex items-center gap-3 rounded-2xl border-2 bg-black/30 p-3 text-left"
                   style={{ borderColor: v.color, boxShadow: `0 0 18px ${v.color}66` }}
                 >
-                  <span className="text-3xl">{v.icon}</span>
+                  <span
+                    className="grid h-12 w-12 shrink-0 place-items-center rounded-xl"
+                    style={{ background: `${v.color}33`, color: v.color }}
+                  >
+                    <ChoiceIcon icon={v.icon} className="h-7 w-7" />
+                  </span>
                   <span className="flex flex-col">
                     <span className="font-display font-extrabold text-white">{v.title}</span>
                     <span className="text-[11px] font-bold uppercase" style={{ color: v.color }}>
@@ -495,19 +580,28 @@ export default function StickyScreen() {
 
       {hud?.phase === 'over' ? (
         <Overlay>
+          {hud.newBest ? (
+            <Trophy
+              className="h-12 w-12 text-[#ffd84d] drop-shadow-[0_0_18px_rgba(255,216,77,0.7)]"
+              aria-hidden="true"
+            />
+          ) : null}
           <h2 className="font-display text-4xl font-black text-white">
-            {hud.newBest ? '🏆 New record!' : 'You fell!'}
+            {hud.newBest ? 'New record!' : 'You fell!'}
           </h2>
           <div className="grid w-full grid-cols-2 gap-2 sm:grid-cols-4">
             {[
               ['Survived', formatTime(hud.time)],
               ['Kills', String(hud.kills)],
               ['Level', String(hud.level)],
-              ['Gold earned', `🪙 ${hud.earned}`],
+              ['Gold earned', String(hud.earned)],
             ].map(([label, value]) => (
               <div key={label} className="rounded-xl bg-black/30 p-2">
                 <div className="text-[10px] tracking-wide text-white/60 uppercase">{label}</div>
-                <div className="font-display text-xl font-extrabold text-white">{value}</div>
+                <div className="flex items-center justify-center gap-1 font-display text-xl font-extrabold text-white">
+                  {label === 'Gold earned' ? <CoinIcon /> : null}
+                  {value}
+                </div>
               </div>
             ))}
           </div>
