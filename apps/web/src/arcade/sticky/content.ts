@@ -286,7 +286,7 @@ export const CATEGORY_INFO: Record<Category, { label: string; color: string }> =
 };
 
 /** What kind of skill it is: area damage, crowd control or defence. */
-export type SkillTag = 'melee' | 'aoe' | 'cc' | 'kill' | 'def';
+export type SkillTag = 'melee' | 'aoe' | 'cc' | 'kill' | 'def' | 'loot';
 
 export const SKILL_TAG_INFO: Record<SkillTag, { label: string; title: string; color: string }> = {
   melee: { label: 'MELEE', title: 'Melee: close-up weapon strikes', color: '#d7dde8' },
@@ -298,6 +298,7 @@ export const SKILL_TAG_INFO: Record<SkillTag, { label: string; title: string; co
     color: '#ff4d6d',
   },
   def: { label: 'DEF', title: 'Defence: avoids or blocks hits', color: '#8dffb0' },
+  loot: { label: 'COLLECT', title: 'Collecting: picks up points for you', color: '#ffd84d' },
 };
 
 export type WeaponId =
@@ -332,7 +333,8 @@ export type WeaponId =
   | 'flask'
   | 'breath'
   | 'clone'
-  | 'laser';
+  | 'laser'
+  | 'magnetpulse';
 
 export interface WeaponDef {
   id: WeaponId;
@@ -672,6 +674,16 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     color: '#ff3df2',
     blurb: 'A laser from orbit sweeps across the biggest crowd, burning everything in its path.',
     tags: ['aoe'],
+  },
+  magnetpulse: {
+    id: 'magnetpulse',
+    name: 'Magnet Pulse',
+    category: 'supernatural',
+    rarity: 'rare',
+    icon: 'magnet',
+    color: '#ff5a6e',
+    blurb: 'Every 8 seconds, pulls in every energy gem and coin on the field, however far away.',
+    tags: ['loot'],
   },
 };
 
@@ -1038,6 +1050,18 @@ export function weaponStats(id: WeaponId, level: number): WeaponStats {
         pierce: 99,
         speed: 360 + 20 * l,
         duration: 1.4 + 0.15 * l,
+      };
+    // Collects instead of hurting: cooldown is the wait between pulses, and it reaches the
+    // whole field at every level.
+    case 'magnetpulse':
+      return {
+        damage: 0,
+        cooldown: 8 - l,
+        count: 1,
+        area: 170,
+        pierce: 0,
+        speed: 0,
+        duration: 0.7,
       };
     // count: beams; area: beam length; speed: turns per second (radians).
     case 'prism':

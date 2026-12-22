@@ -62,6 +62,8 @@ function upgradeText(id: WeaponId, level: number): string {
   if (level <= 1) return WEAPONS[id].blurb;
   const a = weaponStats(id, level - 1);
   const b = weaponStats(id, level);
+  if (id === 'magnetpulse')
+    return `Collects every ${b.cooldown} seconds instead of every ${a.cooldown}.`;
   const parts: string[] = [];
   if (b.damage > a.damage)
     parts.push(`+${Math.round(((b.damage - a.damage) / a.damage) * 100)}% damage`);

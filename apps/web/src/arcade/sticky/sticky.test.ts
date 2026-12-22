@@ -18,6 +18,7 @@ import {
   baseStats,
   bossChunk,
   enemyLevelHp,
+  weaponStats,
   forgeCost,
   xpForLevel,
   type Difficulty,
@@ -286,7 +287,9 @@ describe('sticky fight world', () => {
   });
 
   it('every weapon fires without errors and hurts enemies', () => {
-    for (const id of Object.keys(WEAPONS) as (keyof typeof WEAPONS)[]) {
+    for (const id of WEAPON_IDS) {
+      // Collecting skills gather points instead of hurting; they have their own tests.
+      if (WEAPONS[id].tags.includes('loot')) continue;
       const w = world(11);
       w.weapons = [{ id, level: 5, timer: 0, alt: 0 }];
       for (let i = 0; i < 30; i++) {
@@ -839,6 +842,74 @@ describe('sticky fight wardrobe and armory', () => {
     expect(loaded.costume).toBe('classic');
     expect(loaded.armory).toEqual({ laser: MAX_WEAPON_LEVEL });
     expect(loaded.benched).toEqual([]);
+  });
+});
+
+describe('sticky fight Magnet Pulse', () => {
+  /** Gems and a coin scattered far outside the normal pickup range, and nobody around. */
+  function field(level: number) {
+    const w = world(50);
+    w.weapons = [{ id: 'magnetpulse', level, timer: 0, alt: 0 }];
+    for (const [x, y] of [
+      [500, 0],
+      [-900, 300],
+      [0, -1500],
+    ] as const)
+      w.dropGem(x, y, 1);
+    return w;
+  }
+  const tick = (w: World, seconds: number) => {
+    for (let i = 0; i < Math.round(seconds * 60); i++) {
+      w.player.hp = w.stats.maxHp;
+      w.choices = null;
+      w.step();
+    }
+  };
+  const near = (w: World) => w.drops.slice(0, w.dropCount).filter((d) => !d.pulled).length;
+
+  it('collects every gem on the field without moving', () => {
+    const w = field(1);
+    tick(w, 4);
+    expect(w.xp + (w.level - 1) * 1000).toBeGreaterThanOrEqual(3);
+    // The same field without the skill: the gems stay where they fell.
+    const plain = field(1);
+    plain.weapons = [];
+    tick(plain, 4);
+    expect(plain.xp).toBe(0);
+    expect(plain.dropCount).toBeGreaterThanOrEqual(3);
+  });
+
+  it('pulses again and again after its delay, for as long as the run lasts', () => {
+    const w = field(1);
+    tick(w, 1);
+    // Dropped after the first pulse: waits for the next one, eight seconds on.
+    w.dropGem(700, 0, 1);
+    tick(w, 5);
+    expect(near(w)).toBeGreaterThanOrEqual(1);
+    for (let round = 0; round < 3; round++) {
+      const pulses = () => w.fx.filter((f) => f.kind === 'magnet').length;
+      let seen = false;
+      for (let i = 0; i < 60 * 8.5 && !seen; i++) {
+        tick(w, 1 / 60);
+        seen = pulses() > 0;
+      }
+      expect(seen, `round ${round}`).toBe(true);
+      tick(w, 1);
+    }
+  });
+
+  it('waits less with every upgrade', () => {
+    const waits = [1, 2, 3, 4, 5].map((l) => weaponStats('magnetpulse', l).cooldown);
+    expect(waits).toEqual([8, 7, 6, 5, 4]);
+  });
+
+  it('can be offered on level-ups and bought in the Armory', () => {
+    const w = world(51);
+    expect(w.allChoices().some((c) => c.type === 'weapon' && c.id === 'magnetpulse')).toBe(true);
+    const save = emptySave();
+    save.gold = armoryCost('magnetpulse', 0);
+    expect(buyArmory(save, 'magnetpulse')).toBe(true);
+    expect(loadout(save)).toEqual([{ id: 'magnetpulse', level: 1 }]);
   });
 });
 

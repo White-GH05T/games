@@ -1865,6 +1865,42 @@ export class StickyRenderer {
           }
           break;
         }
+        case 'magnet': {
+          // Magnet Pulse: red and blue rings closing in on the fighter, and a horseshoe
+          // magnet popping up over his head. It follows him while it plays.
+          const { x, y } = world.player;
+          for (let k = 0; k < 3; k++) {
+            const v = u * 1.5 - k * 0.25;
+            if (v <= 0 || v >= 1) continue;
+            const r = f.radius * (1 - v);
+            ctx.globalAlpha = 0.75 * Math.sin(v * Math.PI);
+            ctx.strokeStyle = k % 2 ? '#5fb4ff' : f.color;
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.ellipse(x, y - 14, r, r * 0.75, 0, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+          const my = y - 66 - 8 * Math.min(1, u * 4);
+          ctx.globalAlpha = Math.min(1, (1 - u) * 3);
+          ctx.lineCap = 'butt';
+          ctx.lineWidth = 6;
+          ctx.strokeStyle = '#ff3b4e';
+          ctx.beginPath();
+          ctx.moveTo(x - 8, my + 7);
+          ctx.lineTo(x - 8, my);
+          ctx.arc(x, my, 8, Math.PI, 0);
+          ctx.lineTo(x + 8, my + 7);
+          ctx.stroke();
+          ctx.strokeStyle = '#eef4fb';
+          ctx.beginPath();
+          ctx.moveTo(x - 8, my + 7);
+          ctx.lineTo(x - 8, my + 13);
+          ctx.moveTo(x + 8, my + 7);
+          ctx.lineTo(x + 8, my + 13);
+          ctx.stroke();
+          ctx.lineCap = 'round';
+          break;
+        }
         case 'ring': {
           const r = f.radius * (0.2 + 0.8 * u);
           ctx.globalAlpha = 1 - u;
