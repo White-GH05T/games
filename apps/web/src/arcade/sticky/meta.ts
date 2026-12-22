@@ -1,11 +1,26 @@
-import { FORGE, FORGE_IDS, baseStats, forgeCost, type ForgeId, type PlayerStats } from './content';
+import {
+  DIFFICULTIES,
+  FORGE,
+  FORGE_IDS,
+  baseStats,
+  forgeCost,
+  type Difficulty,
+  type ForgeId,
+  type PlayerStats,
+} from './content';
 
-/** What carries over between runs: banked gold, Forge levels and personal bests. */
+/** A personal best: longest survival and most kills in one mode. */
+export interface Best {
+  time: number;
+  kills: number;
+}
+
+/** What carries over between runs: banked gold, Forge levels, the chosen mode and bests. */
 export interface StickySave {
   gold: number;
   forge: Record<ForgeId, number>;
-  bestTime: number;
-  bestKills: number;
+  difficulty: Difficulty;
+  best: Record<Difficulty, Best>;
 }
 
 const KEY = 'sticky.save';
@@ -13,7 +28,9 @@ const KEY = 'sticky.save';
 export function emptySave(): StickySave {
   const forge = {} as Record<ForgeId, number>;
   for (const id of FORGE_IDS) forge[id] = 0;
-  return { gold: 0, forge, bestTime: 0, bestKills: 0 };
+  const best = {} as Record<Difficulty, Best>;
+  for (const d of DIFFICULTIES) best[d] = { time: 0, kills: 0 };
+  return { gold: 0, forge, difficulty: 'normal', best };
 }
 
 export function loadSave(storage: Pick<Storage, 'getItem'> | null = safeStorage()): StickySave {
@@ -21,10 +38,19 @@ export function loadSave(storage: Pick<Storage, 'getItem'> | null = safeStorage(
   try {
     const raw = storage?.getItem(KEY);
     if (!raw) return save;
-    const data = JSON.parse(raw) as Partial<StickySave>;
+    const data = JSON.parse(raw) as Partial<StickySave> & { bestTime?: number; bestKills?: number };
     save.gold = Math.max(0, Math.floor(Number(data.gold) || 0));
-    save.bestTime = Math.max(0, Number(data.bestTime) || 0);
-    save.bestKills = Math.max(0, Math.floor(Number(data.bestKills) || 0));
+    if (DIFFICULTIES.includes(data.difficulty as Difficulty))
+      save.difficulty = data.difficulty as Difficulty;
+    for (const d of DIFFICULTIES) {
+      // Saves from before modes kept one best, which was set in Normal.
+      const old = d === 'normal' ? { time: data.bestTime, kills: data.bestKills } : undefined;
+      const b = data.best?.[d] ?? old;
+      save.best[d] = {
+        time: Math.max(0, Number(b?.time) || 0),
+        kills: Math.max(0, Math.floor(Number(b?.kills) || 0)),
+      };
+    }
     for (const id of FORGE_IDS) {
       const level = Math.floor(Number(data.forge?.[id]) || 0);
       save.forge[id] = Math.max(0, Math.min(FORGE[id].max, level));

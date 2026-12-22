@@ -109,6 +109,69 @@ export function spawnRate(t: number): number {
   return Math.min(30, 2 + t * 0.055 + (t / 130) ** 2 * 1.4);
 }
 
+// ── Modes ────────────────────────────────────────────────────────────────────
+
+export type Difficulty = 'easy' | 'normal' | 'difficult' | 'hell';
+
+export const DIFFICULTIES: readonly Difficulty[] = ['easy', 'normal', 'difficult', 'hell'];
+
+export interface DifficultyDef {
+  label: string;
+  blurb: string;
+  color: string;
+  /** Multipliers on enemy health, enemy damage and how fast new enemies arrive. */
+  enemyHp: number;
+  enemyDamage: number;
+  spawn: number;
+  /** Multiplier on all the gold the run pays out. */
+  gold: number;
+  /** Above 1, Rare, Epic and Legendary finds turn up more often. */
+  luck: number;
+}
+
+export const DIFFICULTY_INFO: Record<Difficulty, DifficultyDef> = {
+  easy: {
+    label: 'Easy',
+    blurb: 'Weaker, slower hordes.',
+    color: '#5ee07a',
+    enemyHp: 0.65,
+    enemyDamage: 0.6,
+    spawn: 0.75,
+    gold: 0.6,
+    luck: 0.85,
+  },
+  normal: {
+    label: 'Normal',
+    blurb: 'The fight as intended.',
+    color: '#4da3ff',
+    enemyHp: 1,
+    enemyDamage: 1,
+    spawn: 1,
+    gold: 1,
+    luck: 1,
+  },
+  difficult: {
+    label: 'Difficult',
+    blurb: 'Tougher, faster hordes. Better loot.',
+    color: '#ff9a2e',
+    enemyHp: 1.45,
+    enemyDamage: 1.4,
+    spawn: 1.25,
+    gold: 1.8,
+    luck: 1.35,
+  },
+  hell: {
+    label: 'Hell',
+    blurb: 'Brutal. The richest rewards.',
+    color: '#ff3b3b',
+    enemyHp: 2.2,
+    enemyDamage: 2,
+    spawn: 1.6,
+    gold: 3,
+    luck: 1.8,
+  },
+};
+
 // ── Rarity ───────────────────────────────────────────────────────────────────
 
 /** How rare a weapon, power or boost is: rarer ones are stronger and turn up less often. */
@@ -443,6 +506,16 @@ export interface PlayerStats {
   crit: number;
   magnet: number;
   greed: number;
+  /** Chance to dodge a hit completely. */
+  dodge: number;
+  /** Hits the barrier can hold (0 = no barrier) and seconds to recharge one. */
+  barrier: number;
+  barrierCd: number;
+  /** Seconds between Deflector zaps (0 = no Deflector) and how close a shot must come. */
+  deflect: number;
+  deflectR: number;
+  /** Chance that an enemy shot bounces back instead of hurting you. */
+  reflect: number;
 }
 
 export function baseStats(): PlayerStats {
@@ -458,6 +531,12 @@ export function baseStats(): PlayerStats {
     crit: 0.05,
     magnet: 95,
     greed: 1,
+    dodge: 0,
+    barrier: 0,
+    barrierCd: 0,
+    deflect: 0,
+    deflectR: 0,
+    reflect: 0,
   };
 }
 
@@ -471,7 +550,11 @@ export type StatId =
   | 'area'
   | 'crit'
   | 'armor'
-  | 'magnet';
+  | 'magnet'
+  | 'evasion'
+  | 'barrier'
+  | 'deflector'
+  | 'mirror';
 
 export interface StatDef {
   id: StatId;
@@ -574,6 +657,50 @@ export const STAT_BOOSTS: Record<StatId, StatDef> = {
     max: 4,
     apply: (s) => (s.magnet *= 1.35),
   },
+  // Defence: ways to avoid, block and turn back hits, enemy shots above all.
+  evasion: {
+    id: 'evasion',
+    name: 'Evasion',
+    icon: 'wind',
+    rarity: 'normal',
+    blurb: '+8% chance to dodge any hit.',
+    max: 4,
+    apply: (s) => (s.dodge += 0.08),
+  },
+  barrier: {
+    id: 'barrier',
+    name: 'Guardian Barrier',
+    icon: 'shieldPlus',
+    rarity: 'rare',
+    blurb: 'A bubble blocks one hit, then recharges. Faster each level; two hits at level 3.',
+    max: 4,
+    // Recharge 10 s, 8.5 s, 7 s, 5.5 s; holds two hits from level 3.
+    apply: (s) => {
+      s.barrierCd = s.barrierCd === 0 ? 10 : s.barrierCd - 1.5;
+      s.barrier = s.barrierCd <= 7 ? 2 : 1;
+    },
+  },
+  deflector: {
+    id: 'deflector',
+    name: 'Deflector',
+    icon: 'shieldHalf',
+    rarity: 'epic',
+    blurb: 'Zaps enemy shots before they reach you. Faster and wider each level.',
+    max: 4,
+    apply: (s) => {
+      s.deflect = s.deflect === 0 ? 0.7 : s.deflect * 0.72;
+      s.deflectR = s.deflectR === 0 ? 110 : s.deflectR + 25;
+    },
+  },
+  mirror: {
+    id: 'mirror',
+    name: 'Mirror Ward',
+    icon: 'mirror',
+    rarity: 'legendary',
+    blurb: '25% of enemy shots that reach you bounce back and hit them instead.',
+    max: 3,
+    apply: (s) => (s.reflect += 0.25),
+  },
 };
 
 export const STAT_IDS = Object.keys(STAT_BOOSTS) as StatId[];
@@ -585,7 +712,8 @@ export function xpForLevel(level: number): number {
 
 // ── Forge: permanent upgrades bought with gold between runs ──────────────────
 
-export type ForgeId = 'might' | 'vitality' | 'swift' | 'haste' | 'multi' | 'greed' | 'revive';
+export type ForgeId =
+  'might' | 'vitality' | 'swift' | 'haste' | 'multi' | 'greed' | 'aegis' | 'revive';
 
 export interface ForgeDef {
   id: ForgeId;
@@ -658,6 +786,17 @@ export const FORGE: Record<ForgeId, ForgeDef> = {
     max: 5,
     baseCost: 40,
     apply: (s, l) => (s.greed += 0.15 * l),
+  },
+  aegis: {
+    id: 'aegis',
+    name: 'Aegis',
+    icon: 'shieldPlus',
+    rarity: 'epic',
+    blurb: 'Start every run with a Guardian Barrier.',
+    max: 1,
+    baseCost: 350,
+    // The run starts with Guardian Barrier at level 1 (see the world's starting boosts).
+    apply: () => undefined,
   },
   revive: {
     id: 'revive',

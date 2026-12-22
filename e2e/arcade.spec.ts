@@ -86,7 +86,18 @@ test('sticky fight: the fight starts, the clock runs and a level-up can be picke
   await page.getByRole('button', { name: 'Play Sticky Fight' }).click();
   await expect(page).toHaveURL(/#\/sticky-fight$/);
   await expect(page.getByRole('heading', { name: 'Sticky Fight' })).toBeVisible();
+  // Pick a mode: it is remembered and shown during the fight.
+  await expect(page.getByRole('button', { name: /^Normal mode/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await page.getByRole('button', { name: /^Difficult mode/ }).click();
+  await expect(page.getByRole('button', { name: /^Difficult mode/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
   await page.getByRole('button', { name: 'Start fighting' }).click();
+  await expect(page.getByTestId('sticky-mode')).toHaveText('Difficult');
   await expect(page.getByTestId('sticky-time')).toContainText('0:0');
   await expect(page.getByTestId('sticky-time')).not.toContainText('0:00', { timeout: 5_000 });
   await expect(page.getByTestId('sticky-hp')).toContainText('/ 100');

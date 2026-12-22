@@ -14,7 +14,9 @@
 import {
   ENEMIES,
   MAX_WEAPONS,
+  DIFFICULTY_INFO,
   MAX_WEAPON_LEVEL,
+  RARITIES,
   RARITY_INFO,
   STAT_BOOSTS,
   STAT_IDS,
@@ -26,7 +28,10 @@ import {
   weaponStats,
   xpForLevel,
   type Category,
+  type Difficulty,
+  type DifficultyDef,
   type EnemyDef,
+  type Rarity,
   type EnemyKind,
   type PlayerStats,
   type StatId,
@@ -128,6 +133,9 @@ export interface DamageText {
   value: number;
   life: number;
   crit: boolean;
+  /** Shown instead of the number, e.g. "Blocked". */
+  label: string;
+  color: string;
 }
 
 export type FxKind = 'slash' | 'thrust' | 'bolt' | 'nova' | 'blast' | 'ring';
@@ -191,6 +199,11 @@ export interface Player {
   flash: number;
   walk: number;
   moving: boolean;
+  /** Hits the Guardian Barrier can still block, and seconds until it regains one. */
+  barrier: number;
+  barrierT: number;
+  /** Seconds until the Deflector can zap another shot. */
+  deflectT: number;
 }
 
 // ── Random numbers ───────────────────────────────────────────────────────────
@@ -217,6 +230,10 @@ export interface WorldOptions {
   seed?: number;
   stats: PlayerStats;
   revive?: boolean;
+  /** Mode: scales the horde, the gold paid and the loot. Normal if left out. */
+  difficulty?: Difficulty;
+  /** Level-up boosts the run starts with, e.g. a barrier from the Forge's Aegis. */
+  boosts?: StatId[];
 }
 
 export class World {
@@ -224,6 +241,8 @@ export class World {
   t = 0;
   readonly stats: PlayerStats;
   readonly player: Player;
+  readonly difficulty: Difficulty;
+  readonly mode: DifficultyDef;
   level = 1;
   xp = 0;
   kills = 0;
@@ -275,7 +294,13 @@ export class World {
     this.rng = mulberry32(options.seed ?? Date.now());
     this.stats = { ...options.stats };
     this.reviveAvailable = options.revive ?? false;
+    this.difficulty = options.difficulty ?? 'normal';
+    this.mode = DIFFICULTY_INFO[this.difficulty];
     for (const id of STAT_IDS) this.statLevels[id] = 0;
+    for (const id of options.boosts ?? []) {
+      STAT_BOOSTS[id].apply(this.stats);
+      this.statLevels[id]++;
+    }
     this.player = {
       x: 0,
       y: 0,
@@ -293,6 +318,9 @@ export class World {
       flash: 0,
       walk: 0,
       moving: false,
+      barrier: this.stats.barrier,
+      barrierT: 0,
+      deflectT: 0,
     };
     for (let i = 0; i < MAX_ENEMIES; i++) this.enemies.push(blankEnemy());
     for (let i = 0; i < MAX_PROJECTILES; i++) this.projectiles.push(blankProjectile());
@@ -301,7 +329,7 @@ export class World {
     for (let i = 0; i < MAX_PARTICLES; i++)
       this.particles.push({ x: 0, y: 0, vx: 0, vy: 0, life: 0, max: 1, color: '#fff', size: 2 });
     for (let i = 0; i < MAX_TEXTS; i++)
-      this.texts.push({ x: 0, y: 0, value: 0, life: 0, crit: false });
+      this.texts.push({ x: 0, y: 0, value: 0, life: 0, crit: false, label: '', color: '#fff' });
     this.weapons.push({ id: 'blade', level: 1, timer: 0.4, alt: 0 });
     this.gridHead.fill(-1);
   }
@@ -320,6 +348,7 @@ export class World {
     this.t += dt;
     this.buildGrid();
     this.updatePlayer(dt);
+    this.updateDefence(dt);
     this.spawn(dt);
     this.updateEnemies(dt);
     this.updateWeapons(dt);
@@ -387,10 +416,79 @@ export class World {
     if (s.regen > 0) p.hp = Math.min(s.maxHp, p.hp + s.regen * dt);
   }
 
+  /** Barrier recharge and the Deflector zapping enemy shots that come close. */
+  private updateDefence(dt: number) {
+    const p = this.player;
+    const s = this.stats;
+    if (p.barrier < s.barrier) {
+      p.barrierT -= dt;
+      if (p.barrierT <= 0) {
+        p.barrier++;
+        p.barrierT = s.barrierCd;
+        this.addFx('ring', p.x, p.y - 16, 0, 40, 0.35, '#7fe9ff');
+      }
+    }
+    if (s.deflect <= 0) return;
+    p.deflectT -= dt;
+    if (p.deflectT > 0) return;
+    const cy = p.y - 16;
+    let best: Projectile | null = null;
+    let bestD = s.deflectR;
+    for (let i = 0; i < this.projectileCount; i++) {
+      const q = this.projectiles[i]!;
+      if (q.kind !== 'spit' || q.life <= 0) continue;
+      const d = Math.hypot(q.x - p.x, q.y - cy);
+      if (d < bestD) {
+        bestD = d;
+        best = q;
+      }
+    }
+    if (!best) return;
+    p.deflectT = s.deflect;
+    this.addFx('bolt', p.x, cy, 0, 0, 0.16, '#7fe9ff', [p.x, cy, best.x, best.y]);
+    if (this.rng() < s.reflect) this.reflectShot(best);
+    else {
+      this.burst(best.x, best.y, '#7fe9ff', 6);
+      best.life = 0;
+    }
+  }
+
+  /** Turns an enemy shot around into one of yours (Mirror Ward). */
+  private reflectShot(q: Projectile) {
+    q.kind = 'bullet';
+    q.vx *= -1.4;
+    q.vy *= -1.4;
+    q.life = 1.4;
+    q.damage = 30 * this.stats.might * Math.sqrt(enemyHpScale(this.t) * this.mode.enemyHp);
+    q.pierce = 3;
+    q.radius = 6;
+    q.blast = 0;
+    q.color = '#bff6ff';
+    q.hits.fill(0);
+    q.hitN = 0;
+    this.addLabel(q.x, q.y - 10, 'Reflect', '#bff6ff');
+  }
+
   hurtPlayer(amount: number) {
     const p = this.player;
     if (p.inv > 0 || this.dead) return;
-    const dmg = Math.max(1, amount * enemyDamageScale(this.t) - this.stats.armor);
+    if (this.stats.dodge > 0 && this.rng() < this.stats.dodge) {
+      p.inv = 0.15;
+      this.addLabel(p.x, p.y - 46, 'Dodge', '#c3f7ff');
+      return;
+    }
+    if (p.barrier > 0) {
+      if (p.barrier === this.stats.barrier) p.barrierT = this.stats.barrierCd;
+      p.barrier--;
+      p.inv = 0.3;
+      this.addFx('ring', p.x, p.y - 16, 0, 60, 0.35, '#7fe9ff');
+      this.addLabel(p.x, p.y - 46, 'Blocked', '#7fe9ff');
+      return;
+    }
+    const dmg = Math.max(
+      1,
+      amount * enemyDamageScale(this.t) * this.mode.enemyDamage - this.stats.armor,
+    );
     p.hp -= dmg;
     p.flash = 0.25;
     p.inv = 0.3;
@@ -489,7 +587,7 @@ export class World {
   // ── Spawning ───────────────────────────────────────────────────────────────
 
   private spawn(dt: number) {
-    this.spawnAcc += spawnRate(this.t) * dt;
+    this.spawnAcc += spawnRate(this.t) * this.mode.spawn * dt;
     while (this.spawnAcc >= 1) {
       this.spawnAcc -= 1;
       const pos = this.ringPoint(0);
@@ -554,7 +652,7 @@ export class World {
         ? this.enemies[this.enemyCount++]!
         : this.enemies[Math.floor(this.rng() * this.enemyCount)]!;
     const def = ENEMIES[kind];
-    const hpScale = enemyHpScale(this.t);
+    const hpScale = enemyHpScale(this.t) * this.mode.enemyHp;
     e.uid = this.uid++;
     e.kind = kind;
     e.def = def;
@@ -1028,8 +1126,12 @@ export class World {
       p.y += p.vy * dt;
       if (!remove && p.kind === 'spit') {
         if (Math.hypot(p.x - pl.x, p.y - (pl.y - 16)) < PLAYER_R + p.radius + 4) {
-          this.hurtPlayer(p.damage);
-          remove = true;
+          if (pl.inv <= 0 && this.stats.reflect > 0 && this.rng() < this.stats.reflect) {
+            this.reflectShot(p);
+          } else {
+            this.hurtPlayer(p.damage);
+            remove = true;
+          }
         }
       } else if (!remove) {
         // Projectiles fly at chest height; enemies are checked at their feet + 18.
@@ -1212,7 +1314,7 @@ export class World {
         if (!this.weapons.some((w) => w.id === id))
           out.push({
             choice: { type: 'weapon', id, level: 1, isNew: true },
-            weight: 1.3 * RARITY_INFO[WEAPONS[id].rarity].weight,
+            weight: 1.3 * this.rarityWeight(WEAPONS[id].rarity),
           });
     return out;
   }
@@ -1224,10 +1326,16 @@ export class World {
       if (level < STAT_BOOSTS[id].max)
         out.push({
           choice: { type: 'stat', id, level: level + 1 },
-          weight: 1.5 * RARITY_INFO[STAT_BOOSTS[id].rarity].weight,
+          weight: 1.5 * this.rarityWeight(STAT_BOOSTS[id].rarity),
         });
     }
     return out;
+  }
+
+  /** How likely a find of this class is; harder modes tilt the odds toward rarer ones. */
+  private rarityWeight(rarity: Rarity, boss = false): number {
+    const info = RARITY_INFO[rarity];
+    return (boss ? info.bossWeight : info.weight) * this.mode.luck ** RARITIES.indexOf(rarity);
   }
 
   /** Picks one item, each `weight(item)` times as likely as a weight of 1. */
@@ -1278,10 +1386,7 @@ export class World {
             (WEAPONS[id].category === cat || this.rng() < 0.3),
         );
         // Rarer finds are scarce in ordinary chests; a boss's chest favours Epic and Legendary.
-        const id = this.pickWeighted(fresh, (w) => {
-          const info = RARITY_INFO[WEAPONS[w].rarity];
-          return boss ? info.bossWeight : info.weight;
-        });
+        const id = this.pickWeighted(fresh, (w) => this.rarityWeight(WEAPONS[w].rarity, boss));
         if (id) reward = { type: 'weapon', id, level: 1, isNew: true };
       }
       if (!reward) {
@@ -1412,6 +1517,19 @@ export class World {
     t.value = Math.round(value);
     t.life = crit ? 0.9 : 0.65;
     t.crit = crit;
+    t.label = '';
+  }
+
+  private addLabel(x: number, y: number, label: string, color: string) {
+    const t = this.texts[this.textCursor]!;
+    this.textCursor = (this.textCursor + 1) % MAX_TEXTS;
+    t.x = x;
+    t.y = y;
+    t.value = 0;
+    t.life = 0.8;
+    t.crit = false;
+    t.label = label;
+    t.color = color;
   }
 
   private updateEffects(dt: number) {
