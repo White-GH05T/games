@@ -4,10 +4,13 @@ import {
   FORGE,
   FORGE_IDS,
   MAX_WEAPON_LEVEL,
+  RARITIES,
+  RARITY_INFO,
   STAT_BOOSTS,
   WEAPONS,
   forgeCost,
   weaponStats,
+  type Rarity,
   type WeaponId,
 } from '../../arcade/sticky/content';
 import { StickyGame, type StickyHud } from '../../arcade/sticky/StickyGame';
@@ -54,7 +57,9 @@ function choiceView(c: Choice): {
   icon: IconName | 'feast';
   title: string;
   tag: string;
+  /** Colour of the tag line: the weapon family, or the card's own colour. */
   color: string;
+  rarity: Rarity;
   text: string;
   isNew: boolean;
 } {
@@ -67,6 +72,7 @@ function choiceView(c: Choice): {
         title: w.name,
         tag: c.isNew ? `New ${cat.label.toLowerCase()}` : `Level ${c.level - 1} → ${c.level}`,
         color: cat.color,
+        rarity: w.rarity,
         text: upgradeText(c.id, c.level),
         isNew: c.isNew,
       };
@@ -78,6 +84,7 @@ function choiceView(c: Choice): {
         title: s.name,
         tag: `Upgrade ${c.level}/${s.max}`,
         color: '#ff9bd0',
+        rarity: s.rarity,
         text: s.blurb,
         isNew: false,
       };
@@ -88,6 +95,7 @@ function choiceView(c: Choice): {
         title: 'Feast',
         tag: 'Recover',
         color: '#ff6b9a',
+        rarity: 'normal',
         text: `Heal ${c.amount} health.`,
         isNew: false,
       };
@@ -97,10 +105,31 @@ function choiceView(c: Choice): {
         title: 'Gold pouch',
         tag: 'Treasure',
         color: '#ffd84d',
+        rarity: 'normal',
         text: `+${c.amount} gold.`,
         isNew: false,
       };
   }
+}
+
+/** The class of a weapon, power or boost: Normal, Rare, Epic or Legendary. */
+function RarityBadge({ rarity, small }: { rarity: Rarity; small?: boolean }) {
+  const info = RARITY_INFO[rarity];
+  return (
+    <span
+      className={`inline-flex items-center rounded-full border font-black tracking-wider uppercase ${small ? 'px-1.5 text-[9px]' : 'px-2 py-px text-[10px]'} ${rarity === 'legendary' ? 'rarity-legendary' : ''}`}
+      style={{ color: info.color, borderColor: `${info.color}99`, background: `${info.color}1f` }}
+      data-testid="sticky-rarity"
+    >
+      {info.label}
+    </span>
+  );
+}
+
+/** Card frame in the colour of its class; Legendary cards shimmer. */
+function rarityFrame(rarity: Rarity, glow = 18) {
+  const c = RARITY_INFO[rarity].color;
+  return { borderColor: c, boxShadow: `0 0 ${glow}px ${c}${rarity === 'normal' ? '33' : '66'}` };
 }
 
 function ChoiceIcon({ icon, className }: { icon: IconName | 'feast'; className: string }) {
@@ -217,12 +246,17 @@ function Forge({
               type="button"
               disabled={maxed || !afford}
               onClick={() => onBuy(id)}
-              className="flex flex-col items-start gap-0.5 rounded-xl border-2 border-white/15 bg-white/10 p-2 text-left transition-colors enabled:hover:bg-white/20 disabled:opacity-60"
+              className="flex flex-col items-start gap-0.5 rounded-xl border-2 bg-white/5 p-2 text-left transition-colors enabled:hover:bg-white/10 disabled:opacity-60"
+              style={{ borderColor: `${RARITY_INFO[def.rarity].color}66` }}
               aria-label={`Buy ${def.name}`}
             >
               <span className="flex w-full items-center justify-between text-sm font-bold text-white">
                 <span className="flex items-center gap-1.5">
-                  <GameIcon name={def.icon} className="h-4 w-4 text-[#ff9bd0]" />
+                  <GameIcon
+                    name={def.icon}
+                    className="h-4 w-4"
+                    style={{ color: RARITY_INFO[def.rarity].color }}
+                  />
                   {def.name}
                 </span>
                 <span className="text-[10px] text-white/60">
@@ -230,17 +264,20 @@ function Forge({
                 </span>
               </span>
               <span className="text-[11px] leading-tight text-white/70">{def.blurb}</span>
-              <span
-                className={`flex items-center gap-1 text-xs font-extrabold ${maxed ? 'text-[#7dffb2]' : afford ? 'text-[#ffd84d]' : 'text-white/50'}`}
-              >
-                {maxed ? (
-                  'Maxed'
-                ) : (
-                  <>
-                    <CoinIcon className="h-3.5 w-3.5" />
-                    {cost}
-                  </>
-                )}
+              <span className="mt-auto flex w-full items-center justify-between gap-1 pt-0.5">
+                <span
+                  className={`flex items-center gap-1 text-xs font-extrabold ${maxed ? 'text-[#7dffb2]' : afford ? 'text-[#ffd84d]' : 'text-white/50'}`}
+                >
+                  {maxed ? (
+                    'Maxed'
+                  ) : (
+                    <>
+                      <CoinIcon className="h-3.5 w-3.5" />
+                      {cost}
+                    </>
+                  )}
+                </span>
+                <RarityBadge rarity={def.rarity} small />
               </span>
             </button>
           );
@@ -372,7 +409,10 @@ export default function StickyScreen() {
                 key={w.id}
                 className="flex items-center gap-1 rounded-lg border border-white/20 bg-black/45 px-1.5 py-0.5 backdrop-blur"
                 title={WEAPONS[w.id].name}
-                style={{ boxShadow: `0 0 10px ${CATEGORY_INFO[WEAPONS[w.id].category].color}55` }}
+                style={{
+                  borderColor: `${RARITY_INFO[WEAPONS[w.id].rarity].color}aa`,
+                  boxShadow: `0 0 10px ${RARITY_INFO[WEAPONS[w.id].rarity].color}55`,
+                }}
               >
                 <GameIcon
                   name={WEAPONS[w.id].icon}
@@ -457,6 +497,15 @@ export default function StickyScreen() {
               ? 'Drag anywhere to move. Tap Dash to slip through the crowd.'
               : 'Move with WASD or arrow keys · Space to dash · Esc to pause'}
           </p>
+          <div
+            className="flex flex-wrap items-center justify-center gap-1.5 text-[11px] text-white/50"
+            aria-label="Classes of weapons and powers, from common to rarest"
+          >
+            <span>Classes:</span>
+            {RARITIES.map((r) => (
+              <RarityBadge key={r} rarity={r} small />
+            ))}
+          </div>
           {hud.save.bestTime > 0 ? (
             <p className="text-xs font-bold text-[#ffd84d]">
               Best: survived {formatTime(hud.save.bestTime)} · {hud.save.bestKills} kills
@@ -499,18 +548,23 @@ export default function StickyScreen() {
                   key={`${c.type}-${'id' in c ? c.id : i}`}
                   type="button"
                   onClick={() => game()?.choose(i)}
-                  className="group flex items-center gap-3 rounded-2xl border-2 bg-black/30 p-3 text-left transition-transform hover:scale-[1.02] active:scale-[0.98]"
-                  style={{ borderColor: v.color, boxShadow: `0 0 18px ${v.color}55` }}
+                  className={`group relative flex items-center gap-3 overflow-hidden rounded-2xl border-2 bg-black/30 p-3 text-left transition-transform hover:scale-[1.02] active:scale-[0.98] ${v.rarity === 'legendary' ? 'rarity-card-legendary' : ''}`}
+                  style={rarityFrame(v.rarity)}
                   data-testid="sticky-choice"
+                  data-rarity={v.rarity}
                 >
                   <span
                     className="grid h-12 w-12 shrink-0 place-items-center rounded-xl"
-                    style={{ background: `${v.color}33`, color: v.color }}
+                    style={{
+                      background: `${RARITY_INFO[v.rarity].color}2e`,
+                      color: RARITY_INFO[v.rarity].color,
+                    }}
                   >
                     <ChoiceIcon icon={v.icon} className="h-6 w-6" />
                   </span>
                   <span className="flex min-w-0 flex-col">
-                    <span className="flex items-center gap-2">
+                    <span className="flex flex-wrap items-center gap-1.5">
+                      <RarityBadge rarity={v.rarity} />
                       <span className="font-display text-base font-extrabold text-white">
                         {v.title}
                       </span>
@@ -551,17 +605,25 @@ export default function StickyScreen() {
               return (
                 <div
                   key={i}
-                  className="flex items-center gap-3 rounded-2xl border-2 bg-black/30 p-3 text-left"
-                  style={{ borderColor: v.color, boxShadow: `0 0 18px ${v.color}66` }}
+                  className={`relative flex items-center gap-3 overflow-hidden rounded-2xl border-2 bg-black/30 p-3 text-left ${v.rarity === 'legendary' ? 'rarity-card-legendary' : ''}`}
+                  style={rarityFrame(v.rarity, 22)}
+                  data-testid="sticky-reward"
+                  data-rarity={v.rarity}
                 >
                   <span
                     className="grid h-12 w-12 shrink-0 place-items-center rounded-xl"
-                    style={{ background: `${v.color}33`, color: v.color }}
+                    style={{
+                      background: `${RARITY_INFO[v.rarity].color}2e`,
+                      color: RARITY_INFO[v.rarity].color,
+                    }}
                   >
                     <ChoiceIcon icon={v.icon} className="h-7 w-7" />
                   </span>
                   <span className="flex flex-col">
-                    <span className="font-display font-extrabold text-white">{v.title}</span>
+                    <span className="flex flex-wrap items-center gap-1.5">
+                      <RarityBadge rarity={v.rarity} />
+                      <span className="font-display font-extrabold text-white">{v.title}</span>
+                    </span>
                     <span className="text-[11px] font-bold uppercase" style={{ color: v.color }}>
                       {v.tag}
                     </span>

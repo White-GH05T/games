@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { FORGE, WEAPONS, baseStats, forgeCost, xpForLevel } from './content';
+import {
+  FORGE,
+  RARITIES,
+  STAT_BOOSTS,
+  WEAPONS,
+  baseStats,
+  forgeCost,
+  xpForLevel,
+  type Rarity,
+} from './content';
 import { buyForge, emptySave, loadSave, startingStats, writeSave } from './meta';
-import { MAX_ENEMIES, MAX_PROJECTILES, World } from './world';
+import { MAX_ENEMIES, MAX_PROJECTILES, World, type Treasure } from './world';
 
 function world(seed = 7) {
   const w = new World({ seed, stats: baseStats() });
@@ -90,6 +99,52 @@ describe('sticky fight world', () => {
     expect(w.stats.speed).toBeGreaterThan(before.speed);
     expect(w.stats.haste).toBeLessThan(before.haste);
     expect(w.stats.amount).toBe(1);
+  });
+
+  it('gives every weapon, power, boost and Forge upgrade a class', () => {
+    const all = [...Object.values(WEAPONS), ...Object.values(STAT_BOOSTS), ...Object.values(FORGE)];
+    for (const item of all) expect(RARITIES).toContain(item.rarity);
+    // Every class is used by the weapons and powers.
+    for (const r of RARITIES) expect(Object.values(WEAPONS).some((w) => w.rarity === r)).toBe(true);
+  });
+
+  it('offers Legendary weapons less often than Normal ones on a level-up', () => {
+    const seen: Record<Rarity, number> = { normal: 0, rare: 0, epic: 0, legendary: 0 };
+    const offered: Record<Rarity, number> = { normal: 0, rare: 0, epic: 0, legendary: 0 };
+    for (let seed = 1; seed <= 600; seed++) {
+      const w = world(seed);
+      // Weapons the run starts with can't be offered as new, so count per offerable weapon.
+      for (const def of Object.values(WEAPONS))
+        if (!w.weapons.some((x) => x.id === def.id)) offered[def.rarity]++;
+      for (const c of w.rollChoices())
+        if (c.type === 'weapon' && c.isNew) seen[WEAPONS[c.id].rarity]++;
+    }
+    const rate = (r: Rarity) => seen[r] / offered[r];
+    expect(rate('normal')).toBeGreaterThan(rate('rare'));
+    expect(rate('rare')).toBeGreaterThan(rate('epic'));
+    expect(rate('epic')).toBeGreaterThan(rate('legendary'));
+    expect(seen.legendary).toBeGreaterThan(0);
+  });
+
+  it("a boss's chest favours Epic and Legendary finds", () => {
+    const count = (boss: boolean) => {
+      let high = 0;
+      let low = 0;
+      for (let seed = 1; seed <= 400; seed++) {
+        const w = world(seed) as unknown as { rollTreasure(boss: boolean): Treasure };
+        for (const c of w.rollTreasure(boss).rewards) {
+          if (c.type !== 'weapon' || !c.isNew) continue;
+          const r = WEAPONS[c.id].rarity;
+          if (r === 'epic' || r === 'legendary') high++;
+          else low++;
+        }
+      }
+      return { high, low };
+    };
+    const boss = count(true);
+    const plain = count(false);
+    expect(boss.high).toBeGreaterThan(boss.low);
+    expect(plain.low).toBeGreaterThan(plain.high);
   });
 
   it('an elite drops a treasure chest with a weapon or power', () => {

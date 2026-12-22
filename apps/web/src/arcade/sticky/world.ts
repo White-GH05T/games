@@ -15,6 +15,7 @@ import {
   ENEMIES,
   MAX_WEAPONS,
   MAX_WEAPON_LEVEL,
+  RARITY_INFO,
   STAT_BOOSTS,
   STAT_IDS,
   WEAPONS,
@@ -1209,7 +1210,10 @@ export class World {
     if (this.weapons.length < MAX_WEAPONS)
       for (const id of WEAPON_IDS)
         if (!this.weapons.some((w) => w.id === id))
-          out.push({ choice: { type: 'weapon', id, level: 1, isNew: true }, weight: 1.3 });
+          out.push({
+            choice: { type: 'weapon', id, level: 1, isNew: true },
+            weight: 1.3 * RARITY_INFO[WEAPONS[id].rarity].weight,
+          });
     return out;
   }
 
@@ -1220,10 +1224,21 @@ export class World {
       if (level < STAT_BOOSTS[id].max)
         out.push({
           choice: { type: 'stat', id, level: level + 1 },
-          weight: id === 'multi' ? 0.7 : 1.5,
+          weight: 1.5 * RARITY_INFO[STAT_BOOSTS[id].rarity].weight,
         });
     }
     return out;
+  }
+
+  /** Picks one item, each `weight(item)` times as likely as a weight of 1. */
+  private pickWeighted<T>(items: readonly T[], weight: (item: T) => number): T | undefined {
+    const total = items.reduce((sum, item) => sum + weight(item), 0);
+    let roll = this.rng() * total;
+    for (const item of items) {
+      roll -= weight(item);
+      if (roll <= 0) return item;
+    }
+    return items[items.length - 1];
   }
 
   rollChoices(): Choice[] {
@@ -1262,7 +1277,11 @@ export class World {
             !taken.has(id) &&
             (WEAPONS[id].category === cat || this.rng() < 0.3),
         );
-        const id = fresh[Math.floor(this.rng() * fresh.length)];
+        // Rarer finds are scarce in ordinary chests; a boss's chest favours Epic and Legendary.
+        const id = this.pickWeighted(fresh, (w) => {
+          const info = RARITY_INFO[WEAPONS[w].rarity];
+          return boss ? info.bossWeight : info.weight;
+        });
         if (id) reward = { type: 'weapon', id, level: 1, isNew: true };
       }
       if (!reward) {
