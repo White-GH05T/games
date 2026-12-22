@@ -83,19 +83,24 @@ test('carrom: two players can share one device', async ({ page }) => {
   await expect(page.getByTestId('carrom-message')).toContainText('Your break');
 });
 
+// The 3D games render with software graphics on CI machines, a few frames a second, and their
+// clocks advance per frame, so these checks wait much longer than on a real device.
+const SLOW = { timeout: 45_000 };
+
 test('hole it: the round starts and the clock runs', async ({ page }) => {
+  test.setTimeout(150_000);
   await page.goto('/');
   await page.getByRole('button', { name: 'Play Hole It' }).click();
   await expect(page).toHaveURL(/#\/hole-it$/);
-  await expect(page.getByRole('button', { name: 'Stage 1: City' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Stage 1: City' })).toBeVisible(SLOW);
   await expect(page.getByRole('button', { name: 'Stage 2 (locked)' })).toBeDisabled();
   await expect(page.getByTestId('holeit-world')).toContainText('City');
   await expect(page.getByTestId('holeit-world')).toContainText('cars');
   await page.getByRole('button', { name: /^Start stage/ }).click();
   await expect(page.getByTestId('holeit-stage')).toHaveText('1');
   await expect(page.getByTestId('holeit-mission')).toContainText('0/25');
-  await expect(page.getByTestId('holeit-time')).toHaveText('2:00');
-  await expect(page.getByTestId('holeit-time')).not.toHaveText('2:00', { timeout: 5_000 });
+  await expect(page.getByTestId('holeit-time')).toHaveText('2:00', SLOW);
+  await expect(page.getByTestId('holeit-time')).not.toHaveText('2:00', SLOW);
   await page.getByRole('button', { name: 'Pause' }).click();
   await expect(page.getByRole('heading', { name: 'Paused' })).toBeVisible();
 });
@@ -103,6 +108,7 @@ test('hole it: the round starts and the clock runs', async ({ page }) => {
 test('sticky fight: the fight starts, the clock runs and a level-up can be picked', async ({
   page,
 }) => {
+  test.setTimeout(150_000);
   await page.goto('/');
   await page.getByRole('button', { name: 'Play Sticky Fight' }).click();
   await expect(page).toHaveURL(/#\/sticky-fight$/);
@@ -120,7 +126,7 @@ test('sticky fight: the fight starts, the clock runs and a level-up can be picke
   await page.getByRole('button', { name: 'Start fighting' }).click();
   await expect(page.getByTestId('sticky-mode')).toHaveText('Difficult');
   await expect(page.getByTestId('sticky-time')).toContainText('0:0');
-  await expect(page.getByTestId('sticky-time')).not.toContainText('0:00', { timeout: 5_000 });
+  await expect(page.getByTestId('sticky-time')).not.toContainText('0:00', SLOW);
   await expect(page.getByTestId('sticky-hp')).toContainText('/ 100');
   await page.getByRole('button', { name: 'Pause' }).click();
   await expect(page.getByRole('heading', { name: 'Paused' })).toBeVisible();
