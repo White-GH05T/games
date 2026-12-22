@@ -69,6 +69,20 @@ test('carrom: the player can shoot and the turn resolves', async ({ page }) => {
   await expect(page.getByTestId('games-panel')).toBeVisible();
 });
 
+test('carrom: two players can share one device', async ({ page }) => {
+  await page.goto('/#/carrom');
+  await page.getByRole('button', { name: '2 Players' }).click();
+  await expect(page.getByTestId('carrom-message')).toContainText('Player 1 breaks');
+  await expect(page.getByTestId('carrom-card-player2')).toContainText('Player 2');
+  await expect(page.getByTestId('carrom-card-computer')).toHaveCount(0);
+  // The choice is remembered.
+  await page.reload();
+  await expect(page.getByTestId('carrom-card-player2')).toBeVisible();
+  await page.getByRole('button', { name: 'vs Computer' }).click();
+  await expect(page.getByTestId('carrom-card-computer')).toContainText('Computer');
+  await expect(page.getByTestId('carrom-message')).toContainText('Your break');
+});
+
 test('hole it: the round starts and the clock runs', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Play Hole It' }).click();

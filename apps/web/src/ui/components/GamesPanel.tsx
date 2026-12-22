@@ -12,6 +12,8 @@ import {
   Sparkles,
   Swords,
   User,
+  Users,
+  Brain,
   type LucideIcon,
 } from 'lucide-react';
 import { GAMES, type GameEntry } from '../../arcade/catalog';
@@ -23,6 +25,8 @@ const TAG_ICONS: Record<string, LucideIcon> = {
   Survival: Flame,
   'Single player': User,
   'vs Computer': Cpu,
+  '2 players': Users,
+  Strategy: Brain,
   Arcade: Joystick,
   Stages: Layers,
   Action: Swords,

@@ -22,9 +22,30 @@ import {
 } from './physics';
 import { other, resolveShot, sidePoints, type QueenState } from './rules';
 
-/** The human plays white from the bottom baseline; the computer plays black from the top. */
+/**
+ * White shoots from the bottom baseline; black from the top. Black is the computer, or a second
+ * player on the same device.
+ */
 export const PLAYER: Side = 'white';
 export const CPU: Side = 'black';
+
+export type CarromMode = 'cpu' | 'local';
+
+const MODE_KEY = 'carrom.mode';
+
+function loadMode(): CarromMode {
+  try {
+    return localStorage.getItem(MODE_KEY) === 'local' ? 'local' : 'cpu';
+  } catch {
+    return 'cpu';
+  }
+}
+
+/** Display name of whoever plays `side`. */
+export function sideName(side: Side, mode: CarromMode): string {
+  if (mode === 'local') return side === PLAYER ? 'Player 1' : 'Player 2';
+  return side === PLAYER ? 'You' : 'Computer';
+}
 const COINS_PER_SIDE = 9;
 const FRAME = 58;
 const MAX_PULL = 230;
@@ -33,6 +54,7 @@ export type CarromPhase = 'aim' | 'moving' | 'cpu' | 'over';
 
 export interface CarromHud {
   phase: CarromPhase;
+  mode: CarromMode;
   turn: Side;
   off: Record<Side, number>;
   points: Record<Side, number>;
@@ -68,6 +90,7 @@ export class CarromGame {
   private striker!: Disc;
   private queen: QueenState = { status: 'board' };
   private turn: Side = PLAYER;
+  private mode: CarromMode = loadMode();
   private phase: CarromPhase = 'aim';
   private winner: Side | null = null;
   private message = '';
@@ -138,13 +161,33 @@ export class CarromGame {
     this.winner = null;
     this.aim = null;
     this.drag = null;
-    this.setMessage('Your break! Drag the striker along the baseline, then pull back to shoot.');
+    this.setMessage(
+      this.mode === 'local'
+        ? 'Player 1 breaks! Slide the striker along the bottom line, then pull back to shoot.'
+        : 'Your break! Drag the striker along the baseline, then pull back to shoot.',
+    );
     this.beginTurn(PLAYER);
   }
 
-  /** Moves the player's striker along the baseline (used by the slider and keys). */
+  /** Switches between playing the computer and 2 players on one device; starts a new game. */
+  setMode(mode: CarromMode) {
+    this.mode = mode;
+    try {
+      localStorage.setItem(MODE_KEY, mode);
+    } catch {
+      // Storage unavailable: the choice lasts for this visit only.
+    }
+    this.newGame();
+  }
+
+  /** Whether a person (not the computer) is to shoot now. */
+  private humanTurn() {
+    return this.mode === 'local' || this.turn === PLAYER;
+  }
+
+  /** Moves the shooter's striker along the baseline (used by the slider and keys). */
   setStrikerX(x: number) {
-    if (this.phase !== 'aim' || this.turn !== PLAYER) return;
+    if (this.phase !== 'aim' || !this.humanTurn()) return;
     this.striker.x = clamp(x, BASELINE_MIN, BASELINE_MAX);
     this.emit();
   }
@@ -160,7 +203,7 @@ export class CarromGame {
     this.striker.vy = 0;
     this.striker.y = y;
     this.striker.x = this.nearestFreeX(BOARD / 2, y);
-    if (side === CPU) {
+    if (side === CPU && this.mode === 'cpu') {
       this.phase = 'cpu';
       this.emit();
       this.cpuTimers.push(window.setTimeout(() => this.cpuPlay(), 750));
@@ -228,21 +271,29 @@ export class CarromGame {
     for (const kind of result.restore) this.restore(kind);
 
     const off = this.offCounts();
-    const who = this.turn === PLAYER ? 'You' : 'Computer';
+    const who = sideName(this.turn, this.mode);
     if (off[this.turn] >= COINS_PER_SIDE || off[other(this.turn)] >= COINS_PER_SIDE) {
       this.winner = off[this.turn] >= COINS_PER_SIDE ? this.turn : other(this.turn);
       this.phase = 'over';
       this.setMessage(
-        this.winner === PLAYER
-          ? 'You cleared the board — you win!'
-          : 'The computer cleared the board.',
+        this.mode === 'local'
+          ? `${sideName(this.winner, this.mode)} cleared the board and wins!`
+          : this.winner === PLAYER
+            ? 'You cleared the board — you win!'
+            : 'The computer cleared the board.',
       );
       this.emit();
       return;
     }
     if (result.message) this.setMessage(`${who}: ${result.message}`);
     else if (result.nextShooter !== this.turn)
-      this.setMessage(result.nextShooter === PLAYER ? 'Your turn.' : "Computer's turn.");
+      this.setMessage(
+        this.mode === 'local'
+          ? `${sideName(result.nextShooter, this.mode)}'s turn${result.nextShooter === CPU ? ' — shoot from the top line.' : '.'}`
+          : result.nextShooter === PLAYER
+            ? 'Your turn.'
+            : "Computer's turn.",
+      );
     this.beginTurn(result.nextShooter);
   }
 
@@ -281,6 +332,7 @@ export class CarromGame {
     const off = this.offCounts();
     this.onHud({
       phase: this.phase,
+      mode: this.mode,
       turn: this.turn,
       off,
       points: {
@@ -312,7 +364,7 @@ export class CarromGame {
   }
 
   private readonly onPointerDown = (e: PointerEvent) => {
-    if (this.phase !== 'aim' || this.turn !== PLAYER) return;
+    if (this.phase !== 'aim' || !this.humanTurn()) return;
     this.canvas.focus();
     const p = this.toBoard(e);
     const s = this.striker;
@@ -348,7 +400,9 @@ export class CarromGame {
     }
     if (this.drag.mode === 'move') {
       // Pulling well behind the baseline turns the slide into an aim, in one gesture.
-      if (p.y - s.y > this.reach(55, 45)) {
+      // "Behind" is below the bottom line, or above the top one.
+      const behind = this.turn === PLAYER ? p.y - s.y : s.y - p.y;
+      if (behind > this.reach(55, 45)) {
         this.drag = { mode: 'aim', startX: s.x, startY: s.y };
       } else {
         this.setStrikerX(p.x + this.drag.offset);
@@ -532,7 +586,7 @@ export class CarromGame {
       );
     });
     // Glow under the striker on the shooter's turn.
-    if (this.phase === 'aim' && this.turn === PLAYER) {
+    if (this.phase === 'aim' && this.humanTurn()) {
       const s = this.striker;
       const pulse = 0.5 + Math.sin(performance.now() / 260) * 0.25;
       ctx.strokeStyle = `rgba(255,236,140,${pulse})`;
