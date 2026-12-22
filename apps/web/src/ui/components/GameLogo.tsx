@@ -216,6 +216,54 @@ function StickyArt({ game, uid }: { game: GameEntry; uid: string }) {
   );
 }
 
+function ChessArt({ game, uid }: { game: GameEntry; uid: string }) {
+  const tiles = [];
+  for (let r = 0; r < 4; r++)
+    for (let f = 0; f < 6; f++)
+      if ((r + f) % 2 === 0)
+        tiles.push(<rect key={`${r}-${f}`} x={2 + f * 10} y={44 + r * 5} width="10" height="5" />);
+  return (
+    <>
+      <defs>
+        <linearGradient id={`${uid}-gold`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#fff4c9" />
+          <stop offset="55%" stopColor={game.accent} />
+          <stop offset="100%" stopColor="#8a5a12" />
+        </linearGradient>
+        <radialGradient id={`${uid}-halo`}>
+          <stop offset="0%" stopColor={game.accent} stopOpacity="0.55" />
+          <stop offset="100%" stopColor={game.accent} stopOpacity="0" />
+        </radialGradient>
+      </defs>
+      <rect x="0" y="44" width="64" height="20" fill="#f6e7c1" opacity="0.16" />
+      <g fill="#f6e7c1" opacity="0.32">
+        {tiles}
+      </g>
+      <circle cx="32" cy="26" r="22" fill={`url(#${uid}-halo)`} />
+      <path
+        d="M30.4 6 h3.2 v3.4 h3.4 v3.2 h-3.4 v3 c3.6 0.8 6 3.6 6 7.2 c0 3-1.8 5.4-4.2 6.6 l2.4 10.6 h3.6 v3.6 h-21 v-3.6 h3.6 l2.4-10.6 c-2.4-1.2-4.2-3.6-4.2-6.6 c0-3.6 2.4-6.4 6-7.2 v-3 h-3.4 v-3.2 h3.4 Z"
+        fill={`url(#${uid}-gold)`}
+        stroke="#3b2208"
+        strokeOpacity="0.5"
+        strokeWidth="0.8"
+        strokeLinejoin="round"
+      />
+      <path d="M25.5 33.5 h13" stroke="#3b2208" strokeOpacity="0.45" strokeWidth="1.2" />
+      <ellipse cx="29.4" cy="21.5" rx="1.6" ry="3.6" fill="#fff" opacity="0.55" />
+      <path
+        d="M11 44 c0-4 1.6-6.5 3-8 c-1.3-1-1.6-2.6-0.6-4 c-1.4-1.4-0.6-4 1.6-4.4 c2.2-0.4 4.4 1.2 4.6 3.4 c1.4 2 1.8 5.2 0.6 7.6 l1.8 5.4 Z"
+        fill="#1a0f2e"
+        opacity="0.75"
+      />
+      <path
+        d="M47 44 l1.6-9 c-1.4-0.8-2-2.4-1.2-3.8 c0.9-1.6 3-2 4.4-0.9 c1.4-1.1 3.5-0.7 4.4 0.9 c0.8 1.4 0.2 3-1.2 3.8 l1.6 9 Z"
+        fill="#1a0f2e"
+        opacity="0.75"
+      />
+    </>
+  );
+}
+
 function NovaArt({ game, uid }: { game: GameEntry; uid: string }) {
   return (
     <>
@@ -283,6 +331,9 @@ export function GameLogo({
       break;
     case 'nova-strike':
       art = <NovaArt game={game} uid={uid} />;
+      break;
+    case 'chess-3d':
+      art = <ChessArt game={game} uid={uid} />;
       break;
     default:
       art = <FrontierArt game={game} uid={uid} />;

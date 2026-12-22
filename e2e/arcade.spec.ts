@@ -4,7 +4,14 @@ test('home page lists every game in the "My games" panel', async ({ page }) => {
   await page.goto('/');
   const panel = page.getByTestId('games-panel');
   await expect(panel.getByRole('heading', { name: 'My games' })).toBeVisible();
-  for (const title of ['Frontier', 'Carrom', 'Hole It', 'Sticky Fight', 'Nova Strike']) {
+  for (const title of [
+    'Frontier',
+    'Carrom',
+    'Hole It',
+    'Sticky Fight',
+    'Nova Strike',
+    'Chess 3D',
+  ]) {
     await expect(panel.getByRole('heading', { name: title })).toBeVisible();
   }
 });
@@ -133,6 +140,30 @@ test('nova strike: the hangar sells upgrades and a flight starts', async ({ page
   await expect(page.getByTestId('nova-hangar')).toBeVisible();
 });
 
+test('chess 3d: the computer opens as white, and resigning ends the game', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Play Chess 3D' }).click();
+  await expect(page).toHaveURL(/#\/chess-3d$/);
+  await expect(page.getByTestId('chess-crowns')).toHaveText('0');
+  await page.getByRole('button', { name: 'Difficult level, win 60 crowns' }).click();
+  await page.getByRole('button', { name: 'Black' }).click();
+  await page.getByTestId('chess-start').click();
+  // The computer plays white's first move in its worker, then it's our turn.
+  await expect(page.getByTestId('chess-moves')).toContainText('1.', { timeout: 15_000 });
+  await expect(page.getByTestId('chess-status')).toHaveText('Your move');
+  await expect(page.getByTestId('chess-player-w')).toContainText('Computer · Difficult');
+  await page.getByTestId('chess-resign').click();
+  await page.getByTestId('chess-resign-confirm').click();
+  await expect(page.getByTestId('chess-result')).toHaveText('You lose');
+
+  // Two players on one device: White starts.
+  await page.getByRole('button', { name: 'Setup' }).click();
+  await page.getByRole('button', { name: '2 Players' }).click();
+  await page.getByTestId('chess-start').click();
+  await expect(page.getByTestId('chess-status')).toHaveText('White (Player 1) to move');
+  await expect(page.getByTestId('chess-player-b')).toContainText('Player 2');
+});
+
 test("each game has its own page, and the browser's Back button returns to the games list", async ({
   page,
 }) => {
@@ -142,6 +173,7 @@ test("each game has its own page, and the browser's Back button returns to the g
     ['Hole It', 'hole-it'],
     ['Sticky Fight', 'sticky-fight'],
     ['Nova Strike', 'nova-strike'],
+    ['Chess 3D', 'chess-3d'],
   ] as const) {
     await page.getByRole('button', { name: `Play ${title}` }).click();
     await expect(page).toHaveURL(new RegExp(`#/${path}$`));

@@ -71,4 +71,15 @@ export const GAMES: readonly GameEntry[] = [
     gradient: ['#1d6fe0', '#06123a'],
     detail: '#e0f2fe',
   },
+  {
+    id: 'chess-3d',
+    title: 'Chess 3D',
+    tagline:
+      'Classic chess on a carved 3D board. Beat the computer from Easy to Hell, or play a friend on one device.',
+    tags: ['Strategy', '3D', '2 players'],
+    screen: 'chess',
+    accent: '#e8b84a',
+    gradient: ['#6b3fa0', '#1a0f2e'],
+    detail: '#f6e7c1',
+  },
 ];
