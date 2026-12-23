@@ -31,6 +31,12 @@ export interface StickySave {
   /** The melee weapon runs start with. */
   starter: WeaponId;
   best: Record<Difficulty, Best>;
+  /** Fighting alone, or two on this device. Co-op keeps its own bests. */
+  players: 1 | 2;
+  bestCoop: Record<Difficulty, Best>;
+  /** What player 2 fights with and wears, from the same Wardrobe. */
+  starter2: WeaponId;
+  costume2: CostumeId;
   /** Costumes bought in the Wardrobe, and the one being worn. */
   costumes: CostumeId[];
   costume: CostumeId;
@@ -45,14 +51,21 @@ const KEY = 'sticky.save';
 export function emptySave(): StickySave {
   const forge = {} as Record<ForgeId, number>;
   for (const id of FORGE_IDS) forge[id] = 0;
-  const best = {} as Record<Difficulty, Best>;
-  for (const d of DIFFICULTIES) best[d] = { time: 0, kills: 0 };
+  const noBests = () =>
+    Object.fromEntries(DIFFICULTIES.map((d) => [d, { time: 0, kills: 0 }])) as Record<
+      Difficulty,
+      Best
+    >;
   return {
     gold: 0,
     forge,
     difficulty: 'normal',
     starter: 'blade',
-    best,
+    best: noBests(),
+    players: 1,
+    bestCoop: noBests(),
+    starter2: 'axe',
+    costume2: 'classic',
     costumes: ['classic'],
     costume: 'classic',
     armory: {},
@@ -70,14 +83,17 @@ export function loadSave(storage: Pick<Storage, 'getItem'> | null = safeStorage(
     if (DIFFICULTIES.includes(data.difficulty as Difficulty))
       save.difficulty = data.difficulty as Difficulty;
     if (STARTERS.includes(data.starter as WeaponId)) save.starter = data.starter as WeaponId;
+    if (STARTERS.includes(data.starter2 as WeaponId)) save.starter2 = data.starter2 as WeaponId;
+    if (data.players === 2) save.players = 2;
+    const readBest = (b: Partial<Best> | undefined): Best => ({
+      time: Math.max(0, Number(b?.time) || 0),
+      kills: Math.max(0, Math.floor(Number(b?.kills) || 0)),
+    });
     for (const d of DIFFICULTIES) {
       // Saves from before modes kept one best, which was set in Normal.
       const old = d === 'normal' ? { time: data.bestTime, kills: data.bestKills } : undefined;
-      const b = data.best?.[d] ?? old;
-      save.best[d] = {
-        time: Math.max(0, Number(b?.time) || 0),
-        kills: Math.max(0, Math.floor(Number(b?.kills) || 0)),
-      };
+      save.best[d] = readBest(data.best?.[d] ?? old);
+      save.bestCoop[d] = readBest(data.bestCoop?.[d]);
     }
     for (const id of FORGE_IDS) {
       const level = Math.floor(Number(data.forge?.[id]) || 0);
@@ -87,6 +103,8 @@ export function loadSave(storage: Pick<Storage, 'getItem'> | null = safeStorage(
       for (const id of data.costumes)
         if (COSTUME_IDS.includes(id) && !save.costumes.includes(id)) save.costumes.push(id);
     if (save.costumes.includes(data.costume as CostumeId)) save.costume = data.costume as CostumeId;
+    if (save.costumes.includes(data.costume2 as CostumeId))
+      save.costume2 = data.costume2 as CostumeId;
     for (const id of WEAPON_IDS) {
       const level = Math.floor(Number(data.armory?.[id]) || 0);
       if (level > 0) save.armory[id] = Math.min(MAX_WEAPON_LEVEL, level);
@@ -129,9 +147,9 @@ export function forgeComplete(save: StickySave): boolean {
 
 /**
  * Wears a costume: one already owned is just put on; a new one is bought first if there is
- * enough gold. Returns true if the fighter is now wearing it.
+ * enough gold. `player` 1 dresses player 2. Returns true if that fighter is now wearing it.
  */
-export function wearCostume(save: StickySave, id: CostumeId): boolean {
+export function wearCostume(save: StickySave, id: CostumeId, player = 0): boolean {
   if (!COSTUME_IDS.includes(id)) return false;
   if (!save.costumes.includes(id)) {
     const cost = COSTUMES[id].cost;
@@ -139,7 +157,8 @@ export function wearCostume(save: StickySave, id: CostumeId): boolean {
     save.gold -= cost;
     save.costumes.push(id);
   }
-  save.costume = id;
+  if (player === 1) save.costume2 = id;
+  else save.costume = id;
   return true;
 }
 

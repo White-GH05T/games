@@ -1545,6 +1545,16 @@ export interface CostumeDef {
   trail: Trail;
 }
 
+/** Co-op: each player's colour, for their marker, health bar and joystick. */
+export const PLAYER_COLORS = ['#ff4fa3', '#4dc3ff'] as const;
+
+/** The outfit a player wears. Player 2's Classic is blue, so two Classics can be told apart. */
+export function costumeLook(id: CostumeId, player: number): CostumeDef {
+  const def = COSTUMES[id];
+  if (id !== 'classic' || player === 0) return def;
+  return { ...def, body: '#bfe4ff', accent: '#2f8bff', glow: '#4d8dff' };
+}
+
 export const COSTUMES: Record<CostumeId, CostumeDef> = {
   classic: {
     id: 'classic',

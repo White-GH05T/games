@@ -38,7 +38,15 @@ import {
   wearCostume,
   writeSave,
 } from './meta';
-import { MAX_ENEMIES, MAX_PROJECTILES, World, type Enemy, type Treasure } from './world';
+import {
+  MAX_ENEMIES,
+  MAX_PROJECTILES,
+  REVIVE_TIME,
+  World,
+  type Enemy,
+  type Fighter,
+  type Treasure,
+} from './world';
 
 function world(seed = 7) {
   const w = new World({ seed, stats: baseStats() });
@@ -393,7 +401,7 @@ describe('sticky fight world', () => {
       e.y = 0;
       w.step();
     }
-    expect(w.beams.length).toBe(3);
+    expect(w.fighters[0]!.beams.length).toBe(3);
     expect(e.hp).toBeLessThan(1e6);
   });
 
@@ -922,13 +930,13 @@ describe('sticky fight death', () => {
     w.hurtPlayer(500, { kind: 'samurai', x: 20, y: 0, enemy: e });
     expect(w.dead).toBe(true);
     expect(w.killer?.cause).toBe('Slashed by a Samurai');
-    expect(w.deathDir).toBe(-1);
+    expect(w.fighters[0]!.downDir).toBe(-1);
 
     const s = world(41);
     s.player.hp = 1;
     s.hurtPlayer(500, { kind: 'soldier', x: -30, y: 0 }, true);
     expect(s.killer?.cause).toBe('Shot by a Soldier');
-    expect(s.deathDir).toBe(1);
+    expect(s.fighters[0]!.downDir).toBe(1);
   });
 
   it('a soldier really can shoot the fighter dead, and the cause says so', () => {
@@ -960,5 +968,269 @@ describe('sticky fight death', () => {
     expect(w.enemies[0]!.x).not.toBe(x);
     expect(w.enemyCount).toBe(count);
     expect(w.t).toBe(t);
+  });
+});
+
+describe('sticky fight co-op', () => {
+  /** Two fighters 90 apart, unarmed unless a test arms them. */
+  function pair(seed = 60, options: { revive?: boolean } = {}) {
+    const w = new World({
+      seed,
+      stats: baseStats(),
+      starter: 'blade',
+      partner: { starter: 'katana' },
+      ...options,
+    });
+    w.viewR = 600;
+    const [one, two] = w.fighters as [Fighter, Fighter];
+    return { w, one, two };
+  }
+  const disarm = (w: World) => w.fighters.forEach((f) => (f.weapons = []));
+  /** Steps with nobody spawning in, so only what the test placed is on the field. */
+  function quiet(w: World, seconds: number, each: () => void = () => {}) {
+    for (let i = 0; i < Math.round(seconds * 60) && !w.dead; i++) {
+      for (let k = w.enemyCount - 1; k >= 0; k--)
+        if (!placed.has(w.enemies[k]!.uid)) w.enemies[k]!.dead = true;
+      each();
+      while (w.choices) w.choose(0);
+      w.step();
+    }
+  }
+  const placed = new Set<number>();
+  function put(w: World, kind: 'grunt' | 'brute', x: number, y: number) {
+    const e = w.spawnEnemy(kind, x, y)!;
+    e.spawnT = 0;
+    placed.add(e.uid);
+    return e;
+  }
+  /** Knocks a fighter out with a real hit. */
+  function knockOut(w: World, f: Fighter) {
+    f.player.hp = 1;
+    f.player.inv = 0;
+    const e = put(w, 'brute', f.player.x + 5, f.player.y);
+    e.atk = 0;
+    w.step();
+    e.dead = true;
+  }
+
+  it('gives each player their own weapon, stats and skills', () => {
+    const { w, one, two } = pair();
+    expect(w.coop).toBe(true);
+    expect(one.weapons.map((x) => x.id)).toEqual(['blade']);
+    expect(two.weapons.map((x) => x.id)).toEqual(['katana']);
+    expect(one.stats).not.toBe(two.stats);
+    expect(new World({ seed: 1, stats: baseStats() }).fighters).toHaveLength(1);
+  });
+
+  it('moves and dashes each fighter on their own', () => {
+    const { w, one, two } = pair();
+    one.player.moveX = -1;
+    two.player.moveY = 1;
+    const y = two.player.y;
+    for (let i = 0; i < 30; i++) w.step();
+    expect(one.player.x).toBeLessThan(-80);
+    expect(two.player.x).toBe(45);
+    expect(two.player.y).toBeGreaterThan(y + 30);
+    expect(w.dash(1)).toBe(true);
+    expect(two.player.dashCd).toBeGreaterThan(0);
+    expect(one.player.dashCd).toBe(0);
+  });
+
+  it('keeps both on the shared screen', () => {
+    const { w, one, two } = pair();
+    w.leashX = 300;
+    w.leashY = 200;
+    disarm(w);
+    one.player.moveX = -1;
+    two.player.moveX = 1;
+    two.player.moveY = 1;
+    quiet(w, 5);
+    expect(two.player.x - one.player.x).toBeLessThanOrEqual(300.001);
+    expect(two.player.x - one.player.x).toBeGreaterThan(290);
+    expect(two.player.y - one.player.y).toBeLessThanOrEqual(200.001);
+  });
+
+  it('sends each enemy after the closest player', () => {
+    const { w } = pair();
+    disarm(w);
+    const left = put(w, 'grunt', -300, 0);
+    const right = put(w, 'grunt', 300, 0);
+    expect(w.target(-300, 0).index).toBe(0);
+    expect(w.target(300, 0).index).toBe(1);
+    quiet(w, 0.5);
+    expect(left.x).toBeGreaterThan(-300);
+    expect(right.x).toBeLessThan(300);
+  });
+
+  it('a fallen player is helped up by their partner', () => {
+    const { w, one, two } = pair();
+    disarm(w);
+    knockOut(w, two);
+    expect(two.down).toBe(true);
+    expect(w.dead).toBe(false);
+    expect(w.target(two.player.x, two.player.y).index).toBe(0);
+    // Too far away: nothing happens, however long it takes.
+    one.player.x = two.player.x - 300;
+    quiet(w, 4);
+    expect(two.down).toBe(true);
+    expect(two.reviveT).toBe(0);
+    one.player.x = two.player.x - 40;
+    quiet(w, REVIVE_TIME * 0.6);
+    expect(two.down).toBe(true);
+    quiet(w, REVIVE_TIME * 0.5);
+    expect(two.down).toBe(false);
+    expect(two.player.hp).toBe(two.stats.maxHp * 0.5);
+  });
+
+  it('ends only when both are down', () => {
+    const { w, one, two } = pair();
+    disarm(w);
+    knockOut(w, one);
+    expect(w.dead).toBe(false);
+    knockOut(w, two);
+    expect(w.dead).toBe(true);
+    expect(w.killer?.cause).toBe('Crushed by a Brute');
+    // The slow-motion replay is about whoever fell last.
+    expect(w.player).toBe(two.player);
+    for (let i = 0; i < 60; i++) w.stepDeath();
+    expect(w.player).toBe(two.player);
+  });
+
+  it("keeps the Forge's second life for the last one standing", () => {
+    const { w, one, two } = pair(61, { revive: true });
+    disarm(w);
+    knockOut(w, one);
+    expect(one.down).toBe(true);
+    expect(w.revived).toBe(false);
+    knockOut(w, two);
+    expect(w.revived).toBe(true);
+    expect(two.down).toBe(false);
+    expect(w.dead).toBe(false);
+  });
+
+  it('a downed fighter stops attacking and cannot dash', () => {
+    const { w, one, two } = pair();
+    one.weapons = [];
+    two.weapons = [{ id: 'orbs', level: 3, timer: 0, alt: 0 }];
+    w.step();
+    expect(two.orbs.length).toBeGreaterThan(0);
+    knockOut(w, two);
+    w.step();
+    expect(two.orbs).toHaveLength(0);
+    expect(w.dash(1)).toBe(false);
+  });
+
+  it('lets both pick a card at every level-up, each for themselves', () => {
+    const { w, one, two } = pair();
+    disarm(w);
+    w.gainXp(w.xpNeeded);
+    w.step();
+    expect(w.choosing).toBe(0);
+    w.chooseAny({ type: 'weapon', id: 'laser', level: 1, isNew: true });
+    expect(w.choices).not.toBeNull();
+    expect(w.choosing).toBe(1);
+    // Player 2 has no Orbital Laser yet, so it is still on offer to them as new.
+    expect(w.allChoices()).toContainEqual({ type: 'weapon', id: 'laser', level: 1, isNew: true });
+    w.chooseAny({ type: 'stat', id: 'power', level: 1 });
+    expect(w.choices).toBeNull();
+    expect(one.weapons.map((x) => x.id)).toEqual(['laser']);
+    expect(two.weapons).toHaveLength(0);
+    expect(two.stats.might).toBeGreaterThan(one.stats.might);
+  });
+
+  it('a chest pays both players', () => {
+    const { w, two } = pair();
+    disarm(w);
+    w.dropChest(two.player.x, two.player.y, true);
+    w.step();
+    const t = w.treasure!;
+    expect(t.rewards).toHaveLength(6);
+    expect(t.owners).toEqual([0, 0, 0, 1, 1, 1]);
+    const before = two.weapons.length + Object.values(two.statLevels).reduce((a, b) => a + b, 0);
+    w.claimTreasure();
+    const after =
+      two.weapons.reduce((a, x) => a + x.level, 0) +
+      Object.values(two.statLevels).reduce((a, b) => a + b, 0);
+    expect(after).toBeGreaterThan(before);
+    expect(w.treasure).toBeNull();
+  });
+
+  it("each player's shots hit with their own strength", () => {
+    const dealt = (index: number) => {
+      const { w } = pair(62);
+      disarm(w);
+      const f = w.fighters[index]!;
+      f.stats.might = 10;
+      f.stats.crit = 0;
+      const e = put(w, 'brute', f.player.x, 200);
+      e.hp = e.maxHp = 1e6;
+      e.speed = 0;
+      w.fighters[1]!.weapons = [{ id: 'rocket', level: 1, timer: 0, alt: 0 }];
+      quiet(w, 0.9);
+      return 1e6 - e.hp;
+    };
+    // The rocket is player 2's: only player 2's might counts.
+    expect(dealt(1)).toBeCloseTo(dealt(0) * 10, 3);
+  });
+
+  it('brings a bigger, tougher horde', () => {
+    const crowd = (coop: boolean) => {
+      const w = new World({ seed: 63, stats: baseStats(), partner: coop ? {} : undefined });
+      w.viewR = 600;
+      w.fighters.forEach((f) => (f.weapons = []));
+      for (let i = 0; i < 20 * 60; i++) {
+        w.fighters.forEach((f) => (f.player.hp = f.stats.maxHp));
+        w.step();
+      }
+      return { count: w.enemyCount, hp: w.enemies[0]!.maxHp / w.enemies[0]!.def.hp };
+    };
+    const solo = crowd(false);
+    const both = crowd(true);
+    expect(both.count).toBeGreaterThan(solo.count * 1.2);
+    expect(both.hp).toBeGreaterThan(solo.hp);
+  });
+
+  it('survives a long fight with every skill on both players', () => {
+    const w = new World({
+      seed: 64,
+      stats: baseStats(),
+      partner: {},
+      loadout: WEAPON_IDS.map((id) => ({ id, level: 5 })),
+    });
+    w.viewR = 600;
+    w.gainXp(9000);
+    for (let i = 0; i < 40 * 60; i++) {
+      w.fighters.forEach((f, k) => {
+        f.player.hp = f.stats.maxHp;
+        f.player.moveX = Math.cos(i / 80 + k);
+        f.player.moveY = Math.sin(i / 60 + k);
+      });
+      while (w.choices) w.choose(i % 3);
+      if (w.treasure) w.claimTreasure();
+      w.step();
+      expect(w.projectileCount).toBeLessThanOrEqual(MAX_PROJECTILES);
+      expect(w.enemyCount).toBeLessThanOrEqual(MAX_ENEMIES);
+    }
+    expect(w.kills).toBeGreaterThan(100);
+    for (const f of w.fighters) expect(Number.isFinite(f.player.x + f.player.y)).toBe(true);
+  });
+
+  it("remembers the number of players, player 2's gear and the co-op bests", () => {
+    const save = emptySave();
+    expect(save.players).toBe(1);
+    save.players = 2;
+    save.starter2 = 'scythe';
+    save.gold = 500;
+    expect(wearCostume(save, 'ninja', 1)).toBe(true);
+    expect([save.costume, save.costume2]).toEqual(['classic', 'ninja']);
+    save.bestCoop.hell = { time: 90, kills: 12 };
+    const loaded = loadSave({ getItem: () => JSON.stringify(save) });
+    expect(loaded.players).toBe(2);
+    expect([loaded.starter2, loaded.costume2]).toEqual(['scythe', 'ninja']);
+    expect(loaded.bestCoop.hell).toEqual({ time: 90, kills: 12 });
+    expect(loaded.best.hell).toEqual({ time: 0, kills: 0 });
+    // Saves from before co-op load as they were, for one player.
+    const old = loadSave({ getItem: () => JSON.stringify({ gold: 70, starter: 'axe' }) });
+    expect([old.players, old.gold, old.starter]).toEqual([1, 70, 'axe']);
   });
 });

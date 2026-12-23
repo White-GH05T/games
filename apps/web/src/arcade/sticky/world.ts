@@ -62,6 +62,9 @@ const GRID_MASK = GRID_SIZE - 1;
 
 // ── Entity shapes ────────────────────────────────────────────────────────────
 
+/** Whose skill made something (an index into `World.fighters`), so their stats apply to it. */
+type Owner = number;
+
 export interface Enemy {
   uid: number;
   kind: EnemyKind;
@@ -129,6 +132,7 @@ export interface Projectile {
   color: string;
   /** A glaive on its way back to the player. */
   turned: boolean;
+  by: Owner;
 }
 
 export type DropKind = 'gem' | 'coin' | 'heart' | 'magnet';
@@ -209,6 +213,7 @@ export interface Vortex {
   damage: number;
   pull: number;
   tick: number;
+  by: Owner;
 }
 
 /** A meteor on its way down: it lands when `t` reaches 0. */
@@ -220,6 +225,7 @@ export interface Meteor {
   radius: number;
   damage: number;
   burn: number;
+  by: Owner;
 }
 
 /** An instant kill on its way: a nuke falling or a void cut opening. Lands when `t` hits 0. */
@@ -235,6 +241,7 @@ export interface Strike {
   t: number;
   max: number;
   level: number;
+  by: Owner;
 }
 
 /** A Tsunami rolling across the field. */
@@ -250,6 +257,7 @@ export interface Wave {
   speed: number;
   level: number;
   hit: Set<number>;
+  by: Owner;
 }
 
 /** Burning ground left by a meteor, or a Toxic Flask's poison cloud. */
@@ -264,6 +272,7 @@ export interface BurnZone {
   color: string;
   /** Seconds of slow put on enemies inside (0 = none). */
   slow: number;
+  by: Owner;
 }
 
 /** A Land Mine on the ground: goes off when an enemy steps on it. */
@@ -275,6 +284,7 @@ export interface Mine {
   life: number;
   radius: number;
   damage: number;
+  by: Owner;
 }
 
 /** A Shadow Clone fighting beside the player. */
@@ -290,6 +300,7 @@ export interface Clone {
   damage: number;
   reach: number;
   speed: number;
+  by: Owner;
 }
 
 /** An Orbital Laser sweeping across the field. */
@@ -304,6 +315,7 @@ export interface Laser {
   width: number;
   damage: number;
   tick: number;
+  by: Owner;
 }
 
 export interface OwnedWeapon {
@@ -323,6 +335,8 @@ export type Choice =
 export interface Treasure {
   boss: boolean;
   rewards: Choice[];
+  /** Which fighter each reward is for, in step with `rewards`. */
+  owners: Owner[];
   gold: number;
 }
 
@@ -350,6 +364,38 @@ export interface Player {
   barrierT: number;
   /** Seconds until the Deflector can zap another shot. */
   deflectT: number;
+}
+
+/** One player: the body, the stats, the skills, and what those skills have spinning around. */
+export interface Fighter {
+  /** 0 for player 1, 1 for player 2. */
+  readonly index: Owner;
+  readonly player: Player;
+  readonly stats: PlayerStats;
+  readonly statLevels: Record<StatId, number>;
+  /** How many of each booster this fighter has taken (they stack without end). */
+  readonly boostLevels: Record<BoostId, number>;
+  weapons: OwnedWeapon[];
+  /** World positions of the Arcane Orbs this step, for drawing. */
+  orbs: number[];
+  orbSpin: number;
+  /** Morning Star balls this step, as x, y pairs, for drawing the chains. */
+  flails: number[];
+  flailSpin: number;
+  /** Prism Beam: the angle of each beam this step, and their length. */
+  beams: number[];
+  beamLength: number;
+  beamSpin: number;
+  auraRadius: number;
+  /** Time Warp field radius this step (0 = none). */
+  warpRadius: number;
+  /** Knocked out: lying on the ground until a partner helps them up (co-op). */
+  down: boolean;
+  /** Seconds since going down, and which way the body fell: away from the killer. */
+  downT: number;
+  downDir: number;
+  /** Seconds a partner has spent helping them up. */
+  reviveT: number;
 }
 
 /** What landed the killing blow, for the slow-motion death and the game-over screen. */
@@ -416,13 +462,27 @@ export interface WorldOptions {
   boosts?: StatId[];
   /** Skills bought in the Armory: the run starts with each, at its level. */
   loadout?: { id: WeaponId; level: number }[];
+  /** Co-op: a second fighter joins, with the same stats and skills but their own weapon. */
+  partner?: { starter?: WeaponId };
 }
+
+/** Co-op: the horde is this much bigger and tougher, as there are two to fight it. */
+export const COOP_HORDE = { spawn: 1.4, hp: 1.5 };
+/** Co-op: stand this close to a fallen partner for this many seconds to help them up. */
+export const REVIVE_RANGE = 75;
+export const REVIVE_TIME = 2.5;
 
 export class World {
   readonly rng: () => number;
   t = 0;
-  readonly stats: PlayerStats;
-  readonly player: Player;
+  /** One fighter, or two in co-op. */
+  readonly fighters: Fighter[] = [];
+  /**
+   * The fighter being worked on: `player`, `stats` and the skills below are theirs. Between
+   * steps it is player 1, whoever is picking a card, or whoever fell last.
+   */
+  private f!: Fighter;
+  private fallen: Fighter | null = null;
   readonly difficulty: Difficulty;
   readonly mode: DifficultyDef;
   level = 1;
@@ -434,18 +494,19 @@ export class World {
   killer: Killer | null = null;
   /** Seconds of the slow-motion fall since the fatal hit (world time, not real time). */
   deathT = 0;
-  /** Which way the body falls: away from the killer. */
-  deathDir = 1;
   reviveAvailable: boolean;
   revived = false;
-  readonly statLevels = {} as Record<StatId, number>;
-  weapons: OwnedWeapon[] = [];
   choices: Choice[] | null = null;
+  /** Whose turn it is to pick from `choices`. */
+  choosing: Owner = 0;
   treasure: Treasure | null = null;
   pendingLevels = 0;
   boss: Enemy | null = null;
   /** Half the diagonal of the visible area, in world pixels; spawns happen just beyond it. */
   viewR = 700;
+  /** Co-op: how far apart the two may get, so both always fit on the shared screen. */
+  leashX = Infinity;
+  leashY = Infinity;
   /** 0..1, lets the renderer ask for fewer particles when the frame rate drops. */
   particleScale = 1;
 
@@ -462,32 +523,18 @@ export class World {
   fx: Fx[] = [];
   vortices: Vortex[] = [];
   chests: Chest[] = [];
-  /** World positions of the Arcane Orbs this step, for drawing. */
-  orbs: number[] = [];
-  orbSpin = 0;
-  auraRadius = 0;
   meteors: Meteor[] = [];
   burns: BurnZone[] = [];
   mines: Mine[] = [];
   clones: Clone[] = [];
   lasers: Laser[] = [];
-  /** How many of each booster the run has taken (they stack without end). */
-  readonly boostLevels = {} as Record<BoostId, number>;
   /** Late enemy kinds whose arrival has been announced. */
   private readonly arrived = new Set<EnemyKind>();
   strikes: Strike[] = [];
   waves: Wave[] = [];
-  /** Morning Star balls this step, as x, y pairs, for drawing the chains. */
-  flails: number[] = [];
-  private flailSpin = 0;
   /** A full-screen flash after a nuke: 0..1, fading out. */
   flash = 0;
-  /** Prism Beam: the angle of each beam this step, and their length. */
-  beams: number[] = [];
-  beamLength = 0;
-  private beamSpin = 0;
-  /** Time Warp: field radius this step (0 = none) and enemy speed inside it. */
-  warpRadius = 0;
+  /** Time Warp: speed of enemies and their shots inside a field. */
   private warpSpeed = 1;
 
   private uid = 1;
@@ -503,20 +550,51 @@ export class World {
 
   constructor(options: WorldOptions) {
     this.rng = mulberry32(options.seed ?? Date.now());
-    this.stats = { ...options.stats };
     this.reviveAvailable = options.revive ?? false;
     this.difficulty = options.difficulty ?? 'normal';
     this.mode = DIFFICULTY_INFO[this.difficulty];
-    for (const id of STAT_IDS) this.statLevels[id] = 0;
-    for (const id of BOOST_IDS) this.boostLevels[id] = 0;
-    for (const id of options.boosts ?? []) {
-      STAT_BOOSTS[id].apply(this.stats);
-      this.statLevels[id]++;
+    for (let i = 0; i < MAX_ENEMIES; i++) this.enemies.push(blankEnemy());
+    for (let i = 0; i < MAX_PROJECTILES; i++) this.projectiles.push(blankProjectile());
+    for (let i = 0; i < MAX_DROPS; i++)
+      this.drops.push({ kind: 'gem', x: 0, y: 0, value: 0, pulled: false });
+    for (let i = 0; i < MAX_PARTICLES; i++)
+      this.particles.push({ x: 0, y: 0, vx: 0, vy: 0, life: 0, max: 1, color: '#fff', size: 2 });
+    for (let i = 0; i < MAX_TEXTS; i++)
+      this.texts.push({ x: 0, y: 0, value: 0, life: 0, crit: false, label: '', color: '#fff' });
+    this.addFighter(options, options.starter);
+    if (options.partner) {
+      this.addFighter(options, options.partner.starter);
+      this.fighters[0]!.player.x = -45;
+      this.fighters[1]!.player.x = 45;
     }
-    this.player = {
+    this.f = this.fighters[0]!;
+    this.gridHead.fill(-1);
+  }
+
+  private addFighter(options: WorldOptions, starter: WeaponId | undefined) {
+    const stats = { ...options.stats };
+    const statLevels = {} as Record<StatId, number>;
+    const boostLevels = {} as Record<BoostId, number>;
+    for (const id of STAT_IDS) statLevels[id] = 0;
+    for (const id of BOOST_IDS) boostLevels[id] = 0;
+    for (const id of options.boosts ?? []) {
+      STAT_BOOSTS[id].apply(stats);
+      statLevels[id]++;
+    }
+    const first = starter && STARTERS.includes(starter) ? starter : 'blade';
+    const weapons: OwnedWeapon[] = [{ id: first, level: 1, timer: 0.4, alt: 0 }];
+    for (const [i, { id, level }] of (options.loadout ?? []).entries()) {
+      if (!WEAPONS[id]) continue;
+      const lv = Math.max(1, Math.min(MAX_WEAPON_LEVEL, Math.floor(level)));
+      const have = weapons.find((x) => x.id === id);
+      if (have) have.level = Math.max(have.level, lv);
+      // Staggered so a big loadout doesn't all fire on the first frame.
+      else weapons.push({ id, level: lv, timer: 0.6 + i * 0.2, alt: 0 });
+    }
+    const player: Player = {
       x: 0,
       y: 0,
-      hp: this.stats.maxHp,
+      hp: stats.maxHp,
       moveX: 0,
       moveY: 0,
       facing: 0,
@@ -530,32 +608,102 @@ export class World {
       flash: 0,
       walk: 0,
       moving: false,
-      held: 'blade',
-      barrier: this.stats.barrier,
+      held: first,
+      barrier: stats.barrier,
       barrierT: 0,
       deflectT: 0,
     };
-    for (let i = 0; i < MAX_ENEMIES; i++) this.enemies.push(blankEnemy());
-    for (let i = 0; i < MAX_PROJECTILES; i++) this.projectiles.push(blankProjectile());
-    for (let i = 0; i < MAX_DROPS; i++)
-      this.drops.push({ kind: 'gem', x: 0, y: 0, value: 0, pulled: false });
-    for (let i = 0; i < MAX_PARTICLES; i++)
-      this.particles.push({ x: 0, y: 0, vx: 0, vy: 0, life: 0, max: 1, color: '#fff', size: 2 });
-    for (let i = 0; i < MAX_TEXTS; i++)
-      this.texts.push({ x: 0, y: 0, value: 0, life: 0, crit: false, label: '', color: '#fff' });
-    const starter =
-      options.starter && STARTERS.includes(options.starter) ? options.starter : 'blade';
-    this.weapons.push({ id: starter, level: 1, timer: 0.4, alt: 0 });
-    this.player.held = starter;
-    for (const [i, { id, level }] of (options.loadout ?? []).entries()) {
-      if (!WEAPONS[id]) continue;
-      const lv = Math.max(1, Math.min(MAX_WEAPON_LEVEL, Math.floor(level)));
-      const have = this.weapons.find((x) => x.id === id);
-      if (have) have.level = Math.max(have.level, lv);
-      // Staggered so a big loadout doesn't all fire on the first frame.
-      else this.weapons.push({ id, level: lv, timer: 0.6 + i * 0.2, alt: 0 });
+    this.fighters.push({
+      index: this.fighters.length,
+      player,
+      stats,
+      statLevels,
+      boostLevels,
+      weapons,
+      orbs: [],
+      orbSpin: 0,
+      flails: [],
+      flailSpin: 0,
+      beams: [],
+      beamLength: 0,
+      beamSpin: 0,
+      auraRadius: 0,
+      warpRadius: 0,
+      down: false,
+      downT: 0,
+      downDir: 1,
+      reviveT: 0,
+    });
+  }
+
+  get player(): Player {
+    return this.f.player;
+  }
+  get stats(): PlayerStats {
+    return this.f.stats;
+  }
+  get statLevels(): Record<StatId, number> {
+    return this.f.statLevels;
+  }
+  get boostLevels(): Record<BoostId, number> {
+    return this.f.boostLevels;
+  }
+  get weapons(): OwnedWeapon[] {
+    return this.f.weapons;
+  }
+  set weapons(list: OwnedWeapon[]) {
+    this.f.weapons = list;
+  }
+
+  get coop(): boolean {
+    return this.fighters.length > 1;
+  }
+
+  /** Works on behalf of this fighter from here on: hits and heals use their stats. */
+  private use(index: Owner) {
+    this.f = this.fighters[index]!;
+  }
+
+  /** The fighter an enemy at (x, y) goes for: the closest one still standing. */
+  target(x: number, y: number): Fighter {
+    let best = this.fighters[0]!;
+    let bestD = Infinity;
+    for (const f of this.fighters) {
+      if (f.down && !this.dead) continue;
+      const d = (f.player.x - x) ** 2 + (f.player.y - y) ** 2;
+      if (d < bestD) {
+        bestD = d;
+        best = f;
+      }
     }
-    this.gridHead.fill(-1);
+    return best;
+  }
+
+  /** The middle of everyone still standing: the horde closes in around it. */
+  centre(): { x: number; y: number } {
+    let x = 0;
+    let y = 0;
+    let n = 0;
+    for (const f of this.fighters) {
+      if (f.down && !this.dead) continue;
+      x += f.player.x;
+      y += f.player.y;
+      n++;
+    }
+    return { x: x / n, y: y / n };
+  }
+
+  /** Whether (x, y) is inside anyone's Time Warp field. */
+  private inWarp(x: number, y: number): boolean {
+    for (const f of this.fighters)
+      if (f.warpRadius > 0 && Math.hypot(x - f.player.x, y - f.player.y) < f.warpRadius)
+        return true;
+    return false;
+  }
+
+  /** Limits on how much can be on the field at once, shared out per fighter. */
+  private room(perFighter: number): number {
+    return perFighter * this.fighters.length;
   }
 
   get paused(): boolean {
@@ -571,8 +719,13 @@ export class World {
     if (this.paused) return;
     this.t += dt;
     this.buildGrid();
-    this.updatePlayer(dt);
-    this.updateDefence(dt);
+    for (const f of this.fighters) {
+      if (f.down) continue;
+      this.f = f;
+      this.updatePlayer(dt);
+      this.updateDefence(dt);
+    }
+    if (this.coop) this.updateRevives(dt);
     this.spawn(dt);
     this.updateEnemies(dt);
     this.updateWeapons(dt);
@@ -589,14 +742,23 @@ export class World {
     this.updateEffects(dt);
     if (this.pendingLevels > 0 && !this.choices && !this.treasure && !this.dead) {
       this.pendingLevels--;
-      this.choices = this.rollChoices();
+      this.offerCards(0);
     }
+    this.settle();
+  }
+
+  /** Between steps `player` and `stats` must mean someone in particular: see `f`. */
+  private settle() {
+    if (this.dead && this.fallen) this.f = this.fallen;
+    else this.use(this.choices ? this.choosing : 0);
   }
 
   // ── Player ─────────────────────────────────────────────────────────────────
 
-  dash(): boolean {
-    const p = this.player;
+  dash(index: Owner = 0): boolean {
+    const f = this.fighters[index];
+    if (!f || f.down) return false;
+    const p = f.player;
     if (this.paused || p.dashCd > 0) return false;
     let dx = p.moveX;
     let dy = p.moveY;
@@ -637,12 +799,54 @@ export class World {
       p.x += mx * s.speed * dt;
       p.y += my * s.speed * dt;
     }
+    if (this.coop) this.leash(p);
     p.moving = len > 0.05;
     if (p.moving) {
       p.facing = Math.atan2(my, mx);
       p.walk += dt * 11 * Math.min(1, len);
     }
     if (s.regen > 0) p.hp = Math.min(s.maxHp, p.hp + s.regen * dt);
+  }
+
+  /** Stops a fighter at the edge of the shared screen while their partner is up. */
+  private leash(p: Player) {
+    const mate = this.fighters.find((f) => f !== this.f && !f.down)?.player;
+    if (!mate) return;
+    p.x = Math.max(mate.x - this.leashX, Math.min(mate.x + this.leashX, p.x));
+    p.y = Math.max(mate.y - this.leashY, Math.min(mate.y + this.leashY, p.y));
+  }
+
+  /** Co-op: a fighter standing by a fallen partner gets them back on their feet. */
+  private updateRevives(dt: number) {
+    for (const f of this.fighters) {
+      if (!f.down) continue;
+      f.downT += dt;
+      const p = f.player;
+      const helped = this.fighters.some(
+        (o) => !o.down && Math.hypot(o.player.x - p.x, o.player.y - p.y) < REVIVE_RANGE,
+      );
+      f.reviveT = helped ? f.reviveT + dt : Math.max(0, f.reviveT - dt * 0.5);
+      if (f.reviveT < REVIVE_TIME) continue;
+      f.down = false;
+      f.reviveT = 0;
+      p.hp = f.stats.maxHp * 0.5;
+      p.inv = 2;
+      // A shove clears some room to stand up in.
+      const n = this.queryCircle(p.x, p.y, 160);
+      for (let i = 0; i < n; i++) {
+        const e = this.enemies[this.query[i]!]!;
+        const d = Math.hypot(e.x - p.x, e.y - p.y) || 1;
+        e.kx += ((e.x - p.x) / d) * 700;
+        e.ky += ((e.y - p.y) / d) * 700;
+      }
+      this.addFx('nova', p.x, p.y, 0, 160, 0.6, '#7dffb2');
+      this.addLabel(p.x, p.y - 60, 'BACK UP!', '#7dffb2', true);
+    }
+  }
+
+  /** Heals a fighter who is on their feet. */
+  private heal(f: Fighter, amount: number) {
+    if (!f.down) f.player.hp = Math.min(f.stats.maxHp, f.player.hp + amount);
   }
 
   /** Barrier recharge and the Deflector zapping enemy shots that come close. */
@@ -695,11 +899,12 @@ export class World {
     q.color = '#bff6ff';
     q.hits.fill(0);
     q.hitN = 0;
+    q.by = this.f.index;
     this.addLabel(q.x, q.y - 10, 'Reflect', '#bff6ff');
   }
 
   /**
-   * Damages the fighter. `by` is the enemy that hit (in melee, or the source of a shot), and
+   * Damages the current fighter. `by` is the enemy that hit (in melee, or the source of a shot), and
    * `shot` the kind of shot, so a fatal hit can say what killed them.
    */
   hurtPlayer(
@@ -707,8 +912,9 @@ export class World {
     by?: { kind: EnemyKind; x: number; y: number; enemy?: Enemy | null },
     shot = false,
   ) {
-    const p = this.player;
-    if (p.inv > 0 || this.dead) return;
+    const f = this.f;
+    const p = f.player;
+    if (p.inv > 0 || f.down) return;
     if (this.stats.dodge > 0 && this.rng() < this.stats.dodge) {
       p.inv = 0.15;
       this.addLabel(p.x, p.y - 46, 'Dodge', '#c3f7ff');
@@ -730,7 +936,9 @@ export class World {
     p.flash = 0.25;
     p.inv = 0.3;
     if (p.hp > 0) return;
-    if (this.reviveAvailable) {
+    // The Forge's second life is kept for when it would otherwise be over.
+    const last = this.fighters.every((o) => o === f || o.down);
+    if (last && this.reviveAvailable) {
       this.reviveAvailable = false;
       this.revived = true;
       p.hp = this.stats.maxHp * 0.6;
@@ -744,7 +952,19 @@ export class World {
       return;
     }
     p.hp = 0;
+    p.moving = false;
+    p.dashT = 0;
+    f.down = true;
+    f.downT = 0;
+    f.downDir = by && p.x < by.x ? -1 : 1;
+    f.reviveT = 0;
+    if (!last) {
+      this.burst(p.x, p.y - 18, '#ffffff', 40);
+      this.addLabel(p.x, p.y - 60, `P${f.index + 1} IS DOWN!`, '#ff5a7a', true);
+      return;
+    }
     this.dead = true;
+    this.fallen = f;
     this.deathT = 0;
     if (by) {
       const def = DEATH_CAUSE[by.kind];
@@ -755,7 +975,6 @@ export class World {
         y: by.y,
         enemy: by.enemy ?? null,
       };
-      this.deathDir = p.x >= by.x ? 1 : -1;
     } else {
       this.killer = {
         cause: 'Overwhelmed by the horde',
@@ -776,6 +995,7 @@ export class World {
   stepDeath(dt = STEP): void {
     if (!this.dead) return;
     this.deathT += dt;
+    for (const f of this.fighters) f.downT += dt;
     this.buildGrid();
     this.updateEnemies(dt);
     this.updateProjectiles(dt);
@@ -789,6 +1009,7 @@ export class World {
         k.y = k.enemy.y;
       }
     }
+    this.settle();
   }
 
   // ── Spatial grid ───────────────────────────────────────────────────────────
@@ -874,7 +1095,8 @@ export class World {
 
   private spawn(dt: number) {
     this.announceArrivals();
-    this.spawnAcc += spawnRate(this.t) * this.mode.spawn * dt;
+    const crowd = this.coop ? COOP_HORDE.spawn : 1;
+    this.spawnAcc += spawnRate(this.t) * this.mode.spawn * crowd * dt;
     while (this.spawnAcc >= 1) {
       this.spawnAcc -= 1;
       const pos = this.ringPoint(0);
@@ -886,9 +1108,10 @@ export class World {
       const count = Math.min(140, 26 + Math.floor(this.t / 4));
       const kind: EnemyKind = this.t > 160 && this.rng() < 0.5 ? 'runner' : 'grunt';
       const r = this.viewR + 30;
+      const c = this.centre();
       for (let i = 0; i < count; i++) {
         const a = (i / count) * Math.PI * 2;
-        this.spawnEnemy(kind, this.player.x + Math.cos(a) * r, this.player.y + Math.sin(a) * r);
+        this.spawnEnemy(kind, c.x + Math.cos(a) * r, c.y + Math.sin(a) * r);
       }
     }
     if (this.t >= this.nextElite) {
@@ -899,7 +1122,10 @@ export class World {
       ).filter((k) => this.unlocked(k));
       const kind = kinds[Math.floor(this.rng() * kinds.length)] ?? 'grunt';
       const e = this.spawnEnemy(kind, pos.x, pos.y, true);
-      if (!e) this.dropChest(this.player.x + 120, this.player.y, false);
+      if (!e) {
+        const c = this.centre();
+        this.dropChest(c.x + 120, c.y, false);
+      }
     }
     if (this.t >= this.nextBoss) {
       this.nextBoss += 180;
@@ -928,7 +1154,7 @@ export class World {
       const def = ENEMIES[kind];
       if (!def.level || this.arrived.has(kind) || !this.unlocked(kind)) continue;
       this.arrived.add(kind);
-      const p = this.player;
+      const p = this.centre();
       // Several kinds at once (a big level jump) stack their banners instead of overlapping.
       this.addLabel(p.x, p.y - 90 - row * 30, `${def.name ?? kind} incoming!`, def.color, true);
       row++;
@@ -940,13 +1166,15 @@ export class World {
     }
   }
 
-  /** A point just outside the view, biased toward where the player is heading. */
+  /** A point just outside the view, biased toward where the players are heading. */
   private ringPoint(extra: number) {
-    const p = this.player;
+    const c = this.centre();
     let a = this.rng() * Math.PI * 2;
+    const up = this.fighters.filter((f) => !f.down);
+    const p = (up.length > 1 ? up[Math.floor(this.rng() * up.length)]! : (up[0] ?? this.f)).player;
     if (p.moving && this.rng() < 0.45) a = p.facing + (this.rng() - 0.5) * 1.6;
     const r = this.viewR + 30 + extra + this.rng() * 90;
-    return { x: p.x + Math.cos(a) * r, y: p.y + Math.sin(a) * r };
+    return { x: c.x + Math.cos(a) * r, y: c.y + Math.sin(a) * r };
   }
 
   spawnEnemy(kind: EnemyKind, x: number, y: number, elite = false, force = false): Enemy | null {
@@ -958,7 +1186,11 @@ export class World {
         : this.enemies[Math.floor(this.rng() * this.enemyCount)]!;
     const def = ENEMIES[kind];
     // Tougher the longer the run goes, and the higher the player's level.
-    const hpScale = enemyHpScale(this.t) * this.mode.enemyHp * enemyLevelHp(this.level);
+    const hpScale =
+      enemyHpScale(this.t) *
+      this.mode.enemyHp *
+      enemyLevelHp(this.level) *
+      (this.coop ? COOP_HORDE.hp : 1);
     e.uid = this.uid++;
     e.kind = kind;
     e.def = def;
@@ -991,7 +1223,6 @@ export class World {
   // ── Enemies ────────────────────────────────────────────────────────────────
 
   private updateEnemies(dt: number) {
-    const p = this.player;
     const recycle = this.viewR * 1.7 + 220;
     const knockDecay = Math.exp(-9 * dt);
     for (let i = 0; i < this.enemyCount; i++) {
@@ -1009,6 +1240,8 @@ export class World {
       const stunned = e.stun > 0;
       const warped = e.warp > 0;
       e.spawnT = Math.max(0, e.spawnT - dt);
+      this.f = this.target(e.x, e.y);
+      const p = this.f.player;
       let dx = p.x - e.x;
       let dy = p.y - e.y;
       const d = Math.hypot(dx, dy) || 1;
@@ -1241,26 +1474,39 @@ export class World {
   // ── Weapons ────────────────────────────────────────────────────────────────
 
   private updateWeapons(dt: number) {
-    const p = this.player;
-    const s = this.stats;
-    this.orbs.length = 0;
-    this.auraRadius = 0;
-    this.beams.length = 0;
-    this.warpRadius = 0;
-    this.flails.length = 0;
-    for (const w of this.weapons) {
+    let warp = 1;
+    for (const f of this.fighters) {
+      this.f = f;
+      f.orbs.length = 0;
+      f.auraRadius = 0;
+      f.beams.length = 0;
+      f.warpRadius = 0;
+      f.flails.length = 0;
+      if (f.down) continue;
+      const clock = f.weapons.find((w) => w.id === 'timewarp');
+      // Two fields don't add up: the stronger one sets the pace.
+      if (clock) warp = Math.min(warp, weaponStats('timewarp', clock.level).speed);
+      this.runWeapons(f, dt);
+    }
+    if (warp < 1) this.warpSpeed = warp;
+  }
+
+  private runWeapons(f: Fighter, dt: number) {
+    const p = f.player;
+    const s = f.stats;
+    for (const w of f.weapons) {
       const st = weaponStats(w.id, w.level);
       const count = WEAPONS[w.id].tags.includes('kill')
         ? st.count + Math.min(1, s.amount)
         : st.count + s.amount;
       if (w.id === 'flail') {
-        this.flailSpin += st.speed * dt;
+        f.flailSpin += st.speed * dt;
         const r = st.area * s.area;
         for (let k = 0; k < count; k++) {
-          const a = this.flailSpin + (k / count) * Math.PI * 2;
+          const a = f.flailSpin + (k / count) * Math.PI * 2;
           const bx = p.x + Math.cos(a) * r;
           const by = p.y - 16 + Math.sin(a) * r * 0.8;
-          this.flails.push(bx, by);
+          f.flails.push(bx, by);
           const m = this.queryCircle(bx, by + 14, 24);
           for (let q = 0; q < m; q++) {
             const e = this.enemies[this.query[q]!]!;
@@ -1273,22 +1519,21 @@ export class World {
         continue;
       }
       if (w.id === 'prism') {
-        this.beamSpin += st.speed * dt;
-        this.beamLength = st.area * s.area;
-        for (let k = 0; k < count; k++) this.beams.push(this.beamSpin + (k / count) * Math.PI * 2);
+        f.beamSpin += st.speed * dt;
+        f.beamLength = st.area * s.area;
+        for (let k = 0; k < count; k++) f.beams.push(f.beamSpin + (k / count) * Math.PI * 2);
       } else if (w.id === 'timewarp') {
-        this.warpRadius = st.area * s.area;
-        this.warpSpeed = st.speed;
+        f.warpRadius = st.area * s.area;
       }
       if (w.id === 'orbs') {
-        this.orbSpin += st.speed * dt;
+        f.orbSpin += st.speed * dt;
         const n = count;
         const r = st.area * s.area;
         for (let k = 0; k < n; k++) {
-          const a = this.orbSpin + (k / n) * Math.PI * 2;
+          const a = f.orbSpin + (k / n) * Math.PI * 2;
           const ox = p.x + Math.cos(a) * r;
           const oy = p.y - 16 + Math.sin(a) * r * 0.8;
-          this.orbs.push(ox, oy);
+          f.orbs.push(ox, oy);
           const m = this.queryCircle(ox, oy + 12, 14);
           for (let q = 0; q < m; q++) {
             const e = this.enemies[this.query[q]!]!;
@@ -1299,7 +1544,7 @@ export class World {
         }
         continue;
       }
-      if (w.id === 'aura') this.auraRadius = st.area * s.area;
+      if (w.id === 'aura') f.auraRadius = st.area * s.area;
       w.timer -= dt;
       if (w.timer > 0) continue;
       w.timer = Math.max(0.08, st.cooldown * s.haste);
@@ -1463,12 +1708,13 @@ export class World {
         return;
       }
       case 'vortex': {
-        for (let k = 0; k < count && this.vortices.length < 8; k++) {
+        for (let k = 0; k < count && this.vortices.length < this.room(8); k++) {
           const target = this.randomEnemyNear(px, py, 480);
           const a = this.rng() * Math.PI * 2;
           const x = target ? target.x : px + Math.cos(a) * 200;
           const y = target ? target.y : py + Math.sin(a) * 200;
           this.vortices.push({
+            by: this.f.index,
             x,
             y,
             radius: st.area * s.area,
@@ -1523,7 +1769,9 @@ export class World {
       }
       case 'magnetpulse': {
         this.pullPoints();
-        this.addFx('magnet', px, py, 0, st.area, st.duration, WEAPONS.magnetpulse.color);
+        this.addFx('magnet', px, py, 0, st.area, st.duration, WEAPONS.magnetpulse.color, [
+          this.f.index,
+        ]);
         return;
       }
       case 'glaive': {
@@ -1552,10 +1800,11 @@ export class World {
         return;
       }
       case 'mines': {
-        for (let k = 0; k < count && this.mines.length < 24; k++) {
+        for (let k = 0; k < count && this.mines.length < this.room(24); k++) {
           const a = this.rng() * Math.PI * 2;
           const r = 30 + this.rng() * 50;
           this.mines.push({
+            by: this.f.index,
             x: px + Math.cos(a) * r,
             y: py + Math.sin(a) * r * 0.6,
             arm: 0.6,
@@ -1567,7 +1816,7 @@ export class World {
         return;
       }
       case 'flask': {
-        for (let k = 0; k < count && this.burns.length < 16; k++) {
+        for (let k = 0; k < count && this.burns.length < this.room(16); k++) {
           const target =
             k === 0 ? this.crowdedEnemy(px, py, 460) : this.randomEnemyNear(px, py, 460);
           const a = this.rng() * Math.PI * 2;
@@ -1576,6 +1825,7 @@ export class World {
           const r = st.area * s.area;
           this.addFx('splash', x, y, 0, r, 0.5, WEAPONS.flask.color);
           this.burns.push({
+            by: this.f.index,
             x,
             y,
             radius: r,
@@ -1609,12 +1859,14 @@ export class World {
         return;
       }
       case 'clone': {
-        for (let k = this.clones.length; k < count; k++) {
+        const mine = this.clones.filter((c) => c.by === this.f.index).length;
+        for (let k = mine; k < count; k++) {
           const a = this.rng() * Math.PI * 2;
           const x = px + Math.cos(a) * 40;
           const y = py + Math.sin(a) * 24;
           this.burst(x, y - 18, '#b06bff', 12);
           this.clones.push({
+            by: this.f.index,
             x,
             y,
             life: st.duration,
@@ -1631,7 +1883,7 @@ export class World {
         return;
       }
       case 'laser': {
-        for (let k = 0; k < count && this.lasers.length < 4; k++) {
+        for (let k = 0; k < count && this.lasers.length < this.room(4); k++) {
           const target =
             k === 0 ? this.crowdedEnemy(px, py, 520) : this.randomEnemyNear(px, py, 520);
           const cx = target ? target.x : px;
@@ -1640,6 +1892,7 @@ export class World {
           const a = this.rng() * Math.PI * 2;
           const half = (st.speed * st.duration) / 2;
           this.lasers.push({
+            by: this.f.index,
             x: cx - Math.cos(a) * half,
             y: cy - Math.sin(a) * half,
             dx: Math.cos(a),
@@ -1655,12 +1908,13 @@ export class World {
         return;
       }
       case 'meteor': {
-        for (let k = 0; k < count && this.meteors.length < 16; k++) {
+        for (let k = 0; k < count && this.meteors.length < this.room(16); k++) {
           const target =
             k === 0 ? this.crowdedEnemy(px, py, 520) : this.randomEnemyNear(px, py, 520);
           const a = this.rng() * Math.PI * 2;
           const fall = 0.75 + k * 0.18;
           this.meteors.push({
+            by: this.f.index,
             x: target ? target.x : px + Math.cos(a) * 220,
             y: target ? target.y : py + Math.sin(a) * 220,
             t: fall,
@@ -1702,14 +1956,14 @@ export class World {
         return;
       }
       case 'prism': {
-        const len = this.beamLength;
+        const len = this.f.beamLength;
         const cy = py - 16;
         const n = this.queryCircle(px, cy, len);
         for (let q = 0; q < n; q++) {
           const e = this.enemies[this.query[q]!]!;
           const ex = e.x - px;
           const ey = e.y - 18 * e.scale - cy;
-          for (const a of this.beams) {
+          for (const a of this.f.beams) {
             const along = ex * Math.cos(a) + ey * Math.sin(a);
             const across = Math.abs(-ex * Math.sin(a) + ey * Math.cos(a));
             if (along > 0 && along < len && across < e.radius + 12) {
@@ -1809,11 +2063,11 @@ export class World {
             if (this.hitEnemy(e, st.damage, px, py, 260, n < 40) && healed < 8) healed++;
           }
         }
-        if (healed > 0) p.hp = Math.min(this.stats.maxHp, p.hp + healed);
+        if (healed > 0) this.heal(this.f, healed);
         return;
       }
       case 'voidcut': {
-        for (let k = 0; k < count && this.strikes.length < 8; k++) {
+        for (let k = 0; k < count && this.strikes.length < this.room(8); k++) {
           const target = this.crowdedEnemy(px, py, 520);
           const tx = target ? target.x : px;
           const ty = target ? target.y : py;
@@ -1821,6 +2075,7 @@ export class World {
             ? Math.atan2(ty - py, tx - px) + Math.PI / 2 + (this.rng() - 0.5) * 0.8
             : this.rng() * Math.PI;
           this.strikes.push({
+            by: this.f.index,
             kind: 'voidcut',
             x: tx,
             y: ty,
@@ -1835,10 +2090,11 @@ export class World {
         return;
       }
       case 'nuke': {
-        for (let k = 0; k < count && this.strikes.length < 8; k++) {
+        for (let k = 0; k < count && this.strikes.length < this.room(8); k++) {
           const target = this.crowdedEnemy(px, py, 600);
           const a = this.rng() * Math.PI * 2;
           this.strikes.push({
+            by: this.f.index,
             kind: 'nuke',
             x: target ? target.x : px + Math.cos(a) * 260,
             y: target ? target.y : py + Math.sin(a) * 260,
@@ -1855,11 +2111,12 @@ export class World {
       case 'tsunami': {
         const target = this.crowdedEnemy(px, py, 600);
         const base = target ? Math.atan2(target.y - py, target.x - px) : p.facing;
-        for (let k = 0; k < count && this.waves.length < 4; k++) {
+        for (let k = 0; k < count && this.waves.length < this.room(4); k++) {
           const a = base + k * Math.PI;
           const dx = Math.cos(a);
           const dy = Math.sin(a);
           this.waves.push({
+            by: this.f.index,
             x: px - dx * 650,
             y: py - dy * 650,
             dx,
@@ -1937,6 +2194,7 @@ export class World {
       for (const k of this.strikes) {
         k.t -= dt;
         if (k.t > 0) continue;
+        this.use(k.by);
         let killed = 0;
         if (k.kind === 'nuke') {
           this.addFx('nuke', k.x, k.y, 0, k.size, 1.6, WEAPONS.nuke.color);
@@ -1960,6 +2218,7 @@ export class World {
     }
     if (this.waves.length === 0) return;
     for (const w of this.waves) {
+      this.use(w.by);
       w.rolled += w.speed * dt;
       const fx = w.x + w.dx * w.rolled;
       const fy = w.y + w.dy * w.rolled;
@@ -2018,6 +2277,7 @@ export class World {
       for (const m of this.meteors) {
         m.t -= dt;
         if (m.t > 0) continue;
+        this.use(m.by);
         this.addFx('blast', m.x, m.y, 0, m.radius * 1.15, 0.55, WEAPONS.meteor.color);
         this.burst(m.x, m.y - 10, '#ffb347', 18);
         const n = this.queryCircle(m.x, m.y, m.radius);
@@ -2025,8 +2285,9 @@ export class World {
           const e = this.enemies[this.query[q]!]!;
           this.hitEnemy(e, m.damage, m.x, m.y, 380, n < 40);
         }
-        if (this.burns.length < 12)
+        if (this.burns.length < this.room(12))
           this.burns.push({
+            by: this.f.index,
             x: m.x,
             y: m.y,
             radius: m.radius * 0.8,
@@ -2042,6 +2303,7 @@ export class World {
     }
     if (this.burns.length === 0) return;
     for (const b of this.burns) {
+      this.use(b.by);
       b.life -= dt;
       b.tick -= dt;
       if (b.tick <= 0) {
@@ -2071,6 +2333,7 @@ export class World {
       m.life -= dt;
       if (m.arm > 0 || m.life <= 0) continue;
       if (this.queryCircle(m.x, m.y, 20) === 0) continue;
+      this.use(m.by);
       this.explode(m.x, m.y, m.radius, m.damage, WEAPONS.mines.color);
       m.life = 0;
     }
@@ -2079,8 +2342,9 @@ export class World {
 
   private updateClones(dt: number) {
     if (this.clones.length === 0) return;
-    const p = this.player;
     for (const c of this.clones) {
+      this.use(c.by);
+      const p = this.player;
       c.life -= dt;
       c.timer -= dt;
       c.swing = Math.max(0, c.swing - dt);
@@ -2119,6 +2383,7 @@ export class World {
   private updateLasers(dt: number) {
     if (this.lasers.length === 0) return;
     for (const l of this.lasers) {
+      this.use(l.by);
       l.life -= dt;
       l.tick -= dt;
       l.x += l.dx * l.speed * dt;
@@ -2163,13 +2428,14 @@ export class World {
     p.hitN = 0;
     p.color = color;
     p.turned = false;
+    p.by = this.f.index;
     return p;
   }
 
   private updateProjectiles(dt: number) {
-    const pl = this.player;
     for (let i = 0; i < this.projectileCount;) {
       const p = this.projectiles[i]!;
+      this.use(p.by);
       p.life -= dt;
       let remove = p.life <= 0;
       if (p.kind === 'fireball' && !remove) {
@@ -2201,8 +2467,8 @@ export class World {
           this.particle(p.x, p.y, -p.vx * 0.05, -p.vy * 0.05, 0.3, '#c4b5ff', 4);
       } else if (p.kind === 'glaive' && !remove) {
         // Flies out, slows, and comes back to the player's hand.
-        const tx = pl.x - p.x;
-        const ty = pl.y - 18 - p.y;
+        const tx = this.player.x - p.x;
+        const ty = this.player.y - 18 - p.y;
         const td = Math.hypot(tx, ty) || 1;
         p.vx += (tx / td) * 1150 * dt;
         p.vy += (ty / td) * 1150 * dt;
@@ -2216,29 +2482,32 @@ export class World {
         this.particle(p.x, p.y, -p.vx * 0.15, -p.vy * 0.15, 0.4, '#bbbbbb', 5);
       }
       // Enemy shots crawl inside a Time Warp field.
-      const k =
-        isEnemyShot(p.kind) &&
-        this.warpRadius > 0 &&
-        Math.hypot(p.x - pl.x, p.y - pl.y) < this.warpRadius
-          ? this.warpSpeed
-          : 1;
+      const k = isEnemyShot(p.kind) && this.inWarp(p.x, p.y) ? this.warpSpeed : 1;
       p.x += p.vx * dt * k;
       p.y += p.vy * dt * k;
       if (p.kind === 'shell' && (remove || p.life <= dt)) {
-        // A tank shell bursts where it lands, hurting the player if close.
+        // A tank shell bursts where it lands, hurting anyone close.
         this.addFx('blast', p.x, p.y + 16, 0, p.blast, 0.45, '#ff8a3d');
         this.burst(p.x, p.y, '#ffb347', 12);
-        if (Math.hypot(p.x - pl.x, p.y + 16 - pl.y) < p.blast + PLAYER_R)
+        for (const f of this.fighters) {
+          if (Math.hypot(p.x - f.player.x, p.y + 16 - f.player.y) >= p.blast + PLAYER_R) continue;
+          this.f = f;
           this.hurtPlayer(p.damage, { kind: 'tank', x: p.x, y: p.y }, true);
+        }
         remove = true;
       } else if (!remove && isEnemyShot(p.kind)) {
-        if (Math.hypot(p.x - pl.x, p.y - (pl.y - 16)) < PLAYER_R + p.radius + 4) {
+        for (const f of this.fighters) {
+          const pl = f.player;
+          if (f.down || Math.hypot(p.x - pl.x, p.y - (pl.y - 16)) >= PLAYER_R + p.radius + 4)
+            continue;
+          this.f = f;
           if (pl.inv <= 0 && this.stats.reflect > 0 && this.rng() < this.stats.reflect) {
             this.reflectShot(p);
           } else {
             this.hurtPlayer(p.damage, { kind: SHOOTER[p.kind] ?? 'spitter', x: p.x, y: p.y }, true);
             remove = true;
           }
+          break;
         }
       } else if (!remove) {
         // Projectiles fly at chest height; enemies are checked at their feet + 18.
@@ -2280,6 +2549,7 @@ export class World {
   private updateVortices(dt: number) {
     if (this.vortices.length === 0) return;
     for (const v of this.vortices) {
+      this.use(v.by);
       v.life -= dt;
       v.tick -= dt;
       const n = this.queryCircle(v.x, v.y, v.radius);
@@ -2339,11 +2609,11 @@ export class World {
   }
 
   /**
-   * Magnet Pulse: every gem and coin on the field starts flying to the player. Hearts come
-   * too, but only when they would heal; magnet pickups stay down, to be used when wanted.
+   * Magnet Pulse: every gem and coin on the field starts flying in. Hearts come too, but
+   * only when they would heal; magnet pickups stay down, to be used when wanted.
    */
   private pullPoints() {
-    const hurt = this.player.hp < this.stats.maxHp;
+    const hurt = this.fighters.some((f) => !f.down && f.player.hp < f.stats.maxHp);
     for (let i = 0; i < this.dropCount; i++) {
       const d = this.drops[i]!;
       if (d.kind === 'gem' || d.kind === 'coin' || (d.kind === 'heart' && hurt)) d.pulled = true;
@@ -2351,14 +2621,19 @@ export class World {
   }
 
   private updateDrops(dt: number) {
-    const p = this.player;
-    const magnet = this.stats.magnet;
     for (let i = 0; i < this.dropCount;) {
       const d = this.drops[i]!;
+      // Whoever's reach it is in sets it moving; it flies to the closest fighter.
+      if (!d.pulled)
+        for (const f of this.fighters)
+          if (!f.down && Math.hypot(f.player.x - d.x, f.player.y - 10 - d.y) < f.stats.magnet)
+            d.pulled = true;
+      this.f = this.target(d.x, d.y + 10);
+      const p = this.player;
+      const magnet = this.stats.magnet;
       const dx = p.x - d.x;
       const dy = p.y - 10 - d.y;
       const dist = Math.hypot(dx, dy) || 1;
-      if (!d.pulled && dist < magnet) d.pulled = true;
       if (d.pulled) {
         // Drops from far across the field fly faster, so a pull never takes long.
         const far = Math.max(0, dist - 400) * 1.5;
@@ -2385,8 +2660,12 @@ export class World {
         this.gold += Math.round(d.value * this.stats.greed);
         break;
       case 'heart':
-        this.player.hp = Math.min(this.stats.maxHp, this.player.hp + d.value);
-        this.addFx('ring', this.player.x, this.player.y, 0, 50, 0.4, '#ff6b9a');
+        // In co-op a heart heals both, so it is never a waste to pick one up.
+        for (const f of this.fighters) {
+          if (f.down) continue;
+          this.heal(f, d.value);
+          this.addFx('ring', f.player.x, f.player.y, 0, 50, 0.4, '#ff6b9a');
+        }
         break;
       case 'magnet':
         for (let i = 0; i < this.dropCount; i++) this.drops[i]!.pulled = true;
@@ -2410,9 +2689,10 @@ export class World {
   }
 
   private updateChests(dt: number) {
-    const p = this.player;
     for (const c of this.chests) c.t += dt;
-    const hit = this.chests.findIndex((c) => Math.hypot(c.x - p.x, c.y - p.y) < 30);
+    const touching = (c: Chest, f: Fighter) =>
+      !f.down && Math.hypot(c.x - f.player.x, c.y - f.player.y) < 30;
+    const hit = this.chests.findIndex((c) => this.fighters.some((f) => touching(c, f)));
     if (hit === -1 || this.treasure) return;
     const chest = this.chests[hit]!;
     this.chests.splice(hit, 1);
@@ -2499,15 +2779,32 @@ export class World {
     return out;
   }
 
+  /** Deals the level-up cards to this fighter. */
+  private offerCards(index: Owner) {
+    this.choosing = index;
+    this.use(index);
+    this.choices = this.rollChoices();
+  }
+
+  /** One fighter has picked: the next one's turn, or back to the fight. */
+  private nextPick() {
+    if (this.choosing + 1 < this.fighters.length) this.offerCards(this.choosing + 1);
+    else {
+      this.choices = null;
+      this.use(0);
+    }
+  }
+
   /** Takes any one choice from `allChoices()` instead of one of the three cards. */
   chooseAny(choice: Choice) {
     if (!this.choices) return;
+    this.use(this.choosing);
     const ok = this.allChoices().some(
       (c) => c.type === choice.type && 'id' in c && 'id' in choice && c.id === choice.id,
     );
     if (!ok) return;
     this.apply(choice);
-    this.choices = null;
+    this.nextPick();
   }
 
   rollChoices(): Choice[] {
@@ -2533,7 +2830,26 @@ export class World {
     return picks;
   }
 
+  /** A chest pays every fighter, so nobody has to race for it. */
   private rollTreasure(boss: boolean): Treasure {
+    const rewards: Choice[] = [];
+    const owners: Owner[] = [];
+    for (const f of this.fighters) {
+      this.f = f;
+      for (const reward of this.rollRewards(boss)) {
+        rewards.push(reward);
+        owners.push(f.index);
+      }
+    }
+    this.use(0);
+    const gold = Math.round(
+      (boss ? 60 + this.rng() * 40 : 15 + this.rng() * 15) * this.stats.greed,
+    );
+    return { boss, rewards, owners, gold };
+  }
+
+  /** What a chest holds for the current fighter. */
+  private rollRewards(boss: boolean): Choice[] {
     const rewards: Choice[] = [];
     const taken = new Set<string>();
     const count = boss ? 3 : 1;
@@ -2570,25 +2886,27 @@ export class World {
       if (reward.type === 'weapon' || reward.type === 'stat') taken.add(reward.id);
       rewards.push(reward);
     }
-    const gold = Math.round(
-      (boss ? 60 + this.rng() * 40 : 15 + this.rng() * 15) * this.stats.greed,
-    );
-    return { boss, rewards, gold };
+    return rewards;
   }
 
   /** Applies one level-up card. */
   choose(index: number) {
     const choice = this.choices?.[index];
     if (!choice) return;
+    this.use(this.choosing);
     this.apply(choice);
-    this.choices = null;
+    this.nextPick();
   }
 
   /** Takes everything in the open treasure chest. */
   claimTreasure() {
     const t = this.treasure;
     if (!t) return;
-    for (const r of t.rewards) this.apply(r);
+    for (const [i, reward] of t.rewards.entries()) {
+      this.use(t.owners[i]!);
+      this.apply(reward);
+    }
+    this.use(0);
     this.gold += t.gold;
     this.treasure = null;
   }
@@ -2607,15 +2925,13 @@ export class World {
         if (this.statLevels[choice.id] >= STAT_BOOSTS[choice.id].max) break;
         this.statLevels[choice.id]++;
         STAT_BOOSTS[choice.id].apply(this.stats);
-        if (choice.id === 'vitality')
-          this.player.hp = Math.min(this.stats.maxHp, this.player.hp + 25);
+        if (choice.id === 'vitality') this.heal(this.f, 25);
         break;
       }
       case 'boost': {
         this.boostLevels[choice.id]++;
         BOOSTERS[choice.id].apply(this.stats);
-        if (choice.id === 'health')
-          this.player.hp = Math.min(this.stats.maxHp, this.player.hp + this.stats.maxHp * 0.4);
+        if (choice.id === 'health') this.heal(this.f, this.stats.maxHp * 0.4);
         if (choice.id === 'money') this.gold += 30;
         this.addLabel(
           this.player.x,
@@ -2626,7 +2942,7 @@ export class World {
         break;
       }
       case 'heal':
-        this.player.hp = Math.min(this.stats.maxHp, this.player.hp + choice.amount);
+        this.heal(this.f, choice.amount);
         break;
       case 'gold':
         this.gold += choice.amount;
@@ -2780,5 +3096,6 @@ function blankProjectile(): Projectile {
     hitN: 0,
     color: '#fff',
     turned: false,
+    by: 0,
   };
 }

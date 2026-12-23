@@ -145,6 +145,48 @@ test('sticky fight: the fight starts, the clock runs, and quitting can save the 
   await expect(page.getByTestId('sticky-bank')).toHaveText(String(gold));
 });
 
+test('sticky fight: two players fight together, and each picks their own skill', async ({
+  page,
+}) => {
+  test.setTimeout(150_000);
+  await page.goto('/');
+  // Bows, and Magnet Pulse to fetch the energy, so the first level-up comes quickly even though
+  // nobody moves.
+  await page.evaluate(() =>
+    localStorage.setItem('sticky.save', JSON.stringify({ armory: { bow: 5, magnetpulse: 5 } })),
+  );
+  await page.getByRole('button', { name: 'Play Sticky Fight' }).click();
+  await expect(page.getByRole('button', { name: '1 Player' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await page.getByRole('button', { name: '2 Players' }).click();
+  await page.getByRole('button', { name: /^Easy mode/ }).click();
+  // Player 2 has their own starting weapon.
+  await page
+    .getByRole('group', { name: 'Starting weapon for' })
+    .getByRole('button', { name: 'Player 2' })
+    .click();
+  await page.getByRole('button', { name: 'Start with Katana' }).click();
+  await page.getByRole('button', { name: 'Start fighting' }).click();
+  await expect(page.getByTestId('sticky-hp')).toContainText('/ 100');
+  await expect(page.getByTestId('sticky-hp-2')).toContainText('/ 100');
+  await expect(page.locator('[title="Ancient Blade"]')).toHaveCount(1);
+  await expect(page.locator('[title="Katana"]')).toHaveCount(1);
+
+  // The first level-up: player 1 picks, then player 2, then the fight goes on.
+  await expect(page.getByTestId('sticky-choosing')).toHaveText('Player 1, your pick', {
+    timeout: 90_000,
+  });
+  await page.getByTestId('sticky-choice').first().click();
+  await expect(page.getByTestId('sticky-choosing')).toHaveText('Player 2, your pick');
+  await expect(async () => {
+    await page.getByTestId('sticky-choice').first().click({ timeout: 1000 });
+    await expect(page.getByTestId('sticky-choosing')).toBeHidden({ timeout: 500 });
+  }).toPass({ timeout: 20_000 });
+  await expect(page.getByTestId('sticky-hp-2')).toBeVisible();
+});
+
 test('sticky fight: gold buys costumes and Armory skills that start the next run', async ({
   page,
 }) => {

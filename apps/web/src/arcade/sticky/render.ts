@@ -7,13 +7,14 @@ import {
   COSTUMES,
   ENEMIES,
   ENEMY_KINDS,
+  PLAYER_COLORS,
   WEAPONS,
   type CostumeDef,
   type EnemyKind,
   type WeaponId,
 } from './content';
 import type { World } from './world';
-import { MAX_ENEMIES, type Enemy, type Player } from './world';
+import { MAX_ENEMIES, REVIVE_TIME, type Enemy, type Fighter, type Player } from './world';
 
 export type Quality = 'high' | 'low';
 
@@ -23,8 +24,8 @@ const GRID = 96;
 
 export class StickyRenderer {
   quality: Quality = 'high';
-  /** The fighter's costume from the Wardrobe. */
-  costume: CostumeDef = COSTUMES.classic;
+  /** What each player wears. */
+  costumes: CostumeDef[] = [COSTUMES.classic];
   private w = 1;
   private h = 1;
   private dpr = 1;
@@ -104,11 +105,18 @@ export class StickyRenderer {
     this.drawEnemies(world, left - 60, top - 20, right + 60, bottom + 140, hi);
     this.drawStatus(world, left - 60, top - 20, right + 60, bottom + 140, time);
     this.drawClones(world, time, hi);
-    this.drawPlayer(world, time);
-    this.drawDefence(world, time);
-    this.drawBeams(world, time, hi);
-    this.drawFlails(world);
-    this.drawOrbs(world, hi);
+    // Whoever stands further back is drawn first.
+    const fighters = world.coop
+      ? [...world.fighters].sort((a, b) => a.player.y - b.player.y)
+      : world.fighters;
+    if (world.coop) for (const f of fighters) this.drawMarker(world, f, time);
+    for (const f of fighters) this.drawPlayer(world, f, time);
+    for (const f of fighters) {
+      this.drawDefence(f, time);
+      this.drawBeams(f, time, hi);
+      this.drawFlails(f);
+      this.drawOrbs(f, hi);
+    }
     this.drawProjectiles(world, left - 40, top - 40, right + 40, bottom + 40, hi);
     this.drawMeteors(world, hi);
     this.drawWaves(world, time, hi);
@@ -164,9 +172,14 @@ export class StickyRenderer {
       this.vignette = c;
     }
     ctx.drawImage(this.vignette, 0, 0, this.w, this.h);
-    const hpPct = world.player.hp / world.stats.maxHp;
-    if (hpPct < 0.3 || world.player.flash > 0) {
-      const a = Math.max(hpPct < 0.3 ? (0.3 - hpPct) * 1.4 : 0, world.player.flash * 1.2);
+    // Red edges when someone still standing is hit or close to falling.
+    let a = 0;
+    for (const f of world.fighters) {
+      if (f.down && !world.dead) continue;
+      const hpPct = f.player.hp / f.stats.maxHp;
+      a = Math.max(a, hpPct < 0.3 ? (0.3 - hpPct) * 1.4 : 0, f.player.flash * 1.2);
+    }
+    if (a > 0) {
       const g = ctx.createRadialGradient(
         this.w / 2,
         this.h / 2,
@@ -195,9 +208,10 @@ export class StickyRenderer {
       ctx.moveTo(e.x + rx, e.y);
       ctx.ellipse(e.x, e.y, rx, rx * 0.4, 0, 0, Math.PI * 2);
     }
-    const p = world.player;
-    ctx.moveTo(p.x + 11, p.y);
-    ctx.ellipse(p.x, p.y, 11, 4.5, 0, 0, Math.PI * 2);
+    for (const { player: p } of world.fighters) {
+      ctx.moveTo(p.x + 11, p.y);
+      ctx.ellipse(p.x, p.y, 11, 4.5, 0, 0, Math.PI * 2);
+    }
     ctx.fill();
   }
 
@@ -223,7 +237,6 @@ export class StickyRenderer {
       this.groups.get(key)![n] = i;
       this.groupN.set(key, n + 1);
     }
-    const px = world.player.x;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
@@ -252,22 +265,20 @@ export class StickyRenderer {
           n,
           def.color,
           def.scale * (elite ? 1.35 : 1),
-          px,
           hi,
           elite ? '#ffd84d' : def.color,
         );
       }
     }
     const fn = this.groupN.get('flash')!;
-    if (fn > 0)
-      this.figureGroup(world, this.groups.get('flash')!, fn, '#ffffff', 1, px, false, '#fff');
+    if (fn > 0) this.figureGroup(world, this.groups.get('flash')!, fn, '#ffffff', 1, false, '#fff');
     for (const kind of ['zombie', 'soldier', 'samurai'] as const)
       for (const key of [kind, `${kind}!`]) {
         const n = this.groupN.get(key)!;
-        if (n > 0) this.drawGear(world, kind, this.groups.get(key)!, n, world.player);
+        if (n > 0) this.drawGear(world, kind, this.groups.get(key)!, n);
       }
-    for (const e of tanks) this.drawTank(e, world.player, hi);
-    if (boss) this.drawBoss(boss, px, hi);
+    for (const e of tanks) this.drawTank(e, world.target(e.x, e.y).player, hi);
+    if (boss) this.drawBoss(boss, world.target(boss.x, boss.y).player.x, hi);
   }
 
   /** Helmets and rifles for soldiers, straw hats and katanas for samurai, red eyes for zombies. */
@@ -276,7 +287,6 @@ export class StickyRenderer {
     kind: 'zombie' | 'soldier' | 'samurai',
     idx: Int32Array,
     n: number,
-    target: { x: number; y: number },
   ) {
     const { ctx } = this;
     if (kind === 'zombie') {
@@ -285,7 +295,7 @@ export class StickyRenderer {
       for (let k = 0; k < n; k++) {
         const e = world.enemies[idx[k]!]!;
         if (e.spawnT > 0) continue;
-        const f = target.x >= e.x ? 1 : -1;
+        const f = world.target(e.x, e.y).player.x >= e.x ? 1 : -1;
         const s = e.scale;
         const hx = e.x + f * 4.5 * s;
         const hy = e.y - 38 * s;
@@ -298,6 +308,7 @@ export class StickyRenderer {
     for (let k = 0; k < n; k++) {
       const e = world.enemies[idx[k]!]!;
       if (e.spawnT > 0) continue;
+      const target = world.target(e.x, e.y).player;
       const s = e.scale;
       const f = target.x >= e.x ? 1 : -1;
       const hx = e.x + f * 2.5 * s;
@@ -416,16 +427,17 @@ export class StickyRenderer {
     n: number,
     color: string,
     scale: number,
-    px: number,
     hi: boolean,
     glowColor: string,
   ) {
     const { ctx } = this;
+    /** Which way it looks: toward the fighter it is after. */
+    const facing = (e: Enemy) => (world.target(e.x, e.y).player.x >= e.x ? 1 : -1);
     ctx.beginPath();
     for (let k = 0; k < n; k++) {
       const e = world.enemies[idx[k]!]!;
       const grow = e.spawnT > 0 ? 1 - (e.spawnT / 0.35) * 0.7 : 1;
-      figurePath(ctx, e.x, e.y, e.scale * grow, e.phase, px >= e.x ? 1 : -1, 'reach');
+      figurePath(ctx, e.x, e.y, e.scale * grow, e.phase, facing(e), 'reach');
     }
     if (hi) {
       ctx.strokeStyle = glowColor;
@@ -442,7 +454,7 @@ export class StickyRenderer {
     for (let k = 0; k < n; k++) {
       const e = world.enemies[idx[k]!]!;
       const s = e.scale * (e.spawnT > 0 ? 1 - (e.spawnT / 0.35) * 0.7 : 1);
-      const lean = (px >= e.x ? 1 : -1) * 2.5 * s;
+      const lean = facing(e) * 2.5 * s;
       const hx = e.x + lean;
       const hy = e.y - 37 * s;
       ctx.moveTo(hx + 6.5 * s, hy);
@@ -457,7 +469,7 @@ export class StickyRenderer {
       for (let k = 0; k < n; k++) {
         const e = world.enemies[idx[k]!]!;
         if (e.spawnT > 0) continue;
-        const f = px >= e.x ? 1 : -1;
+        const f = facing(e);
         const s = e.scale;
         const hx = e.x + f * 2.5 * s + f * 2 * s;
         const hy = e.y - 38 * s;
@@ -508,10 +520,11 @@ export class StickyRenderer {
   }
 
   /** The Guardian Barrier bubble and the Deflector's range around the player. */
-  private drawDefence(world: World, time: number) {
+  private drawDefence(f: Fighter, time: number) {
+    if (f.down) return;
     const { ctx } = this;
-    const p = world.player;
-    const s = world.stats;
+    const p = f.player;
+    const s = f.stats;
     const cy = p.y - 18;
     if (s.deflect > 0) {
       ctx.save();
@@ -614,12 +627,71 @@ export class StickyRenderer {
     ctx.globalAlpha = 1;
   }
 
-  private drawPlayer(world: World, time: number) {
+  /** Co-op: a coloured ring under each fighter, a name over the head, and help for the fallen. */
+  private drawMarker(world: World, f: Fighter, time: number) {
     const { ctx } = this;
-    const p = world.player;
-    const look = this.costume;
-    if (world.dead) {
-      this.drawFallen(world, time);
+    const p = f.player;
+    const color = PLAYER_COLORS[f.index] ?? PLAYER_COLORS[0];
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    if (!f.down) {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 3;
+      ctx.globalAlpha = 0.9;
+      ctx.beginPath();
+      ctx.ellipse(p.x, p.y, 20, 9, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      this.nameTag(`P${f.index + 1}`, p.x, p.y - 62, color);
+      return;
+    }
+    if (world.dead) return;
+    // Fallen: a ring to stand in that fills up while a partner helps.
+    const pulse = 1 + Math.sin(time * 5) * 0.04;
+    ctx.strokeStyle = hexA(color, 0.5);
+    ctx.lineWidth = 3;
+    ctx.setLineDash([10, 8]);
+    ctx.beginPath();
+    ctx.ellipse(p.x, p.y, 75 * pulse, 48 * pulse, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    if (f.reviveT > 0) {
+      ctx.strokeStyle = '#7dffb2';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      const from = -Math.PI / 2;
+      ctx.ellipse(
+        p.x,
+        p.y,
+        75,
+        48,
+        0,
+        from,
+        from + Math.PI * 2 * Math.min(1, f.reviveT / REVIVE_TIME),
+      );
+      ctx.stroke();
+    }
+    this.nameTag(f.reviveT > 0 ? 'HOLD ON…' : `HELP P${f.index + 1}!`, p.x, p.y - 66, color);
+  }
+
+  private nameTag(text: string, x: number, y: number, color: string) {
+    const { ctx } = this;
+    ctx.font = '900 12px system-ui, sans-serif';
+    const w = ctx.measureText(text).width + 10;
+    ctx.fillStyle = 'rgba(0,0,0,0.65)';
+    ctx.beginPath();
+    ctx.roundRect(x - w / 2, y - 8, w, 16, 8);
+    ctx.fill();
+    ctx.fillStyle = color;
+    ctx.fillText(text, x, y + 0.5);
+  }
+
+  private drawPlayer(world: World, f: Fighter, time: number) {
+    const { ctx } = this;
+    const p = f.player;
+    const look = this.costumes[f.index] ?? this.costumes[0]!;
+    if (f.down) {
+      this.drawFallen(f, look, world.dead ? time * 0.2 : time);
       return;
     }
     const blink = p.inv > 0.2 && Math.floor(time * 20) % 2 === 0;
@@ -659,7 +731,7 @@ export class StickyRenderer {
     if (p.swing > 0) {
       const t = 1 - Math.min(1, p.swing / 0.25);
       this.drawHeld(p.held, sx, sy, p.aim - 1.3 + t * 2.6, face);
-    } else if (p.held !== 'flail' || world.flails.length === 0) {
+    } else if (p.held !== 'flail' || f.flails.length === 0) {
       this.drawHeld(p.held, sx, sy, Math.PI / 2 - face * 0.9, face);
     }
     ctx.globalAlpha = 1;
@@ -813,12 +885,11 @@ export class StickyRenderer {
   }
 
   /** The fatal hit: the fighter topples over, away from the killer, and drops the weapon. */
-  private drawFallen(world: World, time: number) {
+  private drawFallen(f: Fighter, look: CostumeDef, time: number) {
     const { ctx } = this;
-    const p = world.player;
-    const look = this.costume;
-    const dir = world.deathDir;
-    const t = world.deathT;
+    const p = f.player;
+    const dir = f.downDir;
+    const t = f.downT;
     // Falls with gravity, lands, and settles with a small bounce.
     const fall = Math.min(1, t / 0.5);
     let angle = (Math.PI / 2) * fall * fall;
@@ -839,13 +910,14 @@ export class StickyRenderer {
     ctx.translate(p.x, p.y);
     ctx.rotate(dir * angle);
     ctx.translate(-p.x, -p.y);
-    this.drawFighter(look, p.x, p.y, 0.9, -dir, 'reach', 0, 0, time * 0.2, false);
+    this.drawFighter(look, p.x, p.y, 0.9, -dir, 'reach', 0, 0, time, false);
     ctx.restore();
     // The weapon flies out of his hand and spins to the ground.
     const u = Math.min(1, t / 0.7);
     const wx = p.x + dir * (14 + 46 * u);
     const wy = p.y - 30 + 46 * u * u - 34 * Math.sin(u * Math.PI);
-    this.drawHeld(p.held, wx, wy, t * 9 * dir, dir);
+    // It spins while it flies, then lies still.
+    this.drawHeld(p.held, wx, wy, Math.min(t, 0.7) * 9 * dir, dir);
   }
 
   /** A red target on whatever landed the killing blow. */
@@ -989,11 +1061,11 @@ export class StickyRenderer {
   }
 
   /** Morning Star: chains from the fighter's hand to each whirling spiked ball. */
-  private drawFlails(world: World) {
-    const f = world.flails;
+  private drawFlails(fighter: Fighter) {
+    const f = fighter.flails;
     if (f.length === 0) return;
     const { ctx } = this;
-    const p = world.player;
+    const p = fighter.player;
     const hx = p.x;
     const hy = p.y - 27;
     ctx.strokeStyle = 'rgba(170,180,195,0.9)';
@@ -1144,17 +1216,17 @@ export class StickyRenderer {
   }
 
   /** Prism Beam: rainbow lasers turning around the player. */
-  private drawBeams(world: World, time: number, hi: boolean) {
-    if (world.beams.length === 0) return;
+  private drawBeams(f: Fighter, time: number, hi: boolean) {
+    if (f.beams.length === 0) return;
     const { ctx } = this;
-    const p = world.player;
+    const p = f.player;
     const cx = p.x;
     const cy = p.y - 16;
-    const len = world.beamLength;
+    const len = f.beamLength;
     ctx.save();
     ctx.lineCap = 'round';
     ctx.globalCompositeOperation = 'lighter';
-    world.beams.forEach((a, k) => {
+    f.beams.forEach((a, k) => {
       const ex = cx + Math.cos(a) * len;
       const ey = cy + Math.sin(a) * len;
       const hue = (time * 140 + k * 70) % 360;
@@ -1226,11 +1298,18 @@ export class StickyRenderer {
   }
 
   private drawAuraAndVortices(world: World, time: number) {
+    for (const f of world.fighters) this.drawWarp(f, time);
+    this.drawGroundEffects(world, time);
+    for (const f of world.fighters) this.drawAura(f, time);
+    this.drawVortices(world, time);
+  }
+
+  /** Time Warp: a slow golden clock face around the player. */
+  private drawWarp(f: Fighter, time: number) {
     const { ctx } = this;
-    const p = world.player;
-    if (world.warpRadius > 0) {
-      // Time Warp: a slow golden clock face around the player.
-      const r = world.warpRadius;
+    const p = f.player;
+    if (f.warpRadius > 0) {
+      const r = f.warpRadius;
       const cy = p.y - 10;
       const g = ctx.createRadialGradient(p.x, cy, r * 0.3, p.x, cy, r);
       g.addColorStop(0, 'rgba(255,216,77,0)');
@@ -1266,6 +1345,11 @@ export class StickyRenderer {
       }
       ctx.stroke();
     }
+  }
+
+  /** Burning ground, poison clouds, land mines and where meteors will land. */
+  private drawGroundEffects(world: World, time: number) {
+    const { ctx } = this;
     for (const b of world.burns) {
       const fade = Math.min(1, b.life / 0.5);
       const flick = 0.85 + Math.sin(time * 13 + b.x) * 0.15;
@@ -1315,8 +1399,13 @@ export class StickyRenderer {
       ctx.ellipse(m.x, m.y, m.radius * u, m.radius * 0.6 * u, 0, 0, Math.PI * 2);
       ctx.fill();
     }
-    if (world.auraRadius > 0) {
-      const r = world.auraRadius;
+  }
+
+  private drawAura(f: Fighter, time: number) {
+    const { ctx } = this;
+    const p = f.player;
+    if (f.auraRadius > 0) {
+      const r = f.auraRadius;
       const g = ctx.createRadialGradient(p.x, p.y - 10, r * 0.2, p.x, p.y - 10, r);
       g.addColorStop(0, 'rgba(125,255,178,0.02)');
       g.addColorStop(0.8, 'rgba(125,255,178,0.16)');
@@ -1334,6 +1423,10 @@ export class StickyRenderer {
         ctx.stroke();
       }
     }
+  }
+
+  private drawVortices(world: World, time: number) {
+    const { ctx } = this;
     for (const v of world.vortices) {
       const fade = Math.min(1, v.life / 0.4, (v.max - v.life) / 0.25);
       const r = v.radius * (0.6 + 0.4 * fade);
@@ -1356,12 +1449,12 @@ export class StickyRenderer {
     }
   }
 
-  private drawOrbs(world: World, hi: boolean) {
+  private drawOrbs(f: Fighter, hi: boolean) {
     const { ctx } = this;
     const g = this.glow('#d38bff');
-    for (let i = 0; i < world.orbs.length; i += 2) {
-      const x = world.orbs[i]!;
-      const y = world.orbs[i + 1]!;
+    for (let i = 0; i < f.orbs.length; i += 2) {
+      const x = f.orbs[i]!;
+      const y = f.orbs[i + 1]!;
       if (hi) ctx.drawImage(g, x - 26, y - 26, 52, 52);
       ctx.fillStyle = '#f3dcff';
       ctx.beginPath();
@@ -1868,7 +1961,7 @@ export class StickyRenderer {
         case 'magnet': {
           // Magnet Pulse: red and blue rings closing in on the fighter, and a horseshoe
           // magnet popping up over his head. It follows him while it plays.
-          const { x, y } = world.player;
+          const { x, y } = (world.fighters[f.points[0] ?? 0] ?? world.fighters[0]!).player;
           for (let k = 0; k < 3; k++) {
             const v = u * 1.5 - k * 0.25;
             if (v <= 0 || v >= 1) continue;
@@ -2069,6 +2162,9 @@ export class StickyRenderer {
     }));
     if (world.boss && !world.boss.dead)
       targets.push({ x: world.boss.x, y: world.boss.y, color: '#ff2e97' });
+    for (const f of world.fighters)
+      if (f.down)
+        targets.push({ x: f.player.x, y: f.player.y, color: PLAYER_COLORS[f.index] ?? '#fff' });
     const { ctx } = this;
     const halfW = this.w / 2;
     const halfH = this.h / 2;
