@@ -1,12 +1,11 @@
 import {
-  COSTUMES,
+  PLAYER_COLORS,
   STARTERS,
-  type BoostId,
+  costumeLook,
   type CostumeId,
   weaponStats,
   type Difficulty,
   type ForgeId,
-  type StatId,
   type WeaponId,
 } from './content';
 import {
@@ -21,7 +20,7 @@ import {
   type StickySave,
 } from './meta';
 import { StickyRenderer, type Quality } from './render';
-import { STEP, World, type Choice, type Treasure } from './world';
+import { REVIVE_TIME, STEP, World, type Choice, type Treasure } from './world';
 
 export type StickyPhase =
   | 'ready'
@@ -36,10 +35,26 @@ export type StickyPhase =
 /** Real seconds the slow-motion death lasts. */
 export const DEATH_TIME = 3;
 
-export interface StickyHud {
-  phase: StickyPhase;
+/** What the screen shows about one fighter. */
+export interface FighterHud {
   hp: number;
   maxHp: number;
+  /** Knocked out, waiting for the partner (co-op). */
+  down: boolean;
+  /** 0..1, how far along the partner is with helping them up. */
+  revive: number;
+  weapons: { id: WeaponId; level: number; cooldown: number }[];
+  /** 0..1, how charged the dash is. */
+  dash: number;
+  /** Hits the Guardian Barrier can block right now, and at most. */
+  barrier: number;
+  barrierMax: number;
+}
+
+export interface StickyHud {
+  phase: StickyPhase;
+  /** One entry when playing alone, two in co-op. */
+  fighters: FighterHud[];
   xp: number;
   xpNeeded: number;
   level: number;
@@ -47,18 +62,14 @@ export interface StickyHud {
   kills: number;
   /** Gold picked up this run. */
   gold: number;
-  weapons: { id: WeaponId; level: number; cooldown: number }[];
-  statLevels: Record<StatId, number>;
   choices: Choice[] | null;
+  /** Whose turn it is to pick a card (0 or 1). */
+  choosing: number;
   /** Every skill, upgrade, stat and booster on offer at this level-up (null otherwise). */
   allChoices: Choice[] | null;
-  /** Boosters taken this run. */
-  boosts: Record<BoostId, number>;
   treasure: Treasure | null;
   /** Boss health 0..1, or null when no boss is on the field. */
   boss: number | null;
-  /** 0..1, how charged the dash is. */
-  dash: number;
   save: StickySave;
   /** Gold banked at the end of the last run. */
   earned: number;
@@ -68,9 +79,6 @@ export interface StickyHud {
   revived: boolean;
   /** The mode of the run on screen (or the last one). */
   difficulty: Difficulty;
-  /** Hits the Guardian Barrier can block right now, and at most. */
-  barrier: number;
-  barrierMax: number;
   enemies: number;
   quality: Quality;
   /** What killed the fighter in the last run, e.g. "Slashed by a Samurai". */
@@ -79,6 +87,81 @@ export interface StickyHud {
 }
 
 const MAX_STEPS_PER_FRAME = 4;
+/** Co-op: screen pixels kept clear around the two fighters (more above, for the bars). */
+const EDGE_X = 150;
+const EDGE_Y = 240;
+
+/** An on-screen joystick: where the finger went down, and where it is now. */
+interface Stick {
+  id: number;
+  ox: number;
+  oy: number;
+  x: number;
+  y: number;
+}
+
+/** One player's joystick and the elements that show it. */
+class StickView {
+  touch: Stick | null = null;
+  private readonly ring = document.createElement('div');
+  private readonly knob = document.createElement('div');
+
+  constructor(parent: HTMLElement | null) {
+    this.ring.className = 'sticky-stick';
+    this.knob.className = 'sticky-knob';
+    this.ring.appendChild(this.knob);
+    parent?.appendChild(this.ring);
+  }
+
+  /** Shows it in a player's colour, or the usual look for null. */
+  tint(color: string | null) {
+    this.ring.style.borderColor = color ? `${color}aa` : '';
+    this.ring.style.background = color ? `${color}26` : '';
+    this.ring.style.boxShadow = color ? `0 0 24px ${color}66` : '';
+    this.knob.style.background = color ?? '';
+    this.knob.style.boxShadow = color ? `0 0 16px ${color}` : '';
+  }
+
+  press(id: number, x: number, y: number) {
+    this.touch = { id, ox: x, oy: y, x, y };
+    this.ring.style.display = 'block';
+    this.ring.style.transform = `translate(${x}px, ${y}px)`;
+    this.knob.style.transform = 'translate(0px, 0px)';
+  }
+
+  move(x: number, y: number) {
+    const t = this.touch;
+    if (!t) return;
+    t.x = x;
+    t.y = y;
+    const dx = x - t.ox;
+    const dy = y - t.oy;
+    const len = Math.hypot(dx, dy);
+    const k = len > 55 ? 55 / len : 1;
+    this.knob.style.transform = `translate(${dx * k}px, ${dy * k}px)`;
+  }
+
+  release() {
+    this.touch = null;
+    this.ring.style.display = 'none';
+  }
+
+  /** Which way it is pushed, up to 1 in length. */
+  direction(): { x: number; y: number } {
+    const t = this.touch;
+    if (!t) return { x: 0, y: 0 };
+    const dx = t.x - t.ox;
+    const dy = t.y - t.oy;
+    const len = Math.hypot(dx, dy);
+    if (len <= 6) return { x: 0, y: 0 };
+    const k = Math.min(1, len / 55) / len;
+    return { x: dx * k, y: dy * k };
+  }
+
+  remove() {
+    this.ring.remove();
+  }
+}
 
 export class StickyGame {
   private world: World;
@@ -90,6 +173,8 @@ export class StickyGame {
   private newBest = false;
   /** The run's gold, kills and time are already in the save. */
   private banked = false;
+  /** When a level-up card was last picked. */
+  private lastPick = 0;
   /** Real seconds into the slow-motion death. */
   private dyingT = 0;
   /** The player chose to quit without saving: nothing is banked on the way out. */
@@ -100,7 +185,9 @@ export class StickyGame {
   private time = 0;
   private camX = 0;
   private camY = 0;
+  /** The usual zoom for this screen, and the one in use: co-op pulls back to fit both. */
   private zoom = 1;
+  private viewZoom = 1;
   private w = 1;
   private h = 1;
   private lastHud = 0;
@@ -108,9 +195,7 @@ export class StickyGame {
   private slowFrames = 0;
   private fastFrames = 0;
   private readonly keys = new Set<string>();
-  private stick: { id: number; ox: number; oy: number; x: number; y: number } | null = null;
-  private readonly stickEl: HTMLDivElement;
-  private readonly knobEl: HTMLDivElement;
+  private readonly sticks: StickView[];
   private readonly resizeObserver: ResizeObserver;
 
   constructor(
@@ -121,16 +206,11 @@ export class StickyGame {
     if (!ctx) throw new Error('Canvas 2D is not available');
     this.ctx = ctx;
     this.renderer = new StickyRenderer(ctx);
-    this.renderer.costume = COSTUMES[this.save.costume];
+    this.dress();
     this.world = this.newWorld();
 
-    // On-screen joystick, shown wherever a finger (or mouse) goes down.
-    this.stickEl = document.createElement('div');
-    this.stickEl.className = 'sticky-stick';
-    this.knobEl = document.createElement('div');
-    this.knobEl.className = 'sticky-knob';
-    this.stickEl.appendChild(this.knobEl);
-    canvas.parentElement?.appendChild(this.stickEl);
+    // On-screen joysticks, shown wherever a finger (or mouse) goes down.
+    this.sticks = [new StickView(canvas.parentElement), new StickView(canvas.parentElement)];
 
     canvas.addEventListener('pointerdown', this.onPointerDown);
     canvas.addEventListener('pointermove', this.onPointerMove);
@@ -164,7 +244,7 @@ export class StickyGame {
     window.removeEventListener('blur', this.onBlur);
     window.removeEventListener('pagehide', this.onPageHide);
     document.removeEventListener('visibilitychange', this.onVisibility);
-    this.stickEl.remove();
+    for (const s of this.sticks) s.remove();
   }
 
   // ── Commands from the screen ───────────────────────────────────────────────
@@ -173,6 +253,9 @@ export class StickyGame {
     this.world = this.newWorld();
     this.camX = 0;
     this.camY = 0;
+    this.viewZoom = this.zoom;
+    for (const [i, s] of this.sticks.entries())
+      s.tint(this.world.coop ? (PLAYER_COLORS[i] ?? null) : null);
     this.acc = 0;
     this.earned = 0;
     this.newBest = false;
@@ -222,14 +305,22 @@ export class StickyGame {
   }
 
   choose(index: number) {
-    if (this.phase !== 'levelup') return;
+    if (this.phase !== 'levelup' || this.tooSoon()) return;
     this.world.choose(index);
     this.afterChoice();
   }
 
+  /** Co-op: a double tap on one player's card must not also pick for the other. */
+  private tooSoon() {
+    const now = performance.now();
+    if (this.world.coop && now - this.lastPick < 300) return true;
+    this.lastPick = now;
+    return false;
+  }
+
   /** Takes any skill from the full list instead of one of the three cards. */
   chooseAny(choice: Choice) {
-    if (this.phase !== 'levelup') return;
+    if (this.phase !== 'levelup' || this.tooSoon()) return;
     this.world.chooseAny(choice);
     this.afterChoice();
   }
@@ -240,8 +331,16 @@ export class StickyGame {
     this.afterChoice();
   }
 
-  dash() {
-    if (this.phase === 'playing') this.world.dash();
+  dash(player = 0) {
+    if (this.phase === 'playing') this.world.dash(player);
+  }
+
+  /** One fighter, or two on this device (only between runs). */
+  setPlayers(players: 1 | 2) {
+    if (this.inRun()) return;
+    this.save.players = players;
+    writeSave(this.save);
+    this.emit(true);
   }
 
   /** Picks the mode for the next run (only between runs). */
@@ -253,10 +352,11 @@ export class StickyGame {
   }
 
   /** Picks the melee weapon the next run starts with (only between runs). */
-  setStarter(id: WeaponId) {
+  setStarter(id: WeaponId, player = 0) {
     if (this.phase !== 'ready' && this.phase !== 'over') return;
     if (!STARTERS.includes(id)) return;
-    this.save.starter = id;
+    if (player === 1) this.save.starter2 = id;
+    else this.save.starter = id;
     writeSave(this.save);
     this.emit(true);
   }
@@ -270,10 +370,10 @@ export class StickyGame {
   }
 
   /** Puts on a costume, buying it first if it is new (only between runs). */
-  wear(id: CostumeId) {
+  wear(id: CostumeId, player = 0) {
     if (this.inRun()) return;
-    if (wearCostume(this.save, id)) {
-      this.renderer.costume = COSTUMES[this.save.costume];
+    if (wearCostume(this.save, id, player)) {
+      this.dress();
       writeSave(this.save);
       this.emit(true);
     }
@@ -298,6 +398,13 @@ export class StickyGame {
 
   // ── Internals ──────────────────────────────────────────────────────────────
 
+  private dress() {
+    this.renderer.costumes = [
+      costumeLook(this.save.costume, 0),
+      costumeLook(this.save.costume2, 1),
+    ];
+  }
+
   private newWorld() {
     const world = new World({
       seed: (Date.now() ^ Math.floor(Math.random() * 1e9)) >>> 0,
@@ -307,6 +414,7 @@ export class StickyGame {
       starter: this.save.starter,
       boosts: this.save.forge.aegis > 0 ? ['barrier'] : [],
       loadout: loadout(this.save),
+      partner: this.save.players === 2 ? { starter: this.save.starter2 } : undefined,
     });
     this.applyView(world);
     return world;
@@ -336,16 +444,13 @@ export class StickyGame {
     this.phase = 'dying';
     this.dyingT = 0;
     this.acc = 0;
-    this.stick = null;
-    this.keys.clear();
-    this.stickEl.style.display = 'none';
+    this.letGo();
   }
 
   private finishRun() {
     this.phase = 'over';
     this.bank();
-    this.stick = null;
-    this.stickEl.style.display = 'none';
+    this.letGo();
   }
 
   /** Gold the run pays out: what was picked up, plus time and kills; harder modes pay more. */
@@ -361,7 +466,7 @@ export class StickyGame {
     const w = this.world;
     this.earned = this.runValue();
     this.save.gold += this.earned;
-    const best = this.save.best[w.difficulty];
+    const best = (w.coop ? this.save.bestCoop : this.save.best)[w.difficulty];
     this.newBest = w.t > best.time;
     best.time = Math.max(best.time, w.t);
     best.kills = Math.max(best.kills, w.kills);
@@ -405,13 +510,19 @@ export class StickyGame {
       }
       if (this.dyingT >= DEATH_TIME) this.finishRun();
     }
+    // Alone the camera is on the fighter; in co-op it is between the two, pulled back to fit.
+    const c = this.world.centre();
+    let fx = c.x;
+    // The co-op bars are taller, so the two are framed a little lower on the screen.
+    let fy = c.y - 20 - (this.world.coop ? 35 / this.viewZoom : 0);
+    this.viewZoom += (this.wantedZoom() - this.viewZoom) * Math.min(1, dt * 4);
+    let zoom = this.viewZoom;
     const p = this.world.player;
-    let fx = p.x;
-    let fy = p.y - 20;
-    let zoom = this.zoom;
     const k = this.world.killer;
     if (this.phase === 'dying' || (this.phase === 'over' && k)) {
       // Death cam: frame the fighter and the killer together, and move in close.
+      fx = p.x;
+      fy = p.y - 20;
       if (k && Math.hypot(k.x - p.x, k.y - p.y) < 320) {
         fx = (p.x + k.x) / 2;
         fy = (p.y + k.y) / 2 - 20;
@@ -428,6 +539,23 @@ export class StickyGame {
     if (this.phase !== phaseBefore) this.emit(true);
     else if (now - this.lastHud > 100) this.emit(false);
   };
+
+  /** The furthest co-op may zoom out. */
+  private minZoom() {
+    return Math.min(this.zoom, Math.max(0.5, this.zoom * 0.7));
+  }
+
+  /** How far to zoom so that everyone who can still move is on screen. */
+  private wantedZoom() {
+    const up = this.world.fighters.filter((f) => !f.down).map((f) => f.player);
+    const [a, b] = up;
+    if (!a || !b) return this.zoom;
+    const fit = Math.min(
+      (this.w - EDGE_X) / Math.max(1, Math.abs(a.x - b.x)),
+      (this.h - EDGE_Y) / Math.max(1, Math.abs(a.y - b.y)),
+    );
+    return Math.max(this.minZoom(), Math.min(this.zoom, fit));
+  }
 
   /** Drops to a lighter look when frames run long, and comes back when there is room. */
   private trackPerformance(workMs: number, dt: number) {
@@ -458,12 +586,17 @@ export class StickyGame {
     this.canvas.height = Math.round(this.h * dpr);
     // Small screens zoom out a little so the horde is visible coming in.
     this.zoom = Math.max(0.62, Math.min(1.3, Math.min(this.w, this.h) / 640));
+    if (!this.world?.coop) this.viewZoom = this.zoom;
     this.renderer.resize(this.w, this.h, dpr);
     this.applyView(this.world);
   }
 
   private applyView(world: World) {
-    world.viewR = Math.hypot(this.w / 2 / this.zoom, this.h / 2 / this.zoom);
+    // Co-op can pull back, so the horde must appear beyond the widest view.
+    const zoom = world.coop ? this.minZoom() : this.zoom;
+    world.viewR = Math.hypot(this.w / 2 / zoom, this.h / 2 / zoom);
+    world.leashX = Math.max(180, (this.w - EDGE_X) / zoom);
+    world.leashY = Math.max(180, (this.h - EDGE_Y) / zoom);
     world.particleScale = this.renderer?.quality === 'low' ? 0.4 : 1;
   }
 
@@ -474,37 +607,41 @@ export class StickyGame {
     const boss = w.boss && !w.boss.dead ? Math.max(0, w.boss.hp / w.boss.maxHp) : null;
     this.onHud({
       phase: this.phase,
-      hp: Math.max(0, w.player.hp),
-      maxHp: w.stats.maxHp,
+      fighters: w.fighters.map((f) => ({
+        hp: Math.max(0, f.player.hp),
+        maxHp: f.stats.maxHp,
+        down: f.down,
+        revive: Math.min(1, f.reviveT / REVIVE_TIME),
+        weapons: f.weapons.map((x) => ({
+          id: x.id,
+          level: x.level,
+          cooldown: weaponStats(x.id, x.level).cooldown,
+        })),
+        dash: 1 - f.player.dashCd / 2.2,
+        barrier: f.player.barrier,
+        barrierMax: f.stats.barrier,
+      })),
       xp: w.xp,
       xpNeeded: w.xpNeeded,
       level: w.level,
       time: w.t,
       kills: w.kills,
       gold: w.gold,
-      weapons: w.weapons.map((x) => ({
-        id: x.id,
-        level: x.level,
-        cooldown: weaponStats(x.id, x.level).cooldown,
-      })),
-      statLevels: { ...w.statLevels },
       choices: w.choices,
+      choosing: w.choosing,
       allChoices: this.phase === 'levelup' && w.choices ? w.allChoices() : null,
-      boosts: { ...w.boostLevels },
       treasure: w.treasure,
       boss,
-      dash: 1 - w.player.dashCd / 2.2,
       save: {
         ...this.save,
         forge: { ...this.save.forge },
         best: structuredClone(this.save.best),
+        bestCoop: structuredClone(this.save.bestCoop),
         costumes: [...this.save.costumes],
         armory: { ...this.save.armory },
         benched: [...this.save.benched],
       },
       difficulty: w.difficulty,
-      barrier: w.player.barrier,
-      barrierMax: w.stats.barrier,
       earned: this.earned,
       runValue: this.banked ? this.earned : this.runValue(),
       newBest: this.newBest,
@@ -518,32 +655,44 @@ export class StickyGame {
 
   // ── Input ──────────────────────────────────────────────────────────────────
 
+  /** Alone, WASD and the arrows both steer; in co-op the arrows are player 2's. */
   private readInput() {
-    let x = 0;
-    let y = 0;
-    if (this.keys.has('a') || this.keys.has('arrowleft')) x -= 1;
-    if (this.keys.has('d') || this.keys.has('arrowright')) x += 1;
-    if (this.keys.has('w') || this.keys.has('arrowup')) y -= 1;
-    if (this.keys.has('s') || this.keys.has('arrowdown')) y += 1;
-    if (this.stick) {
-      const dx = this.stick.x - this.stick.ox;
-      const dy = this.stick.y - this.stick.oy;
-      const len = Math.hypot(dx, dy);
-      if (len > 6) {
-        const k = Math.min(1, len / 55) / len;
-        x += dx * k;
-        y += dy * k;
-      }
+    const axis = (minus: string[], plus: string[]) =>
+      Number(plus.some((k) => this.keys.has(k))) - Number(minus.some((k) => this.keys.has(k)));
+    const { coop, fighters } = this.world;
+    for (const { index, player } of fighters) {
+      const wasd = !coop || index === 0;
+      const arrows = !coop || index === 1;
+      const pick = (letter: string, arrow: string) => [
+        ...(wasd ? [letter] : []),
+        ...(arrows ? [arrow] : []),
+      ];
+      const stick = this.sticks[index]!.direction();
+      player.moveX = axis(pick('a', 'arrowleft'), pick('d', 'arrowright')) + stick.x;
+      player.moveY = axis(pick('w', 'arrowup'), pick('s', 'arrowdown')) + stick.y;
     }
-    this.world.player.moveX = x;
-    this.world.player.moveY = y;
+  }
+
+  /** Lets go of every key and joystick. */
+  private letGo() {
+    this.keys.clear();
+    for (const s of this.sticks) s.release();
   }
 
   /** The mouse buttons held at the last pointer event, to spot a right button going down. */
   private mouseButtons = 0;
 
+  private localPoint(e: PointerEvent) {
+    const rect = this.canvas.getBoundingClientRect();
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  }
+
   private readonly onPointerDown = (e: PointerEvent) => {
     if (this.phase !== 'playing') return;
+    const { x, y } = this.localPoint(e);
+    // In co-op each half of a touch screen is one player's; a mouse is always player 1's.
+    const player = this.world.coop && e.pointerType !== 'mouse' && x >= this.w / 2 ? 1 : 0;
+    const stick = this.sticks[player]!;
     // Dash: a second finger on a touch screen, or the right mouse button (alone or with left).
     if (e.pointerType === 'mouse') {
       const pressedRight = (e.buttons & 2) !== 0 && (this.mouseButtons & 2) === 0;
@@ -552,19 +701,13 @@ export class StickyGame {
         this.world.dash();
         if (e.button === 2) return;
       }
-    } else if (this.stick && e.pointerId !== this.stick.id) {
-      this.world.dash();
+    } else if (stick.touch && e.pointerId !== stick.touch.id) {
+      this.world.dash(player);
       return;
     }
-    if (this.stick) return;
+    if (stick.touch) return;
     this.canvas.setPointerCapture(e.pointerId);
-    const rect = this.canvas.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-    this.stick = { id: e.pointerId, ox: x, oy: y, x, y };
-    this.stickEl.style.display = 'block';
-    this.stickEl.style.transform = `translate(${x}px, ${y}px)`;
-    this.knobEl.style.transform = 'translate(0px, 0px)';
+    stick.press(e.pointerId, x, y);
   };
 
   private readonly onPointerMove = (e: PointerEvent) => {
@@ -574,35 +717,32 @@ export class StickyGame {
         this.world.dash();
       this.mouseButtons = e.buttons;
     }
-    if (!this.stick || e.pointerId !== this.stick.id) return;
-    const rect = this.canvas.getBoundingClientRect();
-    this.stick.x = e.clientX - rect.left;
-    this.stick.y = e.clientY - rect.top;
-    const dx = this.stick.x - this.stick.ox;
-    const dy = this.stick.y - this.stick.oy;
-    const len = Math.hypot(dx, dy);
-    const k = len > 55 ? 55 / len : 1;
-    this.knobEl.style.transform = `translate(${dx * k}px, ${dy * k}px)`;
+    const { x, y } = this.localPoint(e);
+    this.sticks.find((s) => s.touch?.id === e.pointerId)?.move(x, y);
   };
 
   private readonly onPointerUp = (e: PointerEvent) => {
     if (e.pointerType === 'mouse') this.mouseButtons = e.buttons;
-    if (!this.stick || e.pointerId !== this.stick.id) return;
-    this.stick = null;
-    this.stickEl.style.display = 'none';
+    this.sticks.find((s) => s.touch?.id === e.pointerId)?.release();
   };
 
   /** Right-click dashes, so the browser's menu must not open over the arena. */
   private readonly onContextMenu = (e: Event) => e.preventDefault();
+
+  /** Which player a key dashes for, or null. Player 2 has Enter and the right Shift. */
+  private dashKey(e: KeyboardEvent): number | null {
+    if (this.world.coop && (e.key === 'Enter' || e.code === 'ShiftRight')) return 1;
+    return e.key === ' ' || e.key === 'Shift' ? 0 : null;
+  }
 
   private readonly onKeyDown = (e: KeyboardEvent) => {
     const k = e.key.toLowerCase();
     if (['w', 'a', 's', 'd', 'arrowleft', 'arrowright', 'arrowup', 'arrowdown'].includes(k)) {
       if (this.phase === 'playing') e.preventDefault();
       this.keys.add(k);
-    } else if ((k === ' ' || k === 'shift') && this.phase === 'playing') {
+    } else if (this.dashKey(e) !== null && this.phase === 'playing') {
       e.preventDefault();
-      this.world.dash();
+      this.world.dash(this.dashKey(e)!);
     } else if (k === 'escape' || k === 'p') {
       this.togglePause();
     }
@@ -612,11 +752,7 @@ export class StickyGame {
     this.keys.delete(e.key.toLowerCase());
   };
 
-  private readonly onBlur = () => {
-    this.keys.clear();
-    this.stick = null;
-    this.stickEl.style.display = 'none';
-  };
+  private readonly onBlur = () => this.letGo();
 
   private readonly onVisibility = () => {
     if (document.hidden && this.phase === 'playing') this.togglePause();

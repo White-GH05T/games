@@ -22,7 +22,9 @@ The home page's **My games** panel lists every game in this collection. Besides 
 - **Sticky Fight** — an endless survival brawler: one stick fighter against an ever-growing
   horde. Weapons attack on their own; level up with energy, open treasure chests for
   ancient, modern, magic and supernatural weapons, and spend gold in the Forge on
-  permanent upgrades. WASD / arrow keys or touch drag to move, Space to dash.
+  permanent upgrades. WASD / arrow keys or touch drag to move, Space to dash. Two can
+  play on one device: WASD + Space and arrow keys + Enter, or half of a touch screen each.
+  Each has their own skills, and a fallen partner can be helped back up.
 - **Nova Strike** — a 3D space shooter with endless levels. Each level is a run of enemy
   waves and a mothership boss in a new sector of space. Power-ups stack without limit, and
   coins buy five starfighters (each with its own ability), five weapons with unlimited

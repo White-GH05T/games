@@ -12,12 +12,14 @@ import {
   FORGE,
   FORGE_IDS,
   MAX_WEAPON_LEVEL,
+  PLAYER_COLORS,
   RARITIES,
   RARITY_INFO,
   SKILL_TAG_INFO,
   STARTERS,
   STAT_BOOSTS,
   WEAPONS,
+  costumeLook,
   forgeCost,
   weaponStats,
   type Difficulty,
@@ -25,7 +27,7 @@ import {
   type SkillTag,
   type WeaponId,
 } from '../../arcade/sticky/content';
-import { StickyGame, type StickyHud } from '../../arcade/sticky/StickyGame';
+import { StickyGame, type FighterHud, type StickyHud } from '../../arcade/sticky/StickyGame';
 import { StickyRenderer } from '../../arcade/sticky/render';
 import type { Choice } from '../../arcade/sticky/world';
 import {
@@ -47,6 +49,8 @@ import {
   Timer,
   Trophy,
   Hammer,
+  User,
+  Users,
 } from 'lucide-react';
 import { useApp } from '../../state/appStore';
 import { GameLogo } from '../components/GameLogo';
@@ -484,7 +488,7 @@ function Armory({
 }
 
 /** A costume on a little animated fighter, drawn with the game's own renderer. */
-function CostumePreview({ id, held }: { id: CostumeId; held: WeaponId }) {
+function CostumePreview({ id, held, player }: { id: CostumeId; held: WeaponId; player: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const canvas = ref.current;
@@ -501,23 +505,31 @@ function CostumePreview({ id, held }: { id: CostumeId; held: WeaponId }) {
     let raf = 0;
     const start = performance.now();
     const draw = (now: number) => {
-      r.drawPortrait(COSTUMES[id], held, (now - start) / 1000);
+      r.drawPortrait(costumeLook(id, player), held, (now - start) / 1000);
       if (!reduce) raf = requestAnimationFrame(draw);
     };
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);
-  }, [id, held]);
+  }, [id, held, player]);
   return <canvas ref={ref} className="h-[76px] w-16" aria-hidden="true" />;
 }
 
 /** Costumes for the fighter: buy once, wear any time. */
-function Wardrobe({ hud, onWear }: { hud: StickyHud; onWear: (id: CostumeId) => void }) {
+function Wardrobe({
+  hud,
+  who,
+  onWear,
+}: {
+  hud: StickyHud;
+  who: number;
+  onWear: (id: CostumeId) => void;
+}) {
   return (
     <div className="grid w-full grid-cols-3 gap-1.5 sm:grid-cols-5">
       {COSTUME_IDS.map((id) => {
         const def = COSTUMES[id];
         const owned = hud.save.costumes.includes(id);
-        const wearing = hud.save.costume === id;
+        const wearing = (who === 1 ? hud.save.costume2 : hud.save.costume) === id;
         const afford = hud.save.gold >= def.cost;
         const color = RARITY_INFO[def.rarity].color;
         return (
@@ -536,7 +548,11 @@ function Wardrobe({ hud, onWear }: { hud: StickyHud; onWear: (id: CostumeId) => 
             }}
             data-testid="sticky-costume"
           >
-            <CostumePreview id={id} held={hud.save.starter} />
+            <CostumePreview
+              id={id}
+              held={who === 1 ? hud.save.starter2 : hud.save.starter}
+              player={who}
+            />
             <span className="text-center text-[11px] leading-tight font-extrabold text-white">
               {def.name}
             </span>
@@ -565,7 +581,17 @@ function Wardrobe({ hud, onWear }: { hud: StickyHud; onWear: (id: CostumeId) => 
 type ShopTab = 'forge' | 'armory' | 'wardrobe';
 
 /** Where gold is spent between runs: Forge upgrades, Armory skills and Wardrobe costumes. */
-function Shop({ hud, game }: { hud: StickyHud; game: () => StickyGame | null }) {
+function Shop({
+  hud,
+  game,
+  who,
+  onWho,
+}: {
+  hud: StickyHud;
+  game: () => StickyGame | null;
+  who: number;
+  onWho: (who: number) => void;
+}) {
   const forgeDone = FORGE_IDS.every((id) => hud.save.forge[id] >= FORGE[id].max);
   const [tab, setTab] = useState<ShopTab>(forgeDone ? 'armory' : 'forge');
   const tabs: { id: ShopTab; label: string; icon: typeof Swords }[] = [
@@ -607,7 +633,16 @@ function Shop({ hud, game }: { hud: StickyHud; game: () => StickyGame | null }) 
           onToggle={(id) => game()?.toggleSkill(id)}
         />
       ) : null}
-      {tab === 'wardrobe' ? <Wardrobe hud={hud} onWear={(id) => game()?.wear(id)} /> : null}
+      {tab === 'wardrobe' ? (
+        <>
+          {hud.save.players === 2 ? (
+            <div className="mb-2 flex justify-center">
+              <WhoTabs who={who} onWho={onWho} label="Dressing" />
+            </div>
+          ) : null}
+          <Wardrobe hud={hud} who={who} onWear={(id) => game()?.wear(id, who)} />
+        </>
+      ) : null}
     </div>
   );
 }
@@ -623,7 +658,8 @@ const MODE_ICONS: Record<Difficulty, typeof Swords> = {
 function ModePicker({ hud, onPick }: { hud: StickyHud; onPick: (d: Difficulty) => void }) {
   const picked = hud.save.difficulty;
   const info = DIFFICULTY_INFO[picked];
-  const best = hud.save.best[picked];
+  const coop = hud.save.players === 2;
+  const best = (coop ? hud.save.bestCoop : hud.save.best)[picked];
   return (
     <div className="w-full" data-testid="sticky-modes">
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="group" aria-label="Mode">
@@ -660,18 +696,106 @@ function ModePicker({ hud, onPick }: { hud: StickyHud; onPick: (d: Difficulty) =
         </span>{' '}
         {info.blurb} Enemies have ×{info.enemyHp} health and hit ×{info.enemyDamage} as hard; you
         bank ×{info.gold} gold.
-        {best.time > 0 ? ` Best here: ${formatTime(best.time)} · ${best.kills} kills.` : ''}
+        {best.time > 0
+          ? ` Best ${coop ? 'together' : 'here'}: ${formatTime(best.time)} · ${best.kills} kills.`
+          : ''}
       </p>
     </div>
   );
 }
 
+/** One fighter, or two sharing this device. */
+function PlayersPicker({ hud, onPick }: { hud: StickyHud; onPick: (n: 1 | 2) => void }) {
+  const options = [
+    { n: 1 as const, label: '1 Player', icon: User },
+    { n: 2 as const, label: '2 Players', icon: Users },
+  ];
+  return (
+    <div
+      className="flex rounded-full bg-black/40 p-1"
+      role="group"
+      aria-label="Players"
+      data-testid="sticky-players"
+    >
+      {options.map(({ n, label, icon: Icon }) => {
+        const on = hud.save.players === n;
+        return (
+          <button
+            key={n}
+            type="button"
+            aria-pressed={on}
+            onClick={() => onPick(n)}
+            className={`flex items-center gap-1.5 rounded-full px-4 py-1.5 text-sm font-black transition-colors ${on ? 'bg-[#ffd84d] text-[#3a2400]' : 'text-white/70 hover:text-white'}`}
+          >
+            <Icon className="h-4 w-4" aria-hidden="true" />
+            {label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** A small "P1" / "P2" badge in the player's colour. */
+function PlayerBadge({ player }: { player: number }) {
+  return (
+    <span
+      className="shrink-0 rounded-full px-1.5 text-[11px] leading-4 font-black text-black"
+      style={{ background: PLAYER_COLORS[player] }}
+    >
+      P{player + 1}
+    </span>
+  );
+}
+
+/** Co-op: which player the weapon and costume choices are for. */
+function WhoTabs({
+  who,
+  onWho,
+  label,
+}: {
+  who: number;
+  onWho: (who: number) => void;
+  label: string;
+}) {
+  return (
+    <div className="flex gap-1 rounded-full bg-black/40 p-0.5" role="group" aria-label={label}>
+      {PLAYER_COLORS.map((color, i) => (
+        <button
+          key={color}
+          type="button"
+          aria-pressed={who === i}
+          onClick={() => onWho(i)}
+          className="rounded-full px-3 py-0.5 text-xs font-black transition-colors"
+          style={who === i ? { background: color, color: '#000' } : { color }}
+        >
+          Player {i + 1}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /** Pick the melee weapon to start each run with. */
-function StarterPicker({ hud, onPick }: { hud: StickyHud; onPick: (id: WeaponId) => void }) {
+function StarterPicker({
+  hud,
+  who,
+  onWho,
+  onPick,
+}: {
+  hud: StickyHud;
+  who: number;
+  onWho: (who: number) => void;
+  onPick: (id: WeaponId) => void;
+}) {
+  const picked = who === 1 ? hud.save.starter2 : hud.save.starter;
   return (
     <div className="w-full" data-testid="sticky-starters">
-      <div className="mb-1.5 text-[11px] font-bold tracking-wide text-white/60 uppercase">
+      <div className="mb-1.5 flex items-center justify-center gap-2 text-[11px] font-bold tracking-wide text-white/60 uppercase">
         Starting weapon
+        {hud.save.players === 2 ? (
+          <WhoTabs who={who} onWho={onWho} label="Starting weapon for" />
+        ) : null}
       </div>
       <div
         className="grid grid-cols-4 gap-1.5 sm:grid-cols-7"
@@ -680,7 +804,7 @@ function StarterPicker({ hud, onPick }: { hud: StickyHud; onPick: (id: WeaponId)
       >
         {STARTERS.map((id) => {
           const w = WEAPONS[id];
-          const on = hud.save.starter === id;
+          const on = picked === id;
           const color = RARITY_INFO[w.rarity].color;
           return (
             <button
@@ -704,6 +828,138 @@ function StarterPicker({ hud, onPick }: { hud: StickyHud; onPick: (id: WeaponId)
         })}
       </div>
     </div>
+  );
+}
+
+/** The skills a fighter has, with their levels; `small` shows the level as a number. */
+function SkillChips({ weapons, small }: { weapons: FighterHud['weapons']; small?: boolean }) {
+  // Half a screen has room for a couple of rows; the rest are counted.
+  const shown = small && weapons.length > 10 ? weapons.slice(0, 9) : weapons;
+  return (
+    <div className="flex flex-wrap gap-1">
+      {shown.map((w) => {
+        const color = CATEGORY_INFO[WEAPONS[w.id].category].color;
+        const rarity = RARITY_INFO[WEAPONS[w.id].rarity].color;
+        return (
+          <div
+            key={w.id}
+            className={`flex items-center rounded-lg border border-white/20 bg-black/45 py-0.5 backdrop-blur ${small ? 'gap-0.5 px-1' : 'gap-1 px-1.5'}`}
+            title={WEAPONS[w.id].name}
+            style={{ borderColor: `${rarity}aa`, boxShadow: `0 0 10px ${rarity}55` }}
+          >
+            <GameIcon
+              name={WEAPONS[w.id].icon}
+              className="h-3.5 w-3.5 text-white"
+              style={{ color }}
+            />
+            {small ? (
+              <span className="text-[10px] leading-none font-black text-white">{w.level}</span>
+            ) : (
+              <span className="flex gap-px">
+                {Array.from({ length: MAX_WEAPON_LEVEL }, (_, i) => (
+                  <span
+                    key={i}
+                    className="h-2.5 w-1 rounded-sm"
+                    style={{ background: i < w.level ? color : 'rgba(255,255,255,0.18)' }}
+                  />
+                ))}
+              </span>
+            )}
+          </div>
+        );
+      })}
+      {shown.length < weapons.length ? (
+        <span className="rounded-lg bg-black/45 px-1.5 py-0.5 text-[10px] font-black text-white/80">
+          +{weapons.length - shown.length}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+function BarrierPill({ f }: { f: FighterHud }) {
+  if (f.barrierMax <= 0) return null;
+  return (
+    <Pill testId="sticky-barrier">
+      <ShieldPlus
+        className={`h-4 w-4 ${f.barrier > 0 ? 'text-[#7fe9ff]' : 'text-white/30'}`}
+        aria-label="Barrier"
+      />
+      {f.barrier}/{f.barrierMax}
+    </Pill>
+  );
+}
+
+/** Co-op: one player's half of the top bar. */
+function FighterPanel({ f, player }: { f: FighterHud; player: number }) {
+  return (
+    <div className="flex min-w-0 flex-1 flex-col gap-1">
+      <div className="flex items-center gap-1.5">
+        <PlayerBadge player={player} />
+        <div className="min-w-0 flex-1">
+          <Bar
+            value={f.down ? f.revive : f.hp}
+            max={f.down ? 1 : f.maxHp}
+            from={f.down ? '#2fbf71' : (PLAYER_COLORS[player] ?? '#ff3b6b')}
+            to={f.down ? '#7dffb2' : player === 0 ? '#ff9ccb' : '#a8e2ff'}
+            label={
+              f.down ? (
+                'DOWN: STAND CLOSE TO HELP'
+              ) : (
+                <>
+                  <Heart className="h-3 w-3 fill-current" aria-hidden="true" />
+                  {Math.ceil(f.hp)} / {Math.round(f.maxHp)}
+                </>
+              )
+            }
+            testId={player === 0 ? 'sticky-hp' : 'sticky-hp-2'}
+          />
+        </div>
+        {f.barrierMax > 0 ? (
+          <span className="flex items-center gap-0.5 text-[11px] font-black text-white">
+            <ShieldPlus
+              className={`h-3.5 w-3.5 ${f.barrier > 0 ? 'text-[#7fe9ff]' : 'text-white/30'}`}
+              aria-label="Barrier"
+            />
+            {f.barrier}
+          </span>
+        ) : null}
+      </div>
+      <SkillChips weapons={f.weapons} small />
+    </div>
+  );
+}
+
+function DashButton({
+  f,
+  color,
+  label,
+  side,
+  onDash,
+}: {
+  f: FighterHud;
+  color: string;
+  label: string;
+  side: 'left-4' | 'right-4';
+  onDash: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onPointerDown={(e) => {
+        e.stopPropagation();
+        onDash();
+      }}
+      aria-label={label}
+      className={`absolute ${side} z-10 grid h-20 w-20 place-items-center rounded-full border-4 border-white/40 font-display text-sm font-extrabold text-white uppercase sm:h-16 sm:w-16`}
+      style={{
+        bottom: 'calc(env(safe-area-inset-bottom) + 1.5rem)',
+        background: `conic-gradient(${color} ${f.dash * 360}deg, rgba(0,0,0,0.45) 0deg)`,
+        opacity: f.down ? 0.3 : f.dash >= 1 ? 1 : 0.7,
+      }}
+    >
+      <span className="grid h-full w-full place-items-center rounded-full bg-black/70">Dash</span>
+    </button>
   );
 }
 
@@ -819,6 +1075,8 @@ export default function StickyScreen() {
   const [quitAsk, setQuitAsk] = useState<{ resume: boolean } | null>(null);
   /** The level-up screen shows every skill instead of three cards. */
   const [showAll, setShowAll] = useState(false);
+  /** Co-op: whose weapon and costume the menu is choosing. */
+  const [whoPicked, setWho] = useState(0);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -844,6 +1102,10 @@ export default function StickyScreen() {
   }, [hud]);
 
   const game = () => gameRef.current;
+  /** The only fighter, when playing alone. */
+  const solo = hud?.fighters.length === 1 ? hud.fighters[0] : undefined;
+  const pair = hud?.save.players === 2;
+  const who = pair ? whoPicked : 0;
   const inRun = hud && hud.phase !== 'ready' && hud.phase !== 'over' && hud.phase !== 'dying';
 
   const askQuit = () => {
@@ -866,7 +1128,7 @@ export default function StickyScreen() {
           ref={canvasRef}
           tabIndex={0}
           className="block h-full w-full touch-none outline-none"
-          aria-label="Sticky Fight arena. Move with WASD or the arrow keys, or drag anywhere on touch screens. Space dashes. Your weapons attack on their own."
+          aria-label="Sticky Fight arena. Move with WASD or the arrow keys, or drag anywhere on touch screens. Space dashes. With two players, player 1 has WASD and Space, player 2 has the arrow keys and Enter, and on touch screens each has half of the screen. Your weapons attack on their own."
           data-testid="sticky-canvas"
         />
       </div>
@@ -912,15 +1174,7 @@ export default function StickyScreen() {
                 {formatTime(hud.time)}
               </Pill>
             </div>
-            {hud.barrierMax > 0 ? (
-              <Pill testId="sticky-barrier">
-                <ShieldPlus
-                  className={`h-4 w-4 ${hud.barrier > 0 ? 'text-[#7fe9ff]' : 'text-white/30'}`}
-                  aria-label="Barrier"
-                />
-                {hud.barrier}/{hud.barrierMax}
-              </Pill>
-            ) : null}
+            {solo ? <BarrierPill f={solo} /> : null}
             <Pill testId="sticky-kills">
               <Skull className="h-4 w-4" aria-label="Kills" />
               {hud.kills}
@@ -930,19 +1184,21 @@ export default function StickyScreen() {
               {hud.gold}
             </Pill>
           </div>
-          <Bar
-            value={hud.hp}
-            max={hud.maxHp}
-            from="#ff3b6b"
-            to="#ff8fb0"
-            label={
-              <>
-                <Heart className="h-3 w-3 fill-current" aria-hidden="true" />
-                {Math.ceil(hud.hp)} / {Math.round(hud.maxHp)}
-              </>
-            }
-            testId="sticky-hp"
-          />
+          {solo ? (
+            <Bar
+              value={solo.hp}
+              max={solo.maxHp}
+              from="#ff3b6b"
+              to="#ff8fb0"
+              label={
+                <>
+                  <Heart className="h-3 w-3 fill-current" aria-hidden="true" />
+                  {Math.ceil(solo.hp)} / {Math.round(solo.maxHp)}
+                </>
+              }
+              testId="sticky-hp"
+            />
+          ) : null}
           <Bar
             value={hud.xp}
             max={hud.xpNeeded}
@@ -951,39 +1207,15 @@ export default function StickyScreen() {
             label={`LEVEL ${hud.level}`}
             testId="sticky-level"
           />
-          <div className="flex flex-wrap gap-1">
-            {hud.weapons.map((w) => (
-              <div
-                key={w.id}
-                className="flex items-center gap-1 rounded-lg border border-white/20 bg-black/45 px-1.5 py-0.5 backdrop-blur"
-                title={WEAPONS[w.id].name}
-                style={{
-                  borderColor: `${RARITY_INFO[WEAPONS[w.id].rarity].color}aa`,
-                  boxShadow: `0 0 10px ${RARITY_INFO[WEAPONS[w.id].rarity].color}55`,
-                }}
-              >
-                <GameIcon
-                  name={WEAPONS[w.id].icon}
-                  className="h-3.5 w-3.5 text-white"
-                  style={{ color: CATEGORY_INFO[WEAPONS[w.id].category].color }}
-                />
-                <span className="flex gap-px">
-                  {Array.from({ length: MAX_WEAPON_LEVEL }, (_, i) => (
-                    <span
-                      key={i}
-                      className="h-2.5 w-1 rounded-sm"
-                      style={{
-                        background:
-                          i < w.level
-                            ? CATEGORY_INFO[WEAPONS[w.id].category].color
-                            : 'rgba(255,255,255,0.18)',
-                      }}
-                    />
-                  ))}
-                </span>
-              </div>
-            ))}
-          </div>
+          {solo ? (
+            <SkillChips weapons={solo.weapons} />
+          ) : (
+            <div className="flex gap-3">
+              {hud.fighters.map((f, i) => (
+                <FighterPanel key={i} f={f} player={i} />
+              ))}
+            </div>
+          )}
           {hud.boss !== null ? (
             <div className="mx-auto w-full max-w-md">
               <Bar
@@ -1003,26 +1235,28 @@ export default function StickyScreen() {
         </div>
       ) : null}
 
-      {hud?.phase === 'playing' ? (
-        <button
-          type="button"
-          onPointerDown={(e) => {
-            e.stopPropagation();
-            game()?.dash();
-          }}
-          aria-label="Dash"
-          className="absolute right-4 z-10 grid h-20 w-20 place-items-center rounded-full border-4 border-white/40 font-display text-sm font-extrabold text-white uppercase sm:h-16 sm:w-16"
-          style={{
-            bottom: 'calc(env(safe-area-inset-bottom) + 1.5rem)',
-            background: `conic-gradient(#5fe8ff ${hud.dash * 360}deg, rgba(0,0,0,0.45) 0deg)`,
-            opacity: hud.dash >= 1 ? 1 : 0.7,
-          }}
-        >
-          <span className="grid h-full w-full place-items-center rounded-full bg-black/70">
-            Dash
-          </span>
-        </button>
+      {hud?.phase === 'playing' && solo ? (
+        <DashButton
+          f={solo}
+          color="#5fe8ff"
+          label="Dash"
+          side="right-4"
+          onDash={() => game()?.dash()}
+        />
       ) : null}
+      {/* On a keyboard both players have dash keys, so co-op shows buttons on touch only. */}
+      {hud?.phase === 'playing' && !solo && touch
+        ? hud.fighters.map((f, i) => (
+            <DashButton
+              key={i}
+              f={f}
+              color={PLAYER_COLORS[i] ?? '#5fe8ff'}
+              label={`Player ${i + 1} dash`}
+              side={i === 0 ? 'left-4' : 'right-4'}
+              onDash={() => game()?.dash(i)}
+            />
+          ))
+        : null}
 
       {hud?.phase === 'dying' ? (
         <div
@@ -1054,18 +1288,51 @@ export default function StickyScreen() {
             Sticky Fight
           </h1>
           <p className="max-w-md text-sm text-white/80">
-            One stick fighter against an endless horde. Your weapons strike on their own — keep
+            Fight an endless horde, alone or with a friend. Your weapons strike on their own — keep
             moving, grab glowing energy to level up, and crack open treasure chests for ancient
             blades, modern guns, magic and supernatural powers. No time limit: how long can you
             last?
           </p>
+          <PlayersPicker hud={hud} onPick={(n) => game()?.setPlayers(n)} />
           <ModePicker hud={hud} onPick={(d) => game()?.setDifficulty(d)} />
-          <StarterPicker hud={hud} onPick={(id) => game()?.setStarter(id)} />
+          <StarterPicker
+            hud={hud}
+            who={who}
+            onWho={setWho}
+            onPick={(id) => game()?.setStarter(id, who)}
+          />
           <GlowButton onClick={() => game()?.start()} label="Start fighting" autoFocus={!touch}>
             <Swords className="h-5 w-5" aria-hidden="true" />
             Fight!
           </GlowButton>
-          <p className="text-xs text-white/60">
+          {pair ? (
+            <div
+              className="grid w-full gap-1.5 text-left text-xs text-white/75 sm:grid-cols-2"
+              data-testid="sticky-coop-help"
+            >
+              {(touch
+                ? [
+                    'Left half of the screen: drag to move, tap with a second finger to dash',
+                    'Right half of the screen: drag to move, tap with a second finger to dash',
+                  ]
+                : [
+                    'WASD or a mouse drag to move, Space to dash',
+                    'Arrow keys to move, Enter or right Shift to dash',
+                  ]
+              ).map((text, i) => (
+                <div key={i} className="flex items-center gap-2 rounded-xl bg-white/5 px-2.5 py-2">
+                  <PlayerBadge player={i} />
+                  {text}
+                </div>
+              ))}
+              <p className="text-center text-white/60 sm:col-span-2">
+                Bigger, tougher hordes for two. If your partner falls, stand by them for a moment to
+                get them back up. The fight ends when you are both down.
+                {touch ? ' Turn your phone sideways for more room.' : ''}
+              </p>
+            </div>
+          ) : null}
+          <p className={`text-xs text-white/60 ${pair ? 'hidden' : ''}`}>
             {touch
               ? 'Drag anywhere to move. Tap with a second finger (or the Dash button) to dash.'
               : 'Move with WASD, arrows or a mouse drag · Space or right-click to dash · Esc to pause'}
@@ -1090,7 +1357,7 @@ export default function StickyScreen() {
               </span>
             ))}
           </div>
-          <Shop hud={hud} game={game} />
+          <Shop hud={hud} game={game} who={who} onWho={setWho} />
           <button
             type="button"
             className="text-sm text-white/60 underline"
@@ -1186,6 +1453,15 @@ export default function StickyScreen() {
       {hud?.phase === 'levelup' && hud.choices ? (
         <Overlay>
           <h2 className="sticky-title font-display text-4xl font-black sm:text-5xl">Level up!</h2>
+          {solo ? null : (
+            <div
+              className="-my-1 rounded-full px-5 py-1 font-display text-lg font-black text-black"
+              style={{ background: PLAYER_COLORS[hud.choosing] }}
+              data-testid="sticky-choosing"
+            >
+              Player {hud.choosing + 1}, your pick
+            </div>
+          )}
           <p className="-mt-2 text-sm text-white/70">
             {showAll ? 'Pick any skill you want' : 'Choose one power-up'}
           </p>
@@ -1199,6 +1475,7 @@ export default function StickyScreen() {
           </button>
           {showAll && hud.allChoices ? (
             <AllSkills
+              key={hud.choosing}
               choices={hud.allChoices}
               onPick={(c) => {
                 game()?.chooseAny(c);
@@ -1290,6 +1567,7 @@ export default function StickyScreen() {
                   <span className="flex flex-col">
                     <span className="flex flex-wrap items-center gap-1.5">
                       <RarityBadge rarity={v.rarity} />
+                      {solo ? null : <PlayerBadge player={hud.treasure!.owners[i]!} />}
                       <span className="font-display font-extrabold text-white">{v.title}</span>
                       {v.tags.map((t) => (
                         <TagChip key={t} tag={t} />
@@ -1320,7 +1598,7 @@ export default function StickyScreen() {
             />
           ) : null}
           <h2 className="font-display text-4xl font-black text-white">
-            {hud.newBest ? 'New record!' : 'You fell!'}
+            {hud.newBest ? 'New record!' : solo ? 'You fell!' : 'You both fell!'}
           </h2>
           {hud.killer ? (
             <p
@@ -1354,12 +1632,18 @@ export default function StickyScreen() {
             </span>{' '}
             · gold ×{DIFFICULTY_INFO[hud.difficulty].gold}
           </p>
+          <PlayersPicker hud={hud} onPick={(n) => game()?.setPlayers(n)} />
           <ModePicker hud={hud} onPick={(d) => game()?.setDifficulty(d)} />
-          <StarterPicker hud={hud} onPick={(id) => game()?.setStarter(id)} />
+          <StarterPicker
+            hud={hud}
+            who={who}
+            onWho={setWho}
+            onPick={(id) => game()?.setStarter(id, who)}
+          />
           <GlowButton onClick={() => game()?.start()} autoFocus={!touch}>
             Fight again
           </GlowButton>
-          <Shop hud={hud} game={game} />
+          <Shop hud={hud} game={game} who={who} onWho={setWho} />
           <button
             type="button"
             className="text-sm text-white/60 underline"
