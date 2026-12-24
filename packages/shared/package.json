@@ -13,6 +13,16 @@
       "@frontier/source": "./src/rooms.ts",
       "types": "./dist/rooms.d.ts",
       "default": "./dist/rooms.js"
+    },
+    "./chess": {
+      "@frontier/source": "./src/chess.ts",
+      "types": "./dist/chess.d.ts",
+      "default": "./dist/chess.js"
+    },
+    "./madness-chess": {
+      "@frontier/source": "./src/madness-chess.ts",
+      "types": "./dist/madness-chess.d.ts",
+      "default": "./dist/madness-chess.js"
     }
   },
   "scripts": {

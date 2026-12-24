@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 test('home page lists every game in the "My games" panel', async ({ page }) => {
   await page.goto('/');
@@ -406,6 +406,143 @@ test('chess 3d: the computer opens as white, and resigning ends the game', async
   await page.getByTestId('chess-start').click();
   await expect(page.getByTestId('chess-status')).toHaveText('White (Player 1) to move');
   await expect(page.getByTestId('chess-player-b')).toContainText('Player 2');
+});
+
+/** Clicks a square of the 3D chess board as white sees it, a little above the ground. */
+async function clickSquare(page: Page, square: string) {
+  const box = (await page.getByLabel(/3D chess board/).boundingBox())!;
+  const aspect = box.width / box.height;
+  // The board's camera (see `fit` in the chess scene).
+  const half = Math.tan(0.8 / 2);
+  const away = Math.max(12.5, 5.6 / (half * Math.max(0.3, aspect)));
+  const tilt = aspect < 1.1 ? 0.55 : 0.82;
+  const [x, y, z] = [
+    square.charCodeAt(0) - 97 - 3.5,
+    0.5 - away * Math.cos(tilt),
+    Number(square[1]) - 4.5 + away * Math.sin(tilt),
+  ];
+  const depth = -y * Math.cos(tilt) + z * Math.sin(tilt);
+  const right = x / (depth * half * aspect);
+  const up = (y * Math.sin(tilt) + z * Math.cos(tilt)) / (depth * half);
+  await page.mouse.click(
+    box.x + ((right + 1) / 2) * box.width,
+    box.y + ((1 - up) / 2) * box.height,
+  );
+}
+
+test('madness chess: two players split coins in secret, bribe, buy, break and rage', async ({
+  page,
+}) => {
+  test.slow();
+  await page.setViewportSize({ width: 640, height: 640 });
+  await page.goto('/#/chess-3d');
+  await page.getByRole('button', { name: 'Madness' }).click();
+  await page.getByRole('checkbox', { name: 'Turn the board for each player' }).uncheck();
+  await page.getByTestId('chess-start').click();
+
+  // Each player splits 250 coins while the other looks away.
+  const pass = page.getByTestId('pass-device');
+  const ready = page.getByTestId('pass-ready');
+  await expect(pass).toContainText('Pass the device to Player 1');
+  await ready.click();
+  await expect(page.getByTestId('split-storage')).toHaveText('70');
+  await page.getByRole('button', { name: 'pawn on the a-file' }).click();
+  await page.getByRole('button', { name: '5 more' }).click();
+  await expect(page.getByTestId('split-amount')).toHaveText('12');
+  await expect(page.getByTestId('split-storage')).toHaveText('65');
+  await page.getByTestId('split-done').click();
+  await expect(pass).toContainText('Pass the device to Player 2');
+  await ready.click();
+  await page.getByRole('button', { name: 'Big storage' }).click();
+  await expect(page.getByTestId('split-storage')).toHaveText('138');
+  await page.getByTestId('split-done').click();
+  await expect(pass).toContainText('White moves first');
+  await ready.click();
+
+  const status = page.getByTestId('chess-status');
+  const message = page.getByTestId('madness-message');
+  const storage = page.getByTestId('madness-storage');
+  const peek = page.getByTestId('madness-peek');
+  const log = page.getByTestId('chess-moves');
+  const use = (name: string) =>
+    page.getByRole('group', { name: 'Actions' }).getByRole('button', { name }).click();
+  const move = async (from: string, to: string, next: string) => {
+    await clickSquare(page, from);
+    await expect(message).toContainText(`on ${from}`);
+    await clickSquare(page, to);
+    await expect(status).toContainText(next);
+  };
+
+  // Coins are hidden until a player peeks, and hidden again when their turn ends.
+  await expect(status).toHaveText('White (Player 1) to move');
+  await expect(storage).toHaveText('•••');
+  await peek.click();
+  await expect(storage).toHaveText('65');
+  await move('e2', 'e4', 'Black');
+  await expect(storage).toHaveText('•••');
+  await peek.click();
+  await expect(storage).toHaveText('138');
+  await peek.click();
+
+  // Black's knight is worth 8, so its second move frustrates it and it takes a bribe.
+  await move('b8', 'c6', 'White');
+  await move('d2', 'd4', 'Black');
+  await move('c6', 'b8', 'White');
+  await use('Bribe');
+  await clickSquare(page, 'b8');
+  await expect(page.getByTestId('madness-sheet')).toContainText('It has moved 2 times.');
+  await expect(page.getByTestId('madness-amount')).toHaveText('10');
+  await page.getByTestId('madness-confirm').click();
+  await expect(message).toHaveText(
+    'The black knight on b8 took the bribe and joins White! Black can rage now!',
+  );
+
+  // Black rages: two moves in one turn.
+  await use('Rage');
+  await clickSquare(page, 'g8');
+  await clickSquare(page, 'f6');
+  await expect(status).toHaveText('Rage! Black (Player 2) moves again');
+  await clickSquare(page, 'f6');
+  await clickSquare(page, 'e4');
+  await expect(status).toHaveText('White (Player 1) to move');
+  await expect(log).toContainText('Nxe4');
+
+  // Donating keeps the turn; an offer waits for the other player's answer.
+  await use('Donate');
+  await clickSquare(page, 'd4');
+  await page.getByTestId('madness-confirm').click();
+  await expect(message).toHaveText('Coins given. It is still your turn.');
+  await use('Donate');
+  await expect(message).toHaveText('You can donate once per turn.');
+  await use('Buy');
+  await clickSquare(page, 'e4');
+  await page.getByTestId('madness-confirm').click();
+  await expect(page.getByTestId('madness-offer')).toHaveText(
+    'Player 2: sell your knight on e4 for 10 coins?',
+  );
+  await page.getByRole('button', { name: 'Keep it' }).click();
+  await expect(message).toHaveText('Black said no. White still has a turn.');
+
+  // A broken square costs 20 coins and the turn.
+  await use('Break');
+  await clickSquare(page, 'd5');
+  await page.getByTestId('madness-confirm').click();
+  await expect(message).toHaveText('White broke d5.');
+  await expect(page.getByRole('img', { name: '2 squares left to break' })).toBeVisible();
+  await expect(status).toHaveText('Black (Player 2) to move');
+
+  await page.getByTestId('chess-resign').click();
+  await page.getByTestId('chess-resign-confirm').click();
+  await expect(page.getByTestId('chess-result')).toHaveText('White wins!');
+  await page.getByTestId('chess-again').click();
+  await expect(pass).toContainText('Pass the device to Player 1');
+
+  // The choice of rules is remembered, and classic chess is one tap away.
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Madness Chess' })).toBeVisible();
+  await page.getByRole('button', { name: 'Classic' }).click();
+  await expect(page.getByRole('heading', { name: 'Chess 3D' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Computer' })).toBeVisible();
 });
 
 test('pinball: launch, play a whole game on Hell, and take turns with a friend', async ({

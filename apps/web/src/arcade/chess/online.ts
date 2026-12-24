@@ -1,6 +1,6 @@
 import type { RoomEntry, Seat } from '@frontier/shared/rooms';
 import type { RoomPlay } from '../../online/roomStore';
-import type { Color } from './rules';
+import type { Color } from '@frontier/shared/chess';
 
 /** What online chess records in the room. */
 type Act =
