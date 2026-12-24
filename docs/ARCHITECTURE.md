@@ -582,6 +582,26 @@ NestJS modules: `config` (zod-validated env), `health`, `auth`, `users`/`profile
 - Persistence: periodic room snapshots to PostgreSQL via `packages/db`.
 - Scale-out: Redis presence/driver when more than one game-server process is needed.
 
+### 8.1 Online arcade games (`apps/rooms`)
+
+Chess and Carrom use a much smaller server than Frontier: a Cloudflare Worker with one
+Durable Object per player code. The object does not know the rules of any game. It seats two
+players, gives every action a number, keeps the numbered list and sends it to both, so both
+devices apply the same actions in the same order.
+
+- **Protocol** — `packages/shared/src/rooms.ts`. `act` messages are recorded; `live` messages
+  (where someone is aiming) are only passed on. An act sent with `reset` starts a new list:
+  chess does this for each game, Carrom for each shot, because a shot carries the whole table.
+- **Rules** — checked on both devices (`src/arcade/<game>/online.ts`). A chess move that is
+  illegal or out of turn is ignored by both. In Carrom the shooter's device works out where
+  every coin stops and sends that with the shot; the other device animates the same shot and
+  ends on that result, so rounding differences between browsers cannot build up. A player who
+  changes their own client can therefore cheat at Carrom; rooms are for friends.
+- **Connections** — `src/online/RoomClient.ts` reconnects by itself, asks for the entries it
+  missed and resends actions the server had not recorded. A refreshed page returns to its seat.
+- **Identity** — a random secret on the device proves that a code belongs to it. The server
+  stores only a fingerprint of the secret. Empty rooms are cleared after 15 minutes.
+
 ## 9. Persistence summary
 
 | Data                                | Where                                              |

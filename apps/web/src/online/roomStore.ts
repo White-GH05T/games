@@ -1,0 +1,244 @@
+import {
+  isRoomGame,
+  readCode,
+  type RoomEntry,
+  type RoomGame,
+  type RoomLookup,
+  type RoomPair,
+  type RoomPlayer,
+  type Seat,
+} from '@frontier/shared/rooms';
+import { create } from 'zustand';
+import { config } from '../config';
+import { useProfile } from './profile';
+import { RoomClient, type RoomEnd } from './RoomClient';
+
+/** Whether this build has a room server to talk to. */
+export const onlineAvailable = config.roomsUrl !== null;
+
+/** How a game takes part in a room. */
+export interface RoomPlay {
+  /** A room with no history: forget any game and wait. */
+  begin(seat: Seat): void;
+  /** Both seats are taken (called again whenever someone returns). */
+  ready(): void;
+  entry(entry: RoomEntry, replay: boolean): void;
+  live?(d: unknown): void;
+  /** The friend left or the room closed. */
+  end(): void;
+}
+
+interface Intent {
+  role: 'host' | 'join';
+  code: string;
+  game: RoomGame;
+}
+
+interface RoomStore {
+  /** `waiting`: the room is open and a friend can join. `playing`: both seats are taken. */
+  phase: 'idle' | 'connecting' | 'waiting' | 'playing';
+  /** False while this device is trying to get back in. */
+  up: boolean;
+  role: 'host' | 'join';
+  code: string;
+  seat: Seat;
+  players: RoomPair<RoomPlayer | null>;
+  here: RoomPair<boolean>;
+  /** The other player; still known after they leave, for the result screen. */
+  friend: RoomPlayer | null;
+  /** Why the last room ended or could not be joined, for the lobby to show. */
+  notice: string | null;
+  play: RoomPlay | null;
+
+  /** A game screen takes charge of the room, picking up a visit that was interrupted. */
+  attach(game: RoomGame, play: RoomPlay): () => void;
+  host(game: RoomGame): void;
+  join(code: string, game: RoomGame): void;
+  leave(): void;
+  act(d: unknown, reset?: boolean): void;
+  live(d: unknown): void;
+  clearNotice(): void;
+}
+
+const NOTICES: Record<Exclude<RoomEnd, 'taken'>, string> = {
+  closed: "Your friend hasn't opened a game yet. Ask them to open one, then try again.",
+  full: 'Someone else is already playing in that game.',
+  self: 'That is your own code. Send it to a friend, or type theirs.',
+  'bad-request': 'The game could not be opened. Refresh the page and try again.',
+  left: 'Your friend closed the game.',
+  expired: 'The game closed because nobody was playing.',
+  replaced: 'This game is now open in another tab.',
+};
+
+// A refreshed or reopened tab goes back to its game; a new visit does not.
+const INTENT_KEY = 'online.room';
+
+function readIntent(): Intent | null {
+  try {
+    const d = JSON.parse(sessionStorage.getItem(INTENT_KEY) ?? 'null') as Partial<Intent> | null;
+    const code = readCode(String(d?.code));
+    if (!d || !code || !isRoomGame(d.game) || (d.role !== 'host' && d.role !== 'join')) return null;
+    return { role: d.role, code, game: d.game };
+  } catch {
+    return null;
+  }
+}
+
+function writeIntent(intent: Intent | null) {
+  try {
+    if (intent) sessionStorage.setItem(INTENT_KEY, JSON.stringify(intent));
+    else sessionStorage.removeItem(INTENT_KEY);
+  } catch {
+    // Storage unavailable: a refresh just won't return to the game.
+  }
+}
+
+const EMPTY = {
+  phase: 'idle' as const,
+  up: true,
+  seat: 0 as Seat,
+  players: [null, null] as RoomPair<RoomPlayer | null>,
+  here: [false, false] as RoomPair<boolean>,
+};
+
+let client: RoomClient | null = null;
+
+/** The one online room this tab can be in. */
+export const useRoom = create<RoomStore>()((set, get) => {
+  const drop = (notice: string | null) => {
+    client = null;
+    writeIntent(null);
+    const wasPlaying = get().phase === 'playing';
+    set({ ...EMPTY, notice });
+    if (wasPlaying) get().play?.end();
+  };
+
+  /** Joins or opens a room, dropping any earlier one. */
+  const start = (intent: Intent) => {
+    const { profile } = useProfile.getState();
+    if (!profile || config.roomsUrl === null) return;
+    client?.stop();
+    writeIntent(intent);
+    set({
+      ...EMPTY,
+      phase: 'connecting',
+      role: intent.role,
+      code: intent.code,
+      notice: null,
+      friend: null,
+    });
+    const mine = new RoomClient({
+      url: `${config.roomsUrl}/room/${intent.code}`,
+      role: intent.role,
+      ...(intent.role === 'host' ? { game: intent.game } : {}),
+      secret: profile.secret,
+      player: { name: profile.name, avatar: profile.avatar },
+      events: {
+        seated: (seat, game, fresh) => {
+          if (game !== intent.game) {
+            // The host opened something else since this friend looked.
+            mine.leave();
+            drop('Your friend switched to another game. Enter their code again.');
+            return;
+          }
+          set({ seat });
+          if (fresh) get().play?.begin(seat);
+        },
+        entry: (entry, replay) => get().play?.entry(entry, replay),
+        room: (players, here) => {
+          const was = get().phase;
+          const playing = players[0] !== null && players[1] !== null;
+          set({ players, here, phase: playing ? 'playing' : 'waiting' });
+          const friend = players[get().seat === 0 ? 1 : 0];
+          if (friend) set({ friend, notice: null });
+          if (playing) get().play?.ready();
+          else if (was === 'playing') {
+            set({ notice: 'Your friend left the game.' });
+            get().play?.end();
+          }
+        },
+        live: (d) => get().play?.live?.(d),
+        link: (up) => set({ up }),
+        end: (why) => {
+          if (why === 'taken') {
+            // Somebody else has this code already (very rare): make another and carry on.
+            useProfile.getState().renewCode();
+            const { profile: renewed } = useProfile.getState();
+            if (renewed) start({ ...intent, code: renewed.code });
+            return;
+          }
+          drop(NOTICES[why]);
+        },
+      },
+    });
+    client = mine;
+  };
+
+  return {
+    ...EMPTY,
+    role: 'host',
+    code: '',
+    friend: null,
+    notice: null,
+    play: null,
+    attach: (game, play) => {
+      set({ play, notice: null });
+      const intent = readIntent();
+      let starting: ReturnType<typeof setTimeout> | undefined;
+      // A moment later, because React's development mode opens every screen twice.
+      if (intent?.game === game) starting = setTimeout(() => start(intent));
+      else writeIntent(null);
+      return () => {
+        clearTimeout(starting);
+        // Moving to another page of the site leaves the game.
+        if (get().play !== play || (starting && !client)) return;
+        client?.leave();
+        client = null;
+        writeIntent(null);
+        set({ ...EMPTY, notice: null, play: null });
+      };
+    },
+    host: (game) => {
+      const { profile } = useProfile.getState();
+      if (profile) start({ role: 'host', code: profile.code, game });
+    },
+    join: (code, game) => start({ role: 'join', code, game }),
+    leave: () => {
+      client?.leave();
+      drop(null);
+    },
+    act: (d, reset) => client?.act(d, reset),
+    live: (d) => client?.live(d),
+    clearNotice: () => set({ notice: null }),
+  };
+});
+
+/** Whether a game screen should open straight into its online room. */
+export const headedForRoom = (game: RoomGame) => readIntent()?.game === game;
+
+/** Asks to be let into a friend's game as soon as that game's screen opens. */
+export function joinOnArrival(code: string, game: RoomGame) {
+  writeIntent({ role: 'join', code, game });
+}
+
+export type FriendRoom = RoomLookup | { open: false; reason: 'offline' };
+
+/** Looks up which game a friend has open. */
+export async function findRoom(code: string): Promise<FriendRoom> {
+  try {
+    if (config.roomsUrl === null) throw new Error('No room server');
+    const res = await fetch(`${config.roomsUrl.replace(/^ws/, 'http')}/room/${code}`, {
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) throw new Error(`Room server answered ${res.status}`);
+    const d = (await res.json()) as RoomLookup;
+    return d.open && isRoomGame(d.game) ? d : { open: false };
+  } catch {
+    return { open: false, reason: 'offline' };
+  }
+}
+
+/** The address a friend can open to join this player's game. */
+export function inviteLink(code: string): string {
+  return `${location.origin}${location.pathname}#/join/${code}`;
+}

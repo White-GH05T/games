@@ -3,6 +3,8 @@ import { GAMES } from '../../arcade/catalog';
 import { BrandMark } from '../components/GameLogo';
 import { FeaturedGame, GamesPanel } from '../components/GamesPanel';
 import { InstallApp } from '../components/InstallApp';
+import { onlineAvailable } from '../../online/roomStore';
+import { HomeOnline, ProfileButton } from '../online/HomeOnline';
 
 /** The home page: just the games. */
 export function MainMenu() {
@@ -19,8 +21,10 @@ export function MainMenu() {
           <p className="text-xs font-medium tracking-wide text-white/50">Pick a game and play</p>
         </div>
         <InstallApp />
+        {onlineAvailable ? <ProfileButton /> : null}
       </header>
       <main className="relative mx-auto w-full max-w-6xl flex-1 px-4 pt-6 pb-10 sm:px-8 sm:pt-10">
+        {onlineAvailable ? <HomeOnline /> : null}
         <FeaturedGame />
         <GamesPanel />
       </main>

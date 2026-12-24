@@ -1,4 +1,7 @@
+import { onlineAvailable } from '../online/roomStore';
 import type { Screen } from '../state/appStore';
+
+const ONLINE = onlineAvailable ? ['Online'] : [];
 
 /** One entry in the home page's "My games" panel. */
 export interface GameEntry {
@@ -32,8 +35,8 @@ export const GAMES: readonly GameEntry[] = [
     id: 'carrom',
     title: 'Carrom',
     tagline:
-      'Flick the striker, pocket your coins and cover the queen. Play the computer or a friend on one device.',
-    tags: ['vs Computer', '2 players'],
+      'Flick the striker, pocket your coins and cover the queen. Play the computer, or a friend here or online.',
+    tags: ['vs Computer', '2 players', ...ONLINE],
     screen: 'carrom',
     accent: '#ff6b57',
     gradient: ['#c2412d', '#3b0d0a'],
@@ -76,8 +79,8 @@ export const GAMES: readonly GameEntry[] = [
     id: 'chess-3d',
     title: 'Chess 3D',
     tagline:
-      'Classic chess on a carved 3D board. Beat the computer from Easy to Hell, or play a friend on one device.',
-    tags: ['Strategy', '3D', '2 players'],
+      'Classic chess on a carved 3D board. Beat the computer from Easy to Hell, or play a friend here or online.',
+    tags: ['Strategy', '3D', '2 players', ...ONLINE],
     screen: 'chess',
     accent: '#e8b84a',
     gradient: ['#6b3fa0', '#1a0f2e'],

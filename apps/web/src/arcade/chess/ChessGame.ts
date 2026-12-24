@@ -11,7 +11,7 @@ export interface ChessHud {
   save: ChessSave;
   opponent: Opponent;
   level: Level;
-  /** The human's colour against the computer (white in 2-player games). */
+  /** This player's colour against the computer or online (white in 2-player games). */
   human: Color;
   turn: Color;
   check: boolean;
@@ -49,6 +49,8 @@ export class ChessGame {
   private resigned: Color | null = null;
   private earned = 0;
   private worker: Worker | null = null;
+  /** Online: tells the other device about a move made here. */
+  onMove: ((from: number, to: number, promo: number) => void) | null = null;
   private readonly resizeObserver: ResizeObserver;
 
   constructor(
@@ -97,21 +99,36 @@ export class ChessGame {
     this.emit();
   }
 
+  /** The saved setup is for online play. */
+  get usesOnline() {
+    return this.save.opponent === 'online';
+  }
+
   /** Starts a new game with the saved setup. */
   start() {
-    this.request++;
-    this.chess = new Chess();
-    this.opponent = this.save.opponent;
-    this.level = this.save.level;
     const side: SidePick = this.save.side;
-    this.human =
-      this.opponent === 'local'
+    const human =
+      this.save.opponent === 'local'
         ? 'w'
         : side === 'random'
           ? Math.random() < 0.5
             ? 'w'
             : 'b'
           : side;
+    this.begin(this.save.opponent, human);
+  }
+
+  /** Starts a game against another device, which reports its moves to `remoteMove`. */
+  startOnline(human: Color) {
+    this.begin('online', human);
+  }
+
+  private begin(opponent: Opponent, human: Color) {
+    this.request++;
+    this.chess = new Chess();
+    this.opponent = opponent;
+    this.level = this.save.level;
+    this.human = human;
     this.phase = 'playing';
     this.selected = -1;
     this.pendingPromo = null;
@@ -154,7 +171,7 @@ export class ChessGame {
           this.emit();
           return;
         }
-        this.commit(m.from, m.to, 0);
+        this.play(m.from, m.to, 0);
         return;
       }
     }
@@ -168,7 +185,7 @@ export class ChessGame {
     const p = this.pendingPromo;
     if (!p) return;
     this.pendingPromo = null;
-    this.commit(p.from, p.to, type);
+    this.play(p.from, p.to, type);
   }
 
   cancelPromotion() {
@@ -176,18 +193,52 @@ export class ChessGame {
     this.emit();
   }
 
-  private commit(from: number, to: number, promo: number) {
+  /** A move made by someone at this device. */
+  private play(from: number, to: number, promo: number) {
+    if (this.commit(from, to, promo) && this.opponent === 'online') this.onMove?.(from, to, promo);
+  }
+
+  /**
+   * A move from the other device. Ignored unless it is `side`'s turn and the move is legal.
+   * `quiet` moves happened while this device was away; `sync` shows them all at once.
+   */
+  remoteMove(side: Color, from: number, to: number, promo: number, quiet = false): boolean {
+    if (this.phase !== 'playing' || this.chess.turn !== side) return false;
+    return this.commit(from, to, promo, quiet);
+  }
+
+  /** Shows the position reached by quiet moves. */
+  sync() {
+    if (this.phase === 'setup') return;
+    this.view.setPosition(this.chess.board);
+    this.refresh();
+  }
+
+  /** The other player is gone. A finished game stays on screen, so both can see the result. */
+  endOnline() {
+    if (this.opponent === 'online' && this.phase === 'playing') this.setup();
+  }
+
+  /** `side` gave up an online game. */
+  remoteResign(side: Color) {
+    if (this.phase !== 'playing') return;
+    this.resigned = side;
+    this.finish();
+  }
+
+  private commit(from: number, to: number, promo: number, quiet = false): boolean {
     const m = this.chess
       .moves(from)
       .find((x) => x.to === to && (x.promo === 0 || x.promo === (promo || QUEEN)));
-    if (!m) return;
+    if (!m) return false;
     const san = this.chess.san(m);
     const side = this.chess.side;
     this.chess.make(m, true);
     this.sans.push(san);
     this.selected = -1;
-    this.view.animateMove(m, side, this.chess.board);
+    if (!quiet) this.view.animateMove(m, side, this.chess.board);
     this.afterMove();
+    return true;
   }
 
   private afterMove() {
@@ -247,6 +298,7 @@ export class ChessGame {
   /** Undo is for practice: 2-player games and Easy only, so prizes stay earned. */
   private canUndo() {
     if (this.phase !== 'playing' || this.chess.history.length === 0) return false;
+    if (this.opponent === 'online') return false;
     if (this.opponent === 'local') return true;
     return this.level === 'easy' && this.chess.history.length >= (this.human === 'w' ? 1 : 2);
   }
@@ -255,7 +307,7 @@ export class ChessGame {
     if (this.phase !== 'playing') return;
     this.request++;
     this.thinking = false;
-    this.resigned = this.opponent === 'cpu' ? this.human : this.chess.turn;
+    this.resigned = this.opponent === 'local' ? this.chess.turn : this.human;
     this.finish();
   }
 

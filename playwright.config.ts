@@ -2,7 +2,7 @@ import { defineConfig, devices } from '@playwright/test';
 
 /**
  * End-to-end tests run against the production build of the web app (`vite preview`) and
- * the built game server. Run `pnpm build:e2e` first (a production build wired to local services).
+ * the built game server, plus the room server in Cloudflare's local runtime. Run `pnpm build:e2e` first (a production build wired to local services).
  */
 const executablePath = process.env.PLAYWRIGHT_CHROMIUM_PATH;
 
@@ -16,6 +16,16 @@ export default defineConfig({
   use: {
     baseURL: 'http://localhost:4173',
     trace: 'off',
+    // The home page asks new visitors once about playing online; these tests are not about that.
+    storageState: {
+      cookies: [],
+      origins: [
+        {
+          origin: 'http://localhost:4173',
+          localStorage: [{ name: 'online.asked', value: '1' }],
+        },
+      ],
+    },
     ...devices['Desktop Chrome'],
     launchOptions: {
       ...(executablePath ? { executablePath } : {}),
@@ -36,6 +46,13 @@ export default defineConfig({
       reuseExistingServer: !process.env.CI,
       timeout: 60_000,
       env: { GAME_SERVER_PORT: '2567', CORS_ORIGINS: 'http://localhost:4173' },
+    },
+    {
+      command: 'pnpm --filter @frontier/rooms dev',
+      url: 'http://localhost:8787/health',
+      reuseExistingServer: !process.env.CI,
+      timeout: 60_000,
+      env: { WRANGLER_SEND_METRICS: 'false' },
     },
   ],
 });

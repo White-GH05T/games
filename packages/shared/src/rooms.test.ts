@@ -1,0 +1,54 @@
+import { describe, expect, it } from 'vitest';
+import { cleanName, isRoomGame, makeCode, MAX_NAME_LENGTH, readCode } from './rooms.js';
+
+describe('player codes', () => {
+  const rolls = (values: number[]) => () => values.shift() ?? 0;
+
+  it('starts with the name and ends with four easy-to-read characters', () => {
+    expect(makeCode('Arun', rolls([0, 0.5, 0.99, 0.2]))).toMatch(/^ARUN-[2-9A-Z]{4}$/);
+    expect(makeCode('José María', rolls([]))).toBe('JOSEM-2222');
+  });
+
+  it('works for names without Latin letters', () => {
+    expect(makeCode('அருண்', rolls([]))).toBe('PLAY-2222');
+    expect(makeCode('X', rolls([]))).toBe('PLAY-2222');
+  });
+
+  it('every code it makes can be read back', () => {
+    let seed = 1;
+    const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (const name of ['Arun', 'Bo', 'Player One', '7up', '🙂'])
+      for (let i = 0; i < 200; i++) {
+        const code = makeCode(name, random);
+        expect(readCode(code)).toBe(code);
+        expect(code).not.toMatch(/-.*[01OIL]/);
+      }
+  });
+
+  it('reads codes the way people type them', () => {
+    expect(readCode(' arun 7k4q ')).toBe('ARUN-7K4Q');
+    expect(readCode('ARUN7K4Q')).toBe('ARUN-7K4Q');
+    expect(readCode('arun-7k4q')).toBe('ARUN-7K4Q');
+  });
+
+  it('turns down text that is not a code', () => {
+    for (const text of ['', 'ARUN', '7K4Q', 'ARUN-7K4', 'ARUNACHALAM-7K4Q', 'ARUN-7K4O', '../x'])
+      expect(readCode(text)).toBeNull();
+  });
+});
+
+describe('names', () => {
+  it('tidies spaces and hidden characters and keeps names short', () => {
+    expect(cleanName('  Arun   K ')).toBe('Arun K');
+    expect(cleanName('A\u202Erun\u0007')).toBe('Arun');
+    expect([...cleanName('x'.repeat(50))]).toHaveLength(MAX_NAME_LENGTH);
+    expect(cleanName(42)).toBe('');
+    expect(cleanName('அருண்')).toBe('அருண்');
+  });
+});
+
+it('knows which games have rooms', () => {
+  expect(isRoomGame('chess')).toBe(true);
+  expect(isRoomGame('frontier')).toBe(false);
+  expect(isRoomGame(undefined)).toBe(false);
+});

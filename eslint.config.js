@@ -9,6 +9,7 @@ export default tseslint.config(
       '**/dist/**',
       '**/coverage/**',
       '**/node_modules/**',
+      '**/.wrangler/**',
       'packages/db/src/generated/**',
       'playwright-report/**',
       'test-results/**',

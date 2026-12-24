@@ -298,11 +298,16 @@ export class ChessScene {
       this.marks.rings.push(r);
     }
 
+    let lastTap: number | undefined;
     scene.onPointerObservable.add((info) => {
-      if (info.type !== PointerEventTypes.POINTERTAP) return;
+      // A quick tap on a piece and then a square arrives as a double tap.
+      const double = info.type === PointerEventTypes.POINTERDOUBLETAP;
+      if (!double && info.type !== PointerEventTypes.POINTERTAP) return;
       const pick = scene.pick(scene.pointerX, scene.pointerY, (m) => m.metadata?.sq !== undefined);
       const sq = (pick?.pickedMesh?.metadata as { sq?: number } | undefined)?.sq;
-      if (sq !== undefined) this.onTap(sq);
+      // Double-tapping one piece picks it up; the second tap must not put it down again.
+      if (sq !== undefined && !(double && sq === lastTap)) this.onTap(sq);
+      lastTap = sq;
     });
     scene.onBeforeRenderObservable.add(() => this.update(engine.getDeltaTime() / 1000));
   }
@@ -411,6 +416,8 @@ export class ChessScene {
     const lift = Math.abs(m.piece) === KNIGHT ? 0.9 : 0.35;
     this.pieces[m.to] = mesh;
     mesh.metadata = { sq: m.to };
+    // Read now: by the time the pawn lands, the board may have moved on.
+    const landed = after[m.to]!;
     this.tweens.push({
       mesh,
       from: mesh.position.clone(),
@@ -423,7 +430,7 @@ export class ChessScene {
             // The pawn turns into its new piece when it lands.
             const p = this.pieces[m.to];
             if (p) p.dispose();
-            this.pieces[m.to] = this.spawn(after[m.to]!, m.to);
+            this.pieces[m.to] = this.spawn(landed, m.to);
           }
         : undefined,
     });
