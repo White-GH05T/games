@@ -1,17 +1,16 @@
 import type { Page } from '@playwright/test';
 
 /**
- * Clicks a square of the 3D chess board. Pieces are clicked halfway up, clear of those in front
- * of them; empty squares on the ground, or the click may land on the next one. `side` is the
- * colour at the bottom of the screen.
+ * Where a square of the 3D chess board is, from the corner of its picture. Pieces are clicked
+ * halfway up, clear of those in front of them; empty squares on the ground, or the click may land
+ * on the next one. `side` is the colour at the bottom of the screen.
  */
-export async function clickSquare(
-  page: Page,
+export function squareAt(
+  box: { width: number; height: number },
   square: string,
   on: 'piece' | 'ground' = 'piece',
   side: 'white' | 'black' = 'white',
 ) {
-  const box = (await page.getByLabel(/3D chess board/).boundingBox())!;
   const aspect = box.width / box.height;
   // The board's camera (see `fit` in the chess scene).
   const half = Math.tan(0.8 / 2);
@@ -26,8 +25,17 @@ export async function clickSquare(
   const depth = -y * Math.cos(tilt) + z * Math.sin(tilt);
   const right = x / (depth * half * aspect);
   const up = (y * Math.sin(tilt) + z * Math.cos(tilt)) / (depth * half);
-  await page.mouse.click(
-    box.x + ((right + 1) / 2) * box.width,
-    box.y + ((1 - up) / 2) * box.height,
-  );
+  return { x: ((right + 1) / 2) * box.width, y: ((1 - up) / 2) * box.height };
+}
+
+/** Clicks a square of the 3D chess board. */
+export async function clickSquare(
+  page: Page,
+  square: string,
+  on?: 'piece' | 'ground',
+  side?: 'white' | 'black',
+) {
+  const box = (await page.getByLabel(/3D chess board/).boundingBox())!;
+  const { x, y } = squareAt(box, square, on, side);
+  await page.mouse.click(box.x + x, box.y + y);
 }

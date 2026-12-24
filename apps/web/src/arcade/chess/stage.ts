@@ -6,6 +6,7 @@ export class ChessStage {
   readonly view: ChessScene;
   private readonly engine: Engine;
   private readonly resizeObserver: ResizeObserver;
+  private size = { width: -1, height: -1 };
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -14,12 +15,9 @@ export class ChessStage {
   ) {
     this.engine = new Engine(canvas, true, { stencil: false, preserveDrawingBuffer: false }, false);
     this.engine.setHardwareScalingLevel(1 / Math.min(window.devicePixelRatio || 1, 2));
-    this.view = new ChessScene(this.engine, onTap);
+    this.view = new ChessScene(this.engine, onTap, this.fit);
     this.fit();
-    this.resizeObserver = new ResizeObserver(() => {
-      this.engine.resize();
-      this.fit();
-    });
+    this.resizeObserver = new ResizeObserver(this.fit);
     this.resizeObserver.observe(canvas);
     this.engine.runRenderLoop(() => this.view.draw());
     // The browser may have dropped the picture, or the wheel or arrow keys may move the camera.
@@ -29,9 +27,14 @@ export class ChessStage {
     canvas.addEventListener('wheel', this.view.wake, { passive: true });
   }
 
-  private fit() {
-    this.view.fit(this.canvas.clientWidth / Math.max(1, this.canvas.clientHeight));
-  }
+  /** Fits the board to the canvas if that has a new size on the page. */
+  private readonly fit = () => {
+    const { clientWidth: width, clientHeight: height } = this.canvas;
+    if (width === this.size.width && height === this.size.height) return;
+    this.size = { width, height };
+    this.engine.resize();
+    this.view.fit(width / Math.max(1, height));
+  };
 
   dispose() {
     this.engine.stopRenderLoop();

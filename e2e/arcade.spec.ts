@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { clickSquare } from './board';
+import { clickSquare, squareAt } from './board';
 
 test('home page lists every game in the "My games" panel', async ({ page }) => {
   await page.goto('/');
@@ -545,6 +545,23 @@ test('madness chess: against the computer', async ({ page }) => {
   await expect(status).toHaveText('Your move');
   await expect(page.getByTestId('madness-storage')).toHaveText('70');
   await expect(page.getByTestId('chess-player-b')).toContainText('Easy');
+
+  // A tap counts for what is under it, even in the moment after the board changed its size.
+  const canvas = page.getByLabel(/3D chess board/);
+  const small = { width: (await canvas.boundingBox())!.width, height: 240 };
+  await canvas.evaluate(
+    (el: HTMLElement, { height, x, y }) => {
+      el.style.height = `${height}px`;
+      const box = el.getBoundingClientRect();
+      const at = { clientX: box.left + x, clientY: box.top + y, pointerId: 1 };
+      el.dispatchEvent(new PointerEvent('pointerdown', at));
+      el.dispatchEvent(new PointerEvent('pointerup', at));
+      el.style.height = '';
+    },
+    { height: small.height, ...squareAt(small, 'g1') },
+  );
+  await expect(page.getByTestId('madness-message')).toContainText('knight on g1');
+
   await clickSquare(page, 'e2');
   await clickSquare(page, 'e4', 'ground');
   await expect(log).toContainText('e4');
