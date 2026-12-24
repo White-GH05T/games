@@ -47,6 +47,8 @@ describe('what chess remembers', () => {
     const disk = shelf();
     writeSave({ ...save, madOpponent: 'local' }, disk);
     expect(loadSave(disk)).toEqual({ ...save, madOpponent: 'local' });
+    writeSave({ ...save, madOpponent: 'online' }, disk);
+    expect(loadSave(disk).madOpponent).toBe('online');
   });
 
   it('gives the colour that was picked, and either one for random', () => {

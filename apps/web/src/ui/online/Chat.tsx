@@ -9,6 +9,7 @@ const QUICK: Record<RoomGame, readonly string[]> = {
   carrom: ['Hi!', 'Nice shot!', 'One moment', 'Good game!'],
   pinball: ['Hi!', 'Great score!', 'So close!', 'Good game!'],
   madness: ['Hi!', 'Nice shot!', 'Oh no!', 'Good game!'],
+  'madness-chess': ['Hi!', 'Good move!', 'Traitor!', 'Good game!'],
 };
 /** How long a new message stays on show when the chat is closed. */
 const PEEK_MS = 5000;

@@ -258,6 +258,8 @@ export class ChessScene {
   constructor(
     engine: Engine,
     private readonly onTap: (sq: number, again: boolean) => void,
+    /** Makes sure the board fits the canvas as it is on the page right now. */
+    refit: () => void,
   ) {
     const scene = new Scene(engine);
     this.scene = scene;
@@ -358,6 +360,8 @@ export class ChessScene {
 
     const repeated = doubleTaps<number | undefined>();
     const tapped = (x: number, y: number, when: number) => {
+      // When the layout changes, a tap can get here before the news of the canvas's new size.
+      refit();
       const pick = scene.pick(x, y, (m) => m.metadata?.sq !== undefined);
       const sq = (pick?.pickedMesh?.metadata as { sq?: number } | undefined)?.sq;
       const again = repeated(sq, when);
@@ -703,7 +707,7 @@ export class ChessScene {
     cam.radius = radius;
     // Without room to the sides, look more from above: the board fills the picture, and the
     // near pieces don't cover the ones behind them.
-    if (!this.camTween) cam.beta = aspect < 1.1 ? 0.55 : 0.82;
+    cam.beta = aspect < 1.1 ? 0.55 : 0.82;
   }
 
   private finishAll() {

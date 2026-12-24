@@ -30,4 +30,14 @@ describe('the news', () => {
     expect(tell({ ...events.kept, by: 'b' }, cast)).toBe('You said no.');
     expect(tell(events.broken, cast)).toBe('The computer broke e5.');
   });
+
+  it('names the friend in an online game', () => {
+    const cast = against('b', 'Arun');
+    expect(tell(events.bribed, cast)).toBe('The black knight on e5 took the bribe and joins Arun!');
+    expect(tell({ ...events.refused, by: 'w', piece: -2 }, cast)).toBe(
+      "The black knight on e5 refused Arun's bribe.",
+    );
+    expect(tell({ ...events.kept, by: 'b' }, cast)).toBe('Arun said no. You still have a turn.');
+    expect(tell(events.kept, cast)).toBe('You said no. Arun still has a turn.');
+  });
 });

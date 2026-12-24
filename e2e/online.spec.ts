@@ -1,4 +1,5 @@
 import { expect as baseExpect, test, type Browser, type Page } from '@playwright/test';
+import { clickSquare } from './board';
 
 // Two browsers share the machine, and each draws its game without a graphics card.
 const expect = baseExpect.configure({ timeout: 25_000 });
@@ -194,6 +195,121 @@ test('chess online: a friend joins with a code, reloads mid-game, and wins', asy
   await host.getByRole('button', { name: 'Leave', exact: true }).click();
   await expect(host.getByTestId('games-panel')).toBeVisible();
   await expect(friend.getByTestId('online-notice')).toHaveText('Your friend closed the game.');
+  await host.context().close();
+  await friend.context().close();
+});
+
+test('madness chess online: secret splits, a bribe, an offer, a reload and a rematch', async ({
+  browser,
+}) => {
+  test.slow();
+  const host = await visitor(browser);
+  await host.setViewportSize({ width: 480, height: 800 });
+  await signUp(host, 'Arun', '🦁');
+  await host.goto('/#/chess-3d');
+  await host.getByRole('button', { name: 'Madness' }).click();
+  await host.getByRole('button', { name: 'Online' }).click();
+  await host.getByTestId('online-host').click();
+  const code = (await host.getByTestId('room-code').textContent())!.trim();
+
+  // Everything the server ever tells the friend about the game.
+  const friend = await visitor(browser, '/', true);
+  interface Told {
+    view: { phase: string; worth: (number | null)[]; board: number[]; storage: number };
+  }
+  const told: Told[] = [];
+  friend.on('websocket', (ws) =>
+    ws.on('framereceived', ({ payload }) => {
+      if (payload === 'pong') return;
+      const m = JSON.parse(String(payload)) as { d?: Told; state?: Told };
+      const game = m.state ?? m.d;
+      if (game?.view) told.push(game);
+    }),
+  );
+  await friend.setViewportSize({ width: 360, height: 640 });
+  await signUp(friend, 'Bala', '🐯');
+  await friend.getByLabel("Have a friend's code?").fill(code);
+  await friend.getByRole('button', { name: 'Join' }).click();
+
+  // Both split at once; whoever is done first waits.
+  await expect(friend.getByTestId('split-title')).toBeVisible();
+  await expect(host.getByTestId('split-title')).toBeVisible();
+  await friend.getByRole('button', { name: 'Big storage' }).click();
+  await friend.getByTestId('split-done').click();
+  await expect(friend.getByTestId('madness-waiting')).toContainText('Waiting for Arun');
+  await host.getByTestId('split-done').click();
+  const status = (page: Page) => expect(page.getByTestId('chess-status'));
+  await status(host).toHaveText('Your move');
+  await status(friend).toHaveText('Arun to move');
+  await expect(host.getByTestId('madness-storage')).toHaveText('70');
+  await expect(friend.getByTestId('madness-storage')).toHaveText('138');
+  await expect(host.getByTestId('chess-player-b')).toContainText('Bala');
+
+  const move = async (page: Page, from: string, to: string) => {
+    const side = page === host ? 'white' : 'black';
+    await clickSquare(page, from, 'piece', side);
+    await clickSquare(page, to, 'ground', side);
+    await status(page === host ? friend : host).toHaveText('Your move');
+  };
+  await move(host, 'e2', 'e4');
+  await move(friend, 'b8', 'c6');
+  await move(host, 'd2', 'd4');
+  await move(friend, 'c6', 'e5');
+
+  // The knight is worth 8 and has moved twice, so it takes a bribe of 10.
+  const tool = (page: Page, name: string) =>
+    page.getByRole('group', { name: 'Actions' }).getByRole('button', { name }).click();
+  await tool(host, 'Bribe');
+  await clickSquare(host, 'e5');
+  await host.getByTestId('madness-confirm').click();
+  await expect(host.getByTestId('madness-message')).toHaveText(
+    'The black knight on e5 took the bribe and joins you! Bala can rage now!',
+  );
+  await expect(friend.getByTestId('madness-message')).toHaveText(
+    'The black knight on e5 took the bribe and joins Arun! You can rage now!',
+  );
+  await expect(host.getByTestId('madness-storage')).toHaveText('60last +8');
+
+  // An offer comes up on the other device, and is still there after a reload.
+  await tool(friend, 'Buy');
+  await clickSquare(friend, 'g1', 'piece', 'black');
+  await friend.getByTestId('madness-confirm').click();
+  await status(friend).toHaveText('Your offer is out');
+  const offer = host.getByTestId('madness-offer');
+  await expect(offer).toHaveText('Bala offers 10 coins for your knight on g1. Sell?');
+  await host.reload();
+  await expect(offer).toHaveText('Bala offers 10 coins for your knight on g1. Sell?');
+  await expect(host.getByTestId('madness-storage').first()).toContainText('60');
+  await host.getByRole('button', { name: 'Keep it' }).click();
+  await expect(friend.getByTestId('madness-message')).toHaveText(
+    'Arun said no. You still have a turn.',
+  );
+
+  // Black breaks a square; then White gives up.
+  await tool(friend, 'Break');
+  await clickSquare(friend, 'e6', 'ground', 'black');
+  await friend.getByTestId('madness-confirm').click();
+  await expect(host.getByTestId('madness-message')).toHaveText('Bala broke e6.');
+  await resign(host);
+  await expect(host.getByTestId('chess-result')).toHaveText('You lose');
+  await expect(friend.getByTestId('chess-result')).toHaveText('You win!');
+
+  // The friend's browser was never told what any of White's pieces are worth.
+  const game = told.filter((t) => t.view.phase !== 'split');
+  expect(game.length).toBeGreaterThan(8);
+  for (const { view } of game) {
+    expect(view.board.filter((p) => p > 0).length).toBeGreaterThan(14);
+    expect(view.board.every((p, i) => p < 0 || view.worth[i] === null)).toBe(true);
+  }
+
+  // Colours swap in the rematch, and leaving tells the friend.
+  await friend.getByTestId('chess-again').click();
+  await expect(host.getByText('Bala wants a rematch!')).toBeVisible();
+  await host.getByTestId('chess-again').click();
+  await expect(host.getByText('You play Black.')).toBeVisible();
+  await friend.getByRole('button', { name: 'Back to games' }).click();
+  await friend.getByRole('button', { name: 'Leave', exact: true }).click();
+  await expect(host.getByTestId('online-notice')).toHaveText('Your friend left the game.');
   await host.context().close();
   await friend.context().close();
 });

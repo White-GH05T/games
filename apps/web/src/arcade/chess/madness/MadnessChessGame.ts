@@ -21,6 +21,7 @@ import { ChessStage } from '../stage';
 import { think } from './computer';
 import type { Question, Reply } from './computer.worker';
 import { startNotes, takeNotes, type Notes } from './notes';
+import type { OnlineBoard } from './online';
 import { randomSplit } from './splits';
 import { against, BY_COLOR, tell } from './words';
 
@@ -30,6 +31,8 @@ export type MadStep =
   | 'pass'
   /** `who` splits their coins. */
   | 'split'
+  /** Online: the friend is still splitting theirs. */
+  | 'waiting'
   | 'playing'
   | 'over';
 
@@ -40,7 +43,7 @@ export interface MadChessHud {
   save: ChessSave;
   opponent: MadOpponent;
   level: Level;
-  /** Whose side this device shows: the player against the computer, or whoever has to act. */
+  /** Whose side this device shows: its one player's, or that of whoever has to act. */
   me: Color;
   /** The computer is working out what to do. */
   thinking: boolean;
@@ -73,13 +76,26 @@ const PROMPTS: Record<Tool, string> = {
   break: 'Tap a marked square to break it for good.',
 };
 
+/** The squares to mark for what happened last. A broken square shows for itself. */
+function squaresOf(e: MadEvent | undefined): [number, number] | null {
+  if (e?.t === 'move') return [e.move.from, e.move.to];
+  return (e?.t === 'bribe' || e?.t === 'buy') && e.ok ? [e.sq, e.sq] : null;
+}
+
 /** Before the computer acts, so the player sees their own move land first. */
 const PAUSE = 450;
 /** Between two actions of the computer, so the player can follow. */
 const BETWEEN = 950;
 
-/** Madness Chess against the computer, or for two players on one device. */
-export class MadnessChessGame {
+/**
+ * Madness Chess against the computer, for two players on one device, or online. Online, `game`
+ * is what this player knows of the real one, which the server has. The same rules apply to it,
+ * so most of what the player does shows at once, before the server has answered.
+ */
+export class MadnessChessGame implements OnlineBoard {
+  onAct: ((act: MadAct) => void) | null = null;
+  /** The name of the friend playing online. */
+  friend = () => 'Your friend';
   private readonly stage: ChessStage;
   private readonly view: ChessScene;
   private readonly save = loadSave();
@@ -98,8 +114,12 @@ export class MadnessChessGame {
   private message = '';
   private opponent: MadOpponent;
   private level: Level;
-  /** The player's colour against the computer. */
+  /** The colour of the only player on this device. */
   private human: Color = 'w';
+  /** Only the server knows how the player's last action turned out. */
+  private asking = false;
+  /** The purse as it was, until the server says what a captured piece was worth. */
+  private owed: Pick<MadView, 'storage' | 'gain'> | null = null;
   /** What the computer has seen so far. It gets nothing else but its own view of the game. */
   private notes: Notes | null = null;
   private worker: Worker | null = null;
@@ -141,8 +161,13 @@ export class MadnessChessGame {
     this.stage.dispose();
   }
 
+  /** One player has this device to themselves. */
   private get alone() {
-    return this.opponent === 'cpu';
+    return this.opponent !== 'local';
+  }
+
+  get online() {
+    return this.opponent === 'online';
   }
 
   /** Whose side of the game is shown. */
@@ -151,7 +176,8 @@ export class MadnessChessGame {
   }
 
   private get cast() {
-    return this.alone ? against(this.human) : BY_COLOR;
+    if (!this.alone) return BY_COLOR;
+    return against(this.human, this.online ? this.friend() : undefined);
   }
 
   // ── Setup ──────────────────────────────────────────────────────────────────
@@ -175,6 +201,7 @@ export class MadnessChessGame {
     this.message = '';
     this.earned = 0;
     this.peeking = false;
+    this.notes = null;
     if (!this.alone) {
       this.hand('w', false);
       return;
@@ -213,7 +240,14 @@ export class MadnessChessGame {
   }
 
   split(coins: readonly number[]) {
-    if (this.step !== 'split' || !this.game.act(this.who, { a: 'split', coins })) return;
+    const act: MadAct = { a: 'split', coins };
+    if (this.step !== 'split' || !this.game.act(this.who, act)) return;
+    if (this.online) {
+      this.follow();
+      this.refresh();
+      this.onAct?.(act);
+      return;
+    }
     if (!this.alone) {
       this.hand(other(this.who), this.who === 'b');
       return;
@@ -228,7 +262,7 @@ export class MadnessChessGame {
 
   /** The player on this device may act now. */
   private get mine() {
-    return this.step === 'playing' && this.game.actor === this.me;
+    return this.step === 'playing' && !this.asking && this.game.actor === this.me;
   }
 
   /** Puts down whatever the player was about to do. */
@@ -349,50 +383,112 @@ export class MadnessChessGame {
 
   /** Something the player on this device does. */
   private act(act: MadAct) {
-    if (this.step !== 'playing' || !this.commit(this.me, act)) return;
-    this.askComputer();
+    if (this.step !== 'playing' || this.asking) return;
+    if (this.online && act.a === 'bribe') {
+      if (this.game.problem(this.me, act)) return;
+      this.asking = true;
+      this.letGo();
+      this.message = 'Offering the bribe…';
+      this.refresh();
+    } else if (!this.commit(this.me, act)) return;
+    if (this.online) this.onAct?.(act);
+    else this.askComputer();
   }
 
   /** Does what `by` asks, shows it, and tells about it. */
   private commit(by: Color, act: MadAct): boolean {
     const { game } = this;
-    const locked = other(game.turn);
-    const wasLocked = game.view('w').rage[locked] === 'locked';
+    const was = game.view(by);
     const e = game.act(by, act);
     if (!e) return false;
+    if (this.online && e.t === 'move' && e.move.captured)
+      this.owed ??= { storage: was.storage, gain: was.gain };
     this.watch(by !== this.human && act.a === 'bribe' ? act.coins : 0);
     // On a shared device the coins stay in view only while the same player goes on.
     if (!this.alone && game.actor !== by) this.peeking = false;
     this.letGo();
     this.show(e);
-    const theirs = this.alone && by !== this.human;
-    let words = theirs && e.t === 'donate' ? '' : tell(e, this.cast);
-    if (wasLocked && game.view('w').rage[locked] !== 'locked')
-      words = `${words} ${this.cast.name(locked)} can rage now!`.trim();
-    if (game.view(by).raging) words = theirs ? 'The computer rages!' : 'Rage! One more move.';
-    // A plain move of the computer leaves the news about the player's own action in place.
-    if (words || !theirs) this.message = words;
+    this.report(e, was);
     if (game.phase === 'over') this.finish();
     else if (!this.alone && this.save.rotate) this.view.face(game.turn);
     this.refresh();
     return true;
   }
 
+  /** Finds the words for what just happened. `was` is the game before it. */
+  private report(e: MadEvent, was: MadView) {
+    const { cast } = this;
+    const now = this.game.view('w');
+    const loser = other(e.by);
+    const theirs = this.alone && e.by !== this.human;
+    let words = theirs && e.t === 'donate' ? '' : tell(e, cast);
+    if (was.rage[loser] === 'locked' && now.rage[loser] !== 'locked')
+      words = `${words} ${cast.name(loser)} can rage now!`.trim();
+    if (now.raging) words = theirs ? `${cast.name(e.by)} rages!` : 'Rage! One more move.';
+    // A plain move of theirs leaves the news about the player's own action in place.
+    if (words || !theirs) this.message = words;
+  }
+
   private finish() {
     this.step = 'over';
     this.peeking = false;
     this.stopComputer();
-    if (!this.alone) return;
+    if (this.opponent !== 'cpu') return;
     const { winner } = this.game;
     const result = winner === null ? 'drawn' : winner === this.human ? 'won' : 'lost';
     this.earned = countResult(this.save, 'madRecord', this.level, result);
+  }
+
+  // ── Online ─────────────────────────────────────────────────────────────────
+
+  receive(view: MadView, fresh: boolean) {
+    const was = this.game.view(view.me);
+    const asked = this.asking;
+    this.game = MadnessChess.known(view);
+    this.human = this.who = view.me;
+    this.asking = false;
+    this.owed = null;
+    this.notes = null;
+    const news = fresh ? [] : view.log.slice(was.log.length);
+    const latest = news.at(-1);
+    if (fresh || asked || latest) this.letGo();
+    if (latest && news.length === 1) this.show(latest);
+    else if (fresh || view.fen !== was.fen) this.jump(view);
+    if (fresh) {
+      this.peeking = false;
+      this.message = '';
+      // At once: the player is still splitting coins, or has just come back to the game.
+      this.view.face(view.me, false);
+    } else if (latest) this.report(latest, was);
+    else if (asked) this.message = '';
+    this.follow();
+    this.refresh();
+  }
+
+  endOnline() {
+    if (this.online && this.step !== 'over' && this.step !== 'setup') this.setup();
+  }
+
+  /** Shows the board as it is, without playing out how it got there. */
+  private jump(view: MadView) {
+    this.view.setPosition(this.game.chess.board);
+    this.view.setTurned(view.turned);
+    this.last = squaresOf(view.log.at(-1));
+  }
+
+  /** Goes to the step the game is at. */
+  private follow() {
+    const { phase, ready } = this.game.view(this.human);
+    if (phase === 'over') this.finish();
+    else if (phase === 'playing') this.step = 'playing';
+    else this.step = ready[this.human] ? 'waiting' : 'split';
   }
 
   // ── The computer ───────────────────────────────────────────────────────────
 
   /** The computer sees what happened, as far as a player in its seat would. */
   private watch(paid = 0) {
-    if (this.alone && this.notes) takeNotes(this.notes, this.game.view(this.notes.me), paid);
+    if (this.notes) takeNotes(this.notes, this.game.view(this.notes.me), paid);
   }
 
   private stopComputer() {
@@ -404,7 +500,7 @@ export class MadnessChessGame {
   /** Lets the computer think, if it has something to decide. */
   private askComputer() {
     const { notes, game, level } = this;
-    if (!this.alone || !notes || this.step !== 'playing' || game.actor !== notes.me) return;
+    if (!notes || this.step !== 'playing' || game.actor !== notes.me) return;
     const id = ++this.request;
     this.thinking = true;
     this.emit();
@@ -440,17 +536,11 @@ export class MadnessChessGame {
 
   private show(e: MadEvent) {
     const { board } = this.game.chess;
-    if (e.t === 'move') {
-      this.view.animateMove(e.move, sideOf(e.move.piece), board);
-      this.last = [e.move.from, e.move.to];
-    } else if (e.t === 'break') {
-      this.view.breakSquare(e.sq);
-      // The hole shows for itself.
-      this.last = null;
-    } else if ((e.t === 'bribe' || e.t === 'buy') && e.ok) {
-      this.view.turnPiece(e.sq, board[e.sq]!);
-      this.last = [e.sq, e.sq];
-    }
+    const tookOver = (e.t === 'bribe' || e.t === 'buy') && e.ok;
+    if (e.t === 'move') this.view.animateMove(e.move, sideOf(e.move.piece), board);
+    else if (e.t === 'break') this.view.breakSquare(e.sq);
+    else if (tookOver) this.view.turnPiece(e.sq, board[e.sq]!);
+    if (e.t === 'move' || e.t === 'break' || tookOver) this.last = squaresOf(e);
     this.view.setTurned(this.game.view('w').turned);
   }
 
@@ -512,7 +602,7 @@ export class MadnessChessGame {
       who: this.who,
       starting: this.starting,
       view,
-      secrets: open ? { worth, frustrated, storage, gain } : null,
+      secrets: open ? { worth, frustrated, storage, gain, ...this.owed } : null,
       peeking: this.peeking,
       selected: this.selected,
       tool: this.tool,

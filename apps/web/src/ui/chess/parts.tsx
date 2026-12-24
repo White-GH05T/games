@@ -148,14 +148,14 @@ export function Segmented<T extends string>({
               type="button"
               aria-pressed={on}
               onClick={() => onPick(o.id)}
-              className="flex items-center justify-center gap-2 rounded-xl border-2 px-2 py-2.5 text-sm font-extrabold text-white transition-colors"
+              className="flex items-center justify-center gap-2 rounded-xl border-2 px-1 py-2.5 text-sm font-extrabold whitespace-nowrap text-white transition-colors"
               style={{
                 borderColor: on ? GOLD : 'rgba(255,255,255,0.1)',
                 background: on ? 'rgba(232,184,74,0.16)' : 'rgba(255,255,255,0.04)',
               }}
             >
               <o.icon
-                className="h-4 w-4"
+                className={`h-4 w-4 shrink-0 ${options.length > 2 ? 'max-[380px]:hidden' : ''}`}
                 style={{ color: on ? GOLD : '#ffffffaa' }}
                 aria-hidden="true"
               />

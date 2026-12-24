@@ -3,15 +3,24 @@
  * server (apps/rooms), and the player codes that name the rooms.
  *
  * A player's code is also the address of their room, so one code (and one link) works for
- * every game. The server knows nothing about the rules of the games: it seats the players,
- * puts their actions in one agreed order and replays them to whoever reconnects.
+ * every game. For most games the server knows nothing about the rules: it seats the players,
+ * puts their actions in one agreed order and replays them to whoever reconnects. In Madness
+ * Chess the players keep secrets from each other, so there the server plays the game itself
+ * and tells each player only what they may know.
  */
 
-export const ROOM_GAMES = ['chess', 'carrom', 'pinball', 'madness'] as const;
+/** `madness` is Madness Carrom. */
+export const ROOM_GAMES = ['chess', 'carrom', 'pinball', 'madness', 'madness-chess'] as const;
 export type RoomGame = (typeof ROOM_GAMES)[number];
 
 /** How many players each game has room for. */
-export const ROOM_SEATS: Record<RoomGame, number> = { chess: 2, carrom: 2, pinball: 2, madness: 8 };
+export const ROOM_SEATS: Record<RoomGame, number> = {
+  chess: 2,
+  carrom: 2,
+  pinball: 2,
+  madness: 8,
+  'madness-chess': 2,
+};
 
 /** 0 is the player whose room it is; friends get the first free seat after that. */
 export type Seat = number;
@@ -57,6 +66,7 @@ export type ClientMessage =
   /**
    * Recorded and sent to every player. `reset` drops the entries before it. When two devices
    * may make the same move, `turn` numbers it: only the first one with each number counts.
+   * In a game the server plays itself, this asks for something and `state` is the answer.
    */
   | { t: 'act'; k: number; d: unknown; reset?: boolean; turn?: number }
   /** A chat message. `k` continues the count of the sender's acts. */
@@ -94,6 +104,8 @@ export type ServerMessage =
       k: number;
       /** What these players have said so far. */
       chat: ChatLine[];
+      /** As in `state`, once a game the server plays itself has begun. */
+      state?: unknown;
     }
   | { t: 'room'; players: PerSeat<RoomPlayer | null>; here: PerSeat<boolean> }
   | ({ t: 'act' } & RoomEntry)
@@ -101,6 +113,11 @@ export type ServerMessage =
   | { t: 'skip'; k: number }
   | ({ t: 'say'; k: number } & ChatLine)
   | { t: 'live'; d: unknown }
+  /**
+   * For a game the server plays itself: all of it, as this player may see it. `k` is the
+   * highest recorded from this seat.
+   */
+  | { t: 'state'; k: number; d: unknown }
   /** The room is gone for this device; it should not reconnect. */
   | { t: 'over'; why: 'left' | 'expired' | 'replaced' }
   | { t: 'error'; code: RoomError };

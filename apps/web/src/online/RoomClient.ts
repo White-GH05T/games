@@ -31,6 +31,11 @@ export interface RoomClientEvents {
   /** Who is in the room, after any entries that came with the news. */
   room(players: PerSeat<RoomPlayer | null>, here: PerSeat<boolean>): void;
   live(d: unknown): void;
+  /**
+   * In a game the server plays itself: how it stands now. Only told once the server has dealt
+   * with everything this device has done, so it is never older than what is on screen.
+   */
+  state?(d: unknown): void;
   /** Everything said so far, and our own messages the server has not confirmed yet. */
   chat(lines: ChatLine[], sending: string[]): void;
   link(up: boolean): void;
@@ -212,6 +217,7 @@ export class RoomClient {
         // left meanwhile it was meant for nobody else.
         this.pending = alone(m.players) ? [] : this.pending.filter((p) => p.k > m.k);
         for (const p of this.pending) this.post(p);
+        this.showState(m.state);
         this.chat = m.chat;
         this.showChat();
         events.room(m.players, m.here);
@@ -240,6 +246,10 @@ export class RoomClient {
       case 'live':
         events.live(m.d);
         break;
+      case 'state':
+        if (this.seat !== null) this.confirm(this.seat, m.k);
+        this.showState(m.d);
+        break;
       case 'over':
         this.finish(m.why);
         break;
@@ -259,6 +269,10 @@ export class RoomClient {
   /** The server has recorded everything up to `k` from this seat. */
   private confirm(seat: Seat, k: number) {
     if (seat === this.seat) this.pending = this.pending.filter((p) => p.k > k);
+  }
+
+  private showState(d: unknown) {
+    if (d !== undefined && !this.pending.some((p) => p.t === 'act')) this.o.events.state?.(d);
   }
 
   private showChat() {

@@ -37,8 +37,8 @@ The home page's **My games** panel lists every game in this collection. Besides 
   keys or touch drag to fly; guns fire on their own; Space uses the ship's ability.
 
 - **Chess 3D** — against the computer at four levels, a friend on the same device, or a
-  friend online. Tap a piece, then a glowing square. In **Madness**, against the computer or a
-  friend on the same device, each player splits 250 secret coins between their pieces. Pieces
+  friend online. Tap a piece, then a glowing square. **Madness** can be played in the same three
+  ways: each player splits 250 secret coins between their pieces. Pieces
   that move more than they are paid for get frustrated and can be bribed; players can also buy
   enemy pieces, donate coins, break squares, and once per game rage for two moves in one turn.
   Bribing a piece or breaking a square takes a piece of your own that could move there. The
@@ -64,14 +64,20 @@ All of them run in the browser (`apps/web/src/arcade`). Every game has its own a
 
 ### Playing online
 
-Chess, Carrom and Thunder Pinball can be played between two devices, and Carrom's Madness mode
-between up to eight. The home page asks once for a name and
+Chess (Classic and Madness), Carrom and Thunder Pinball can be played between two devices, and
+Carrom's Madness mode between up to eight. The home page asks once for a name and
 an emoji picture (both can be changed later) and makes the player's own code, such as
 `ARUN-7K4Q`. Whoever opens a game with **Online → Invite a friend** can be joined with that
 code, typed on the home page or in the game, or with a link (`#/join/ARUN-7K4Q`). There are no
 accounts: the profile stays on the device. Players can chat during and after a game; messages
-are kept in the room only until one of them leaves (in Madness, until everyone else has). In
-Madness the computer plays for whoever leaves, loses connection or takes longer than a minute.
+are kept in the room only until one of them leaves (in Madness Carrom, until everyone else has).
+In Madness Carrom the computer plays for whoever leaves, loses connection or takes longer than a
+minute.
+
+In most games the server only passes on what the players do, and each device checks it. In
+Madness Chess the players have secrets, so the server plays the real game (`madness.ts` in
+`apps/rooms/src`): it checks every action and tells each player only what `MadnessChess.view`
+lets them know.
 
 The room server is `apps/rooms`, a Cloudflare Worker with one Durable Object per code. Run it
 locally on :8787 beside the web app:
