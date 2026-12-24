@@ -15,6 +15,10 @@ The home page's **My games** panel lists every game in this collection. Besides 
 - **Carrom** — against the computer, a friend on the same device, or a friend online. Drag
   the striker along your baseline (or use the slider / ← →), pull back anywhere on the board
   to aim, release to shoot.
+  **Madness** mode seats 2 to 8 people and computers on one device, and the board has a side
+  for each of them: a rectangle for two, a triangle for three, up to an octagon. Everyone picks
+  a coin colour and clears it first to win. Marked coins carry tasks that pay out powers such as
+  extra lives, stones on the board, covered corners, ghost coins and mirrored aim.
 - **Hole It** — steer a black hole through 3D worlds, swallowing anything smaller than you
   to grow. Every stage is a new world (city, forest, sea, desert, fruit picnic, farm, snowland,
   candy land and space, then round again with new missions), each with its own clock, devour goal and mission such
