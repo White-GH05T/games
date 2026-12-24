@@ -3,6 +3,40 @@ import { expect as baseExpect, test, type Browser, type Page } from '@playwright
 // Two browsers share the machine, and each draws its game without a graphics card.
 const expect = baseExpect.configure({ timeout: 25_000 });
 
+/** What each visitor's page went through, printed when a test fails. */
+let visitors: { page: Page; notes: string[] }[] = [];
+
+function follow(page: Page) {
+  const started = Date.now();
+  const notes: string[] = [];
+  const note = (text: string) =>
+    notes.push(`${((Date.now() - started) / 1000).toFixed(1)}s ${text.slice(0, 160)}`);
+  page.on('pageerror', (e) => note(`error ${e.message}`));
+  page.on('console', (m) => m.type() === 'error' && note(`console ${m.text()}`));
+  page.on('framenavigated', (f) => f === page.mainFrame() && note(`at ${f.url()}`));
+  page.on('websocket', (ws) => {
+    note('socket opening');
+    ws.on('framesent', (f) => note(`sent ${String(f.payload).replace(/"secret":"[^"]*",/, '')}`));
+    ws.on('framereceived', (f) => note(`got ${String(f.payload)}`));
+    ws.on('socketerror', (e) => note(`socket error ${e}`));
+    ws.on('close', () => note('socket closed'));
+  });
+  visitors.push({ page, notes });
+}
+
+test.afterEach(async ({ browserName: _ }, info) => {
+  const seen = visitors;
+  visitors = [];
+  if (info.status === info.expectedStatus) return;
+  for (const [i, { page, notes }] of seen.entries()) {
+    const text = await page
+      .locator('body')
+      .innerText({ timeout: 5000 })
+      .catch((e: Error) => `(no text: ${e.message.split('\n')[0]})`);
+    console.log(`Visitor ${i + 1}\n  ${notes.slice(-40).join('\n  ')}\n  On screen: ${text}`);
+  }
+});
+
 /** Someone on their own device, visiting for the first time. */
 async function visitor(browser: Browser, address = '/', phone = false): Promise<Page> {
   const context = await browser.newContext({
@@ -11,6 +45,7 @@ async function visitor(browser: Browser, address = '/', phone = false): Promise<
     ...(phone ? { viewport: { width: 390, height: 844 }, hasTouch: true } : {}),
   });
   const page = await context.newPage();
+  follow(page);
   await page.goto(address);
   return page;
 }

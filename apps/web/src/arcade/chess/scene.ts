@@ -193,6 +193,9 @@ export interface Highlights {
   check: number;
 }
 
+/** Frames drawn after the last change, so the final state is certainly on screen. */
+const SETTLE_FRAMES = 3;
+
 export class ChessScene {
   readonly scene: Scene;
   private readonly camera: ArcRotateCamera;
@@ -203,6 +206,8 @@ export class ChessScene {
   private tweens: Tween[] = [];
   private sinking: { mesh: Mesh; t: number }[] = [];
   private camTween: { from: number; to: number; t: number } | null = null;
+  /** Frames still to draw before the picture can be left alone. */
+  private due = SETTLE_FRAMES;
   private readonly marks: { tile: Mesh; last: Mesh[]; check: Mesh; dots: Mesh[]; rings: Mesh[] };
 
   constructor(
@@ -374,6 +379,7 @@ export class ChessScene {
 
   /** Shows the pieces of `board` instantly (new game, undo). */
   setPosition(board: Int8Array) {
+    this.wake();
     this.finishAll();
     for (const m of this.pieces) m?.dispose();
     for (const s of this.sinking) s.mesh.dispose();
@@ -454,6 +460,7 @@ export class ChessScene {
   }
 
   setHighlights(h: Highlights) {
+    this.wake();
     const { tile, last, check, dots, rings } = this.marks;
     const place = (mesh: Mesh, sq: number, y = TOP + 0.004) => {
       mesh.position = at(sq, y);
@@ -479,6 +486,7 @@ export class ChessScene {
 
   /** Turns the camera to look from `color`'s side of the board. */
   face(color: Color, animate = true) {
+    this.wake();
     const target = color === 'w' ? -Math.PI / 2 : Math.PI / 2;
     // Go the short way round from wherever the player has spun the camera.
     let from = this.camera.alpha;
@@ -495,6 +503,7 @@ export class ChessScene {
 
   /** Pulls the camera back on tall, narrow screens so the whole board fits. */
   fit(aspect: number) {
+    this.wake();
     const cam = this.camera;
     // Far enough that the board's full width fits the screen's horizontal view.
     const halfWidth = Math.tan(cam.fov / 2) * Math.max(0.3, aspect);
@@ -511,6 +520,31 @@ export class ChessScene {
       tw.done?.();
     }
     this.tweens = [];
+  }
+
+  /** Something visible changed. */
+  readonly wake = () => {
+    this.due = SETTLE_FRAMES;
+  };
+
+  /**
+   * Draws a frame if there is anything new to see. A chess board stands still most of the
+   * time, and redrawing it anyway drains phones and starves the rest of the page.
+   */
+  draw() {
+    const { camera } = this;
+    const moving =
+      this.tweens.length > 0 ||
+      this.sinking.length > 0 ||
+      this.camTween !== null ||
+      camera.inertialAlphaOffset !== 0 ||
+      camera.inertialBetaOffset !== 0 ||
+      camera.inertialRadiusOffset !== 0;
+    // Until its shaders are compiled, part of the scene is missing from the picture.
+    if (moving || (this.due === 1 && !this.scene.isReady())) this.wake();
+    if (this.due === 0) return;
+    this.due--;
+    this.scene.render();
   }
 
   private update(dt: number) {

@@ -244,6 +244,48 @@ test('nova strike: the hangar sells upgrades and a flight starts', async ({ page
   await expect(page.getByTestId('nova-hangar')).toBeVisible();
 });
 
+test('chess 3d: the board is redrawn only while something moves', async ({ page }) => {
+  await page.addInitScript(() => {
+    const gl = WebGL2RenderingContext.prototype;
+    const draw = gl.drawElements;
+    const seen = window as unknown as { draws: number };
+    seen.draws = 0;
+    gl.drawElements = function (...args) {
+      seen.draws++;
+      return draw.apply(this, args);
+    };
+  });
+  const draws = () => page.evaluate(() => (window as unknown as { draws: number }).draws);
+  /** Waits until half a second passes without drawing. */
+  const still = () =>
+    expect(async () => {
+      const before = await draws();
+      await page.waitForTimeout(500);
+      expect(await draws()).toBe(before);
+    }).toPass({ timeout: 20_000 });
+
+  await page.goto('/#/chess-3d');
+  await page.getByRole('button', { name: '2 Players' }).click();
+  await page.getByTestId('chess-start').click();
+  await expect(page.getByTestId('chess-status')).toHaveText('White (Player 1) to move');
+  await still();
+  const canvas = page.getByLabel(/3D chess board/);
+  const before = await canvas.screenshot();
+
+  // Turning the board and zooming still work after a rest.
+  const box = (await canvas.boundingBox())!;
+  await page.mouse.move(box.x + 60, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 160, box.y + box.height / 2, { steps: 4 });
+  await page.mouse.up();
+  await still();
+  const turned = await canvas.screenshot();
+  expect(turned.equals(before)).toBe(false);
+  await page.mouse.wheel(0, 300);
+  await still();
+  expect((await canvas.screenshot()).equals(turned)).toBe(false);
+});
+
 test('chess 3d: the computer opens as white, and resigning ends the game', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Play Chess 3D' }).click();
