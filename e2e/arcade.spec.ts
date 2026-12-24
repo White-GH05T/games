@@ -84,6 +84,101 @@ test('carrom: two players can share one device', async ({ page }) => {
   await expect(page.getByTestId('carrom-message')).toContainText('Your break');
 });
 
+test('carrom madness: up to eight players, each with a side of the board and a colour', async ({
+  page,
+}) => {
+  await page.goto('/#/carrom');
+  await page.getByRole('button', { name: 'Madness' }).click();
+  await expect(page.getByRole('heading', { name: 'Carrom Madness' })).toBeVisible();
+  await page.getByRole('button', { name: '8 players, Octagon' }).click();
+  await expect(page.getByLabel('Name of player 8')).toHaveValue('Nina');
+
+  // Taking somebody's colour gives them the old one, so that no two are the same.
+  await page.getByRole('button', { name: 'Colour of player 1: Ruby' }).click();
+  await page.getByRole('button', { name: 'Sky', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Colour of player 1: Sky' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Colour of player 2: Ruby' })).toBeVisible();
+
+  await page.getByLabel('Name of player 1').fill('Asha');
+  await page.getByRole('button', { name: 'Player 2 is a computer. Change' }).click();
+  await expect(page.getByLabel('Name of player 2')).toHaveValue('Player 2');
+  await page.getByTestId('madness-start').click();
+  await expect(page.getByTestId('madness-player-0')).toContainText('Asha');
+  await expect(page.getByTestId('madness-player-7')).toContainText('5');
+
+  // Madness and the open game are still there after a refresh.
+  await page.reload();
+  await page.getByTestId('madness-resume').click();
+  await expect(page.getByTestId('madness-player-0')).toContainText('Asha');
+  await expect(page.getByTestId('madness-message')).toContainText(/goes on|starts/);
+  await page.getByRole('button', { name: 'Players and new game' }).click();
+  await page.getByRole('button', { name: 'vs Computer' }).click();
+  await expect(page.getByTestId('carrom-card-computer')).toContainText('Computer');
+});
+
+test('carrom madness: finishing a task gives a choice of powers', async ({ page }) => {
+  // A game on the triangle with a marked coin on the way from the first player's line to a corner.
+  const discs = Array.from({ length: 25 }, (_, i) => [
+    Math.cos(i * 2.4) * (i === 0 ? 0 : 40 + i * 3.4),
+    Math.sin(i * 2.4) * (i === 0 ? 0 : 40 + i * 3.4) - 20,
+    0,
+  ]);
+  discs[1] = [323, 212, 0];
+  discs.push([0, 0, 0]);
+  const game = {
+    v: 1,
+    players: ['Asha', 'Ben', 'Chitra'].map((name, i) => ({ name, color: i, computer: false })),
+    level: 'easy',
+    seed: 5,
+    turn: 0,
+    turns: 5,
+    phase: 'aim',
+    offer: [],
+    keep: false,
+    winner: null,
+    lives: [0, 0, 0],
+    effects: [],
+    tasks: [{ kind: 'pot', coin: 1, pocket: null, left: 9 }],
+    discs,
+  };
+  await page.addInitScript((state) => {
+    localStorage.setItem('carrom.madness.on', '1');
+    if (localStorage.getItem('carrom.madness')) return;
+    localStorage.setItem(
+      'carrom.madness',
+      JSON.stringify({ count: 3, level: 'easy', game: state }),
+    );
+  }, game);
+  await page.goto('/#/carrom');
+  await page.getByTestId('madness-resume').click();
+  await expect(page.getByTestId('madness-player-0')).toContainText('8');
+  await page.getByLabel('Striker position').fill('190');
+
+  // Pull back anywhere on the board: only the direction and the length count. A soft shot, so
+  // that the striker doesn't follow the coin down.
+  const box = (await page.getByTestId('madness-canvas').boundingBox())!;
+  const x = box.x + box.width / 2;
+  const y = box.y + 30;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  const pull = (56 * box.height) / 912;
+  await page.mouse.move(x - pull * 0.96, y - pull * 0.277, { steps: 5 });
+  await page.mouse.up();
+  const powers = page.getByTestId('madness-powers');
+  await expect(powers.getByRole('button')).toHaveCount(3, { timeout: 20_000 });
+  await expect(page.getByTestId('madness-player-0')).toContainText('7');
+  const first = powers.getByRole('button').first();
+  await expect(first).toContainText('Extra Life');
+  // The choice is still open after a refresh.
+  await page.reload();
+  await page.getByTestId('madness-resume').click();
+  await first.click();
+  await expect(powers).toHaveCount(0);
+  await expect(page.getByTestId('madness-news')).toContainText('Extra Life');
+  await expect(page.getByTestId('madness-player-0')).toHaveAttribute('aria-current', 'true');
+  await expect(page.getByLabel('1 extra life')).toBeVisible();
+});
+
 // The 3D games render with software graphics on CI machines, a few frames a second, and their
 // clocks advance per frame, so these checks wait much longer than on a real device.
 const SLOW = { timeout: 45_000 };

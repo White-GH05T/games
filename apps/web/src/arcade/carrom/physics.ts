@@ -32,10 +32,10 @@ const SLIDE_DECEL = 880; // mm/s², ≈ 0.09 g
 const LINEAR_DAMPING = 0.18; // 1/s
 const STOP_SPEED = 6;
 const COIN_RESTITUTION = 0.88;
-const WALL_RESTITUTION = 0.7;
+export const WALL_RESTITUTION = 0.7;
 /** Real weights: a coin is about 5.5 g, a tournament striker about 15 g. */
-const COIN_MASS = 5.5;
-const STRIKER_MASS = 15;
+export const COIN_MASS = 5.5;
+export const STRIKER_MASS = 15;
 export const STEP = 1 / 240;
 
 export type DiscKind = 'white' | 'black' | 'queen' | 'striker';
@@ -93,6 +93,58 @@ export function isMoving(discs: readonly Disc[]): boolean {
   return discs.some((d) => !d.pocketed && (d.vx !== 0 || d.vy !== 0));
 }
 
+/** Anything that slides on a board. */
+export interface Body {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  r: number;
+  m: number;
+}
+
+/** Moves a sliding disc on and lets friction slow it. `grip` below 1 is a slippery board. */
+export function glide(d: Body, dt: number, grip = 1) {
+  d.x += d.vx * dt;
+  d.y += d.vy * dt;
+  const speed = Math.hypot(d.vx, d.vy);
+  const next = Math.max(0, speed - SLIDE_DECEL * grip * dt) * (1 - LINEAR_DAMPING * grip * dt);
+  if (next < STOP_SPEED) {
+    d.vx = 0;
+    d.vy = 0;
+  } else {
+    d.vx *= next / speed;
+    d.vy *= next / speed;
+  }
+}
+
+/** Two discs meet: they are moved apart and trade momentum. False if they don't touch. */
+export function bump(a: Body, b: Body): boolean {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const min = a.r + b.r;
+  const distSq = dx * dx + dy * dy;
+  if (distSq >= min * min || distSq === 0) return false;
+  const dist = Math.sqrt(distSq);
+  const nx = dx / dist;
+  const ny = dy / dist;
+  // Separate in proportion to mass so heavy strikers barely move.
+  const overlap = min - dist;
+  const total = a.m + b.m;
+  a.x -= nx * overlap * (b.m / total);
+  a.y -= ny * overlap * (b.m / total);
+  b.x += nx * overlap * (a.m / total);
+  b.y += ny * overlap * (a.m / total);
+  const rel = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+  if (rel >= 0) return true;
+  const impulse = (-(1 + COIN_RESTITUTION) * rel) / (1 / a.m + 1 / b.m);
+  a.vx -= (impulse / a.m) * nx;
+  a.vy -= (impulse / a.m) * ny;
+  b.vx += (impulse / b.m) * nx;
+  b.vy += (impulse / b.m) * ny;
+  return true;
+}
+
 /**
  * Advances the board by one fixed step. Returns the discs that dropped into a pocket during
  * the step. They are flagged `pocketed` and stop taking part, but keep the position and
@@ -102,50 +154,11 @@ export function step(discs: Disc[], dt = STEP): Disc[] {
   const dropped: Disc[] = [];
   const live = discs.filter((d) => !d.pocketed);
 
-  for (const d of live) {
-    if (d.vx === 0 && d.vy === 0) continue;
-    d.x += d.vx * dt;
-    d.y += d.vy * dt;
-    const speed = Math.hypot(d.vx, d.vy);
-    const next = Math.max(0, speed - SLIDE_DECEL * dt) * (1 - LINEAR_DAMPING * dt);
-    if (next < STOP_SPEED) {
-      d.vx = 0;
-      d.vy = 0;
-    } else {
-      d.vx *= next / speed;
-      d.vy *= next / speed;
-    }
-  }
+  for (const d of live) if (d.vx !== 0 || d.vy !== 0) glide(d, dt);
 
   // Disc–disc collisions.
-  for (let i = 0; i < live.length; i++) {
-    const a = live[i]!;
-    for (let j = i + 1; j < live.length; j++) {
-      const b = live[j]!;
-      const dx = b.x - a.x;
-      const dy = b.y - a.y;
-      const min = a.r + b.r;
-      const distSq = dx * dx + dy * dy;
-      if (distSq >= min * min || distSq === 0) continue;
-      const dist = Math.sqrt(distSq);
-      const nx = dx / dist;
-      const ny = dy / dist;
-      // Separate in proportion to mass so heavy strikers barely move.
-      const overlap = min - dist;
-      const total = a.m + b.m;
-      a.x -= nx * overlap * (b.m / total);
-      a.y -= ny * overlap * (b.m / total);
-      b.x += nx * overlap * (a.m / total);
-      b.y += ny * overlap * (a.m / total);
-      const rel = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
-      if (rel >= 0) continue;
-      const impulse = (-(1 + COIN_RESTITUTION) * rel) / (1 / a.m + 1 / b.m);
-      a.vx -= (impulse / a.m) * nx;
-      a.vy -= (impulse / a.m) * ny;
-      b.vx += (impulse / b.m) * nx;
-      b.vy += (impulse / b.m) * ny;
-    }
-  }
+  for (let i = 0; i < live.length; i++)
+    for (let j = i + 1; j < live.length; j++) bump(live[i]!, live[j]!);
 
   for (const d of live) {
     // Cushions.

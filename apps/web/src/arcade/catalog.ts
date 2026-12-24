@@ -35,8 +35,8 @@ export const GAMES: readonly GameEntry[] = [
     id: 'carrom',
     title: 'Carrom',
     tagline:
-      'Flick the striker, pocket your coins and cover the queen. Play the computer, or a friend here or online.',
-    tags: ['vs Computer', '2 players', ...ONLINE],
+      'Flick the striker, pocket your coins and cover the queen. Or go wild in Madness: 2 to 8 players, new boards, powers.',
+    tags: ['vs Computer', '2 to 8 players', ...ONLINE],
     screen: 'carrom',
     accent: '#ff6b57',
     gradient: ['#c2412d', '#3b0d0a'],

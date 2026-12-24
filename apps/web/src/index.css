@@ -297,6 +297,60 @@
     linear-gradient(180deg, #6a2fb8 0%, #4e1f95 50%, #33106b 100%);
 }
 
+/* Madness Carrom: a quiet, dark table. */
+.mad-bg {
+  background:
+    radial-gradient(ellipse 80% 55% at 50% 45%, rgb(70 60 130 / 0.28), transparent 70%),
+    linear-gradient(180deg, #15112a 0%, #0d0a1a 100%);
+}
+.mad-players {
+  grid-template-columns: repeat(var(--cols), minmax(0, 11rem));
+  justify-content: center;
+}
+@media (min-width: 900px) {
+  .mad-players {
+    grid-template-columns: repeat(var(--wide), minmax(0, 11rem));
+  }
+}
+@media (orientation: landscape) and (max-height: 560px) {
+  .mad-players {
+    grid-template-columns: repeat(min(var(--cols), 2), minmax(0, 1fr));
+  }
+}
+.mad-chips {
+  scrollbar-width: none;
+}
+.mad-chips::-webkit-scrollbar {
+  display: none;
+}
+.mad-card {
+  animation: mad-card 0.3s ease-out backwards;
+}
+@keyframes mad-card {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+.mad-news {
+  animation: mad-news 3.4s ease both;
+}
+@keyframes mad-news {
+  0% {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+  8%,
+  88% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
 /* Carrom striker slider: a wooden rail with red end caps and a striker for a thumb. */
 .striker-rail {
   -webkit-appearance: none;
@@ -344,6 +398,22 @@
   border: 3px solid #cfe0ff;
   background: radial-gradient(circle at 35% 30%, #6f8ff5, #2440a8 55%, #101f5c);
   box-shadow: 0 3px 6px rgb(0 0 0 / 0.45);
+}
+
+/* The same slider in Madness: dark, with a silver striker. */
+.mad-rail::-webkit-slider-runnable-track {
+  background: linear-gradient(180deg, #2a3350, #39446a);
+}
+.mad-rail::-moz-range-track {
+  background: linear-gradient(180deg, #2a3350, #39446a);
+}
+.mad-rail::-webkit-slider-thumb {
+  border-color: #33405f;
+  background: radial-gradient(circle at 35% 30%, #ffffff, #c3cee4 55%, #6d7a98);
+}
+.mad-rail::-moz-range-thumb {
+  border-color: #33405f;
+  background: radial-gradient(circle at 35% 30%, #ffffff, #c3cee4 55%, #6d7a98);
 }
 
 /* Hole It: touch joystick and score pop-ups drawn over the 3D view. */

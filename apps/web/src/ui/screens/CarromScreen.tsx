@@ -11,7 +11,9 @@ import { BASELINE_MAX, BASELINE_MIN, type Side } from '../../arcade/carrom/physi
 import { avatarOf, useProfile } from '../../online/profile';
 import { headedForRoom, onlineAvailable, useRoom } from '../../online/roomStore';
 import { useApp } from '../../state/appStore';
-import { ArrowLeft, Cpu, Globe, RotateCcw, Users } from 'lucide-react';
+import { ArrowLeft, RotateCcw } from 'lucide-react';
+import { MadnessScreen } from '../carrom/MadnessScreen';
+import { ModeToggle, type CarromPlay } from '../carrom/ModeToggle';
 import { Button } from '../components/Button';
 import { GameLogo } from '../components/GameLogo';
 import { LeaveGame } from '../online/LeaveGame';
@@ -164,49 +166,43 @@ function RoundButton({
   );
 }
 
-function ModeToggle({
-  mode,
-  onPick,
-}: {
-  mode: CarromMode | undefined;
-  onPick: (mode: CarromMode) => void;
-}) {
-  const options = [
-    { id: 'cpu' as const, label: 'vs Computer', icon: Cpu },
-    { id: 'local' as const, label: '2 Players', icon: Users },
-    ...(onlineAvailable ? [{ id: 'online' as const, label: 'Online', icon: Globe }] : []),
-  ];
-  return (
-    <div
-      className="flex rounded-full bg-black/30 p-0.5 shadow-inner"
-      role="group"
-      aria-label="Game mode"
-      data-testid="carrom-mode"
-    >
-      {options.map((o) => {
-        const on = o.id === mode;
-        return (
-          <button
-            key={o.id}
-            type="button"
-            aria-pressed={on}
-            onClick={() => {
-              if (!on) onPick(o.id);
-            }}
-            className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-bold transition-colors sm:text-xs ${
-              on ? 'bg-[#ffd84d] text-[#5a2a00]' : 'text-white/75 hover:text-white'
-            }`}
-          >
-            <o.icon className="h-3.5 w-3.5" aria-hidden="true" />
-            {o.label}
-          </button>
-        );
-      })}
-    </div>
+const MADNESS_KEY = 'carrom.madness.on';
+
+/** The classic board, or Madness. The choice is remembered. */
+export default function CarromScreen() {
+  const [madness, setMadness] = useState(() => {
+    try {
+      // A friend's invitation always goes to the classic board.
+      return !headedForRoom('carrom') && localStorage.getItem(MADNESS_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [classic, setClassic] = useState<CarromMode>();
+  const pick = (mode: CarromPlay) => {
+    const on = mode === 'madness';
+    if (mode !== 'madness') setClassic(mode);
+    setMadness(on);
+    try {
+      localStorage.setItem(MADNESS_KEY, on ? '1' : '0');
+    } catch {
+      // Storage unavailable: the choice lasts for this visit only.
+    }
+  };
+  return madness ? (
+    <MadnessScreen onMode={pick} />
+  ) : (
+    <ClassicCarrom start={classic} onMadness={() => pick('madness')} />
   );
 }
 
-export default function CarromScreen() {
+function ClassicCarrom({
+  start,
+  onMadness,
+}: {
+  start: CarromMode | undefined;
+  onMadness: () => void;
+}) {
   const goTo = useApp((s) => s.goTo);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const gameRef = useRef<CarromGame | null>(null);
@@ -230,6 +226,7 @@ export default function CarromScreen() {
     );
     playRef.current = play;
     if (headedForRoom('carrom')) game.setMode('online');
+    else if (start) game.setMode(start);
     else if (!onlineAvailable && game.currentMode === 'online') game.setMode('cpu');
     const detach = room.attach('carrom', play);
     return () => {
@@ -237,7 +234,7 @@ export default function CarromScreen() {
       game.dispose();
       gameRef.current = null;
     };
-  }, []);
+  }, [start]);
 
   const mode: CarromMode = hud?.mode ?? 'cpu';
   const local = mode === 'local';
@@ -270,9 +267,10 @@ export default function CarromScreen() {
     if (online && hud.phase !== 'over') setConfirmLeave(true);
     else goTo('menu');
   };
-  const pickMode = (m: CarromMode) => {
+  const pickMode = (m: CarromPlay) => {
     if (useRoom.getState().phase !== 'idle') useRoom.getState().leave();
-    gameRef.current?.setMode(m);
+    if (m === 'madness') onMadness();
+    else gameRef.current?.setMode(m);
   };
 
   return (
