@@ -27,7 +27,7 @@ import {
 } from '../arcade/carrom/madness/online';
 import { Madness, type MadMove, type MadState } from '../arcade/carrom/madness/sim';
 import { OnlineChess, type ChessTable } from '../arcade/chess/online';
-import { Chess, squareOf, type Color } from '../arcade/chess/rules';
+import { Chess, squareOf, type Color } from '@frontier/shared/chess';
 import { AVATARS, avatarOf, loadProfile } from './profile';
 import { RoomClient, type RoomClientEvents, type RoomEnd, type Socket } from './RoomClient';
 import type { RoomPlay } from './roomStore';

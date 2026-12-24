@@ -1,12 +1,8 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
-  ChessBishop,
   ChessKing,
-  ChessKnight,
-  ChessPawn,
   ChessQueen,
-  ChessRook,
   Cpu,
   Crown,
   Flag,
@@ -28,17 +24,30 @@ import { LEVEL_INFO, LEVELS, type Level } from '../../arcade/chess/ai';
 import { ChessGame, type ChessHud } from '../../arcade/chess/ChessGame';
 import type { Opponent, SidePick } from '../../arcade/chess/meta';
 import { OnlineChess } from '../../arcade/chess/online';
-import { BISHOP, KNIGHT, QUEEN, ROOK, type Color, type PieceType } from '../../arcade/chess/rules';
+import type { Color, PieceType } from '@frontier/shared/chess';
 import { avatarOf, useProfile } from '../../online/profile';
 import { headedForRoom, onlineAvailable, useRoom } from '../../online/roomStore';
 import { useApp } from '../../state/appStore';
+import { MadnessChess } from '../chess/MadnessChess';
+import {
+  Button,
+  colorName,
+  DRAWN,
+  GOLD,
+  ICON_BUTTON,
+  IconButton,
+  Panel,
+  PIECE_ICONS,
+  Promotion,
+  Resign,
+  RulesPicker,
+  Segmented,
+} from '../chess/parts';
 import { GameLogo } from '../components/GameLogo';
 import { LeaveGame } from '../online/LeaveGame';
 import { OnlineLobby } from '../online/OnlineLobby';
 import { Chat } from '../online/Chat';
 import { Presence, useFriend } from '../online/Presence';
-
-const GOLD = '#e8b84a';
 
 const LEVEL_ICONS: Record<Level, LucideIcon> = {
   easy: Leaf,
@@ -47,145 +56,7 @@ const LEVEL_ICONS: Record<Level, LucideIcon> = {
   hell: Skull,
 };
 
-const PIECE_ICONS: Record<PieceType, LucideIcon> = {
-  p: ChessPawn,
-  n: ChessKnight,
-  b: ChessBishop,
-  r: ChessRook,
-  q: ChessQueen,
-  k: ChessKing,
-};
-
 const PIECE_VALUE: Record<PieceType, number> = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
-
-const colorName = (c: Color) => (c === 'w' ? 'White' : 'Black');
-
-function Button({
-  children,
-  onClick,
-  tone = 'gold',
-  label,
-  testId,
-  disabled,
-  autoFocus,
-}: {
-  children: ReactNode;
-  onClick: () => void;
-  tone?: 'gold' | 'plain';
-  label?: string;
-  testId?: string;
-  disabled?: boolean;
-  autoFocus?: boolean;
-}) {
-  const tones = {
-    gold: 'bg-gradient-to-b from-[#ffe7a3] to-[#c98a1f] text-[#3b2208] shadow-[0_5px_0_#6b440c,0_0_26px_rgba(232,184,74,0.45)]',
-    plain: 'bg-white/12 text-white shadow-[0_4px_0_rgba(0,0,0,0.35)]',
-  };
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-label={label}
-      data-testid={testId}
-      disabled={disabled}
-      autoFocus={autoFocus}
-      className={`inline-flex items-center justify-center gap-2 rounded-2xl px-6 py-3 font-display text-lg font-extrabold tracking-wide uppercase transition-transform active:translate-y-1 disabled:opacity-40 ${tones[tone]}`}
-    >
-      {children}
-    </button>
-  );
-}
-
-const ICON_BUTTON =
-  'grid h-10 w-10 place-items-center rounded-xl border border-white/15 bg-black/55 text-white backdrop-blur transition-colors hover:bg-white/15 disabled:opacity-35';
-
-function IconButton({
-  icon: Icon,
-  label,
-  onClick,
-  disabled,
-  testId,
-}: {
-  icon: LucideIcon;
-  label: string;
-  onClick: () => void;
-  disabled?: boolean;
-  testId?: string;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      aria-label={label}
-      title={label}
-      data-testid={testId}
-      className={ICON_BUTTON}
-    >
-      <Icon className="h-5 w-5" aria-hidden="true" />
-    </button>
-  );
-}
-
-function Panel({ children }: { children: ReactNode }) {
-  return (
-    <div className="safe-area absolute inset-0 z-20 grid place-items-center overflow-y-auto bg-[#0b0616]/55 p-3 backdrop-blur-sm">
-      <div className="flex w-full max-w-md flex-col items-center gap-4 rounded-3xl border border-[#e8b84a]/30 bg-gradient-to-b from-[#2a1846]/95 to-[#120a20]/95 p-5 text-center shadow-[0_0_60px_rgba(232,184,74,0.22)] sm:p-6">
-        {children}
-      </div>
-    </div>
-  );
-}
-
-function Segmented<T extends string>({
-  label,
-  value,
-  options,
-  onPick,
-}: {
-  label: string;
-  value: T;
-  options: { id: T; label: string; icon: LucideIcon }[];
-  onPick: (v: T) => void;
-}) {
-  return (
-    <div className="w-full">
-      <div className="mb-1.5 text-left text-[11px] font-bold tracking-wide text-white/60 uppercase">
-        {label}
-      </div>
-      <div
-        className="grid gap-2"
-        style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
-        role="group"
-        aria-label={label}
-      >
-        {options.map((o) => {
-          const on = o.id === value;
-          return (
-            <button
-              key={o.id}
-              type="button"
-              aria-pressed={on}
-              onClick={() => onPick(o.id)}
-              className="flex items-center justify-center gap-2 rounded-xl border-2 px-2 py-2.5 text-sm font-extrabold text-white transition-colors"
-              style={{
-                borderColor: on ? GOLD : 'rgba(255,255,255,0.1)',
-                background: on ? 'rgba(232,184,74,0.16)' : 'rgba(255,255,255,0.04)',
-              }}
-            >
-              <o.icon
-                className="h-4 w-4"
-                style={{ color: on ? GOLD : '#ffffffaa' }}
-                aria-hidden="true"
-              />
-              {o.label}
-            </button>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
 
 function LevelPicker({ hud, onPick }: { hud: ChessHud; onPick: (l: Level) => void }) {
   const picked = hud.save.level;
@@ -242,7 +113,15 @@ function LevelPicker({ hud, onPick }: { hud: ChessHud; onPick: (l: Level) => voi
   );
 }
 
-function Setup({ hud, game }: { hud: ChessHud; game: ChessGame }) {
+function Setup({
+  hud,
+  game,
+  onMadness,
+}: {
+  hud: ChessHud;
+  game: ChessGame;
+  onMadness: () => void;
+}) {
   const s = hud.save;
   const phase = useRoom((r) => r.phase);
   const opponents: { id: Opponent; label: string; icon: LucideIcon }[] = [
@@ -260,6 +139,13 @@ function Setup({ hud, game }: { hud: ChessHud; game: ChessGame }) {
           <span data-testid="chess-crowns">{s.crowns}</span> crowns
         </p>
       </div>
+      <RulesPicker
+        madness={false}
+        onPick={() => {
+          if (phase !== 'idle') useRoom.getState().leave();
+          onMadness();
+        }}
+      />
       <Segmented
         label="Opponent"
         value={s.opponent}
@@ -425,52 +311,10 @@ function MoveList({ moves }: { moves: string[] }) {
   );
 }
 
-function Promotion({ hud, game }: { hud: ChessHud; game: ChessGame }) {
-  const options = [
-    { type: QUEEN, name: 'Queen', icon: ChessQueen },
-    { type: ROOK, name: 'Rook', icon: ChessRook },
-    { type: BISHOP, name: 'Bishop', icon: ChessBishop },
-    { type: KNIGHT, name: 'Knight', icon: ChessKnight },
-  ];
-  return (
-    <Panel>
-      <h2 className="font-display text-2xl font-extrabold text-white">Promote your pawn</h2>
-      <div className="grid w-full grid-cols-4 gap-2">
-        {options.map((o) => (
-          <button
-            key={o.type}
-            type="button"
-            onClick={() => game.promote(o.type)}
-            aria-label={`Promote to ${o.name}`}
-            className="flex flex-col items-center gap-1 rounded-xl border-2 border-white/10 bg-white/5 py-3 text-xs font-extrabold text-white hover:border-[#e8b84a]"
-          >
-            <o.icon
-              className="h-9 w-9"
-              style={{ color: hud.turn === 'w' ? '#f2e7d3' : '#a99fc0' }}
-              aria-hidden="true"
-            />
-            {o.name}
-          </button>
-        ))}
-      </div>
-      <Button tone="plain" onClick={() => game.cancelPromotion()}>
-        Cancel
-      </Button>
-    </Panel>
-  );
-}
-
 interface Votes {
   mine: boolean;
   theirs: boolean;
 }
-
-const REASONS: Record<string, string> = {
-  stalemate: 'Stalemate: no legal moves, but no check.',
-  'fifty-moves': 'Fifty moves without a capture or pawn move.',
-  repetition: 'The same position came up three times.',
-  insufficient: 'Neither side has enough pieces left to mate.',
-};
 
 /** Rematch for an online game: it starts once both players have asked for it. */
 function Rematch({ votes, onAgain }: { votes: Votes; onAgain: () => void }) {
@@ -515,7 +359,7 @@ function Result({
   let sub: string;
   if (w === null) {
     title = 'Draw';
-    sub = REASONS[hud.status] ?? 'The game is drawn.';
+    sub = DRAWN[hud.status] ?? 'The game is drawn.';
   } else if (hud.opponent !== 'local') {
     title = w === hud.human ? 'You win!' : 'You lose';
     sub = hud.resigned
@@ -572,7 +416,7 @@ function Result({
   );
 }
 
-export default function ChessScreen() {
+function ClassicChess({ onMadness }: { onMadness: () => void }) {
   const goTo = useApp((s) => s.goTo);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const gameRef = useRef<ChessGame | null>(null);
@@ -687,10 +531,16 @@ export default function ChessScreen() {
           <div className="safe-area absolute top-0 left-0 z-30 p-2 sm:p-3">
             <IconButton icon={ArrowLeft} label="Back to games" onClick={() => goTo('menu')} />
           </div>
-          {game ? <Setup hud={hud} game={game} /> : null}
+          {game ? <Setup hud={hud} game={game} onMadness={onMadness} /> : null}
         </>
       ) : null}
-      {hud && game && hud.promoting ? <Promotion hud={hud} game={game} /> : null}
+      {hud && game && hud.promoting ? (
+        <Promotion
+          color={hud.turn}
+          onPick={(type) => game.promote(type)}
+          onCancel={() => game.cancelPromotion()}
+        />
+      ) : null}
       {hud && game && hud.phase === 'over' ? (
         <Result hud={hud} game={game} votes={votes} onAgain={() => playRef.current?.again()} />
       ) : null}
@@ -703,27 +553,46 @@ export default function ChessScreen() {
         <LeaveGame onLeave={() => goTo('menu')} onStay={() => setConfirmLeave(false)} />
       ) : null}
       {confirmResign && playing && game ? (
-        <Panel>
-          <Flag className="h-10 w-10 text-[#e8b84a]" aria-hidden="true" />
-          <h2 className="font-display text-2xl font-extrabold text-white">Resign this game?</h2>
-          <div className="flex gap-3">
-            <Button
-              onClick={() => {
-                setConfirmResign(false);
-                // Online, the resignation takes effect once the room has recorded it.
-                if (hud?.opponent === 'online') playRef.current?.resign();
-                else game.resign();
-              }}
-              testId="chess-resign-confirm"
-            >
-              Resign
-            </Button>
-            <Button tone="plain" onClick={() => setConfirmResign(false)} autoFocus>
-              Keep playing
-            </Button>
-          </div>
-        </Panel>
+        <Resign
+          onYes={() => {
+            setConfirmResign(false);
+            // Online, the resignation takes effect once the room has recorded it.
+            if (hud?.opponent === 'online') playRef.current?.resign();
+            else game.resign();
+          }}
+          onNo={() => setConfirmResign(false)}
+        />
       ) : null}
     </div>
+  );
+}
+
+const MADNESS_KEY = 'chess.madness.on';
+
+export default function ChessScreen() {
+  const [madness, setMadness] = useState(() => {
+    try {
+      // A friend's invitation is always to normal chess.
+      return !headedForRoom('chess') && localStorage.getItem(MADNESS_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const bound = useRoom((s) => s.bound);
+  useEffect(() => {
+    if (headedForRoom('chess')) setMadness(false);
+  }, [bound]);
+  const pick = (on: boolean) => {
+    setMadness(on);
+    try {
+      localStorage.setItem(MADNESS_KEY, on ? '1' : '0');
+    } catch {
+      // Storage unavailable: the choice lasts for this visit only.
+    }
+  };
+  return madness ? (
+    <MadnessChess onClassic={() => pick(false)} />
+  ) : (
+    <ClassicChess onMadness={() => pick(true)} />
   );
 }

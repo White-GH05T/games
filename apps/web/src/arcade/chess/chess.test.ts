@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { chooseMove, evaluate, LEVELS } from './ai';
-import { Chess, QUEEN, squareName, squareOf } from './rules';
+import { Chess, QUEEN, squareName, squareOf } from '@frontier/shared/chess';
 
 const sq = squareOf;
 

@@ -18,7 +18,18 @@ import { CreateSphere } from '@babylonjs/core/Meshes/Builders/sphereBuilder';
 import { CreateTorus } from '@babylonjs/core/Meshes/Builders/torusBuilder';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { Scene } from '@babylonjs/core/scene';
-import { BISHOP, KING, KNIGHT, PAWN, QUEEN, ROOK, type Color, type Move } from './rules';
+import {
+  BISHOP,
+  BROKEN,
+  KING,
+  KNIGHT,
+  PAWN,
+  QUEEN,
+  ROOK,
+  sideOf,
+  type Color,
+  type Move,
+} from '@frontier/shared/chess';
 
 const TOP = 0.2; // Height of the squares' surface.
 
@@ -193,6 +204,30 @@ export interface Highlights {
   check: number;
 }
 
+/** Madness: a small sign above a piece. */
+export interface Badge {
+  sq: number;
+  text: string;
+  /** Its coins, coins of a frustrated piece, or how often it has moved. */
+  tone: 'coins' | 'angry' | 'moves';
+}
+
+const BADGE_LOOKS: Record<Badge['tone'], { fill: string; line: string; ink: string }> = {
+  coins: { fill: '#ffd84d', line: '#7a5200', ink: '#3b2208' },
+  angry: { fill: '#ff4d4d', line: '#5c0a0a', ink: '#ffffff' },
+  moves: { fill: '#efe9ff', line: '#4a3a78', ink: '#2a1846' },
+};
+
+/** How far above its square a piece's sign floats. */
+const BADGE_HEIGHT: Record<number, number> = {
+  [PAWN]: 1.05,
+  [KNIGHT]: 1.3,
+  [BISHOP]: 1.4,
+  [ROOK]: 1.25,
+  [QUEEN]: 1.6,
+  [KING]: 1.75,
+};
+
 /** Frames drawn after the last change, so the final state is certainly on screen. */
 const SETTLE_FRAMES = 3;
 
@@ -202,13 +237,21 @@ export class ChessScene {
   private readonly shadows: ShadowGenerator;
   private readonly templates = new Map<number, Mesh>();
   private readonly mats: Record<Color, StandardMaterial>;
+  /** Dark and light squares. */
+  private squareMats: StandardMaterial[] = [];
   private pieces: (Mesh | null)[] = new Array<Mesh | null>(64).fill(null);
   private tweens: Tween[] = [];
   private sinking: { mesh: Mesh; t: number }[] = [];
+  private readonly tiles: Mesh[] = [];
+  /** The debris on each broken square. */
+  private readonly rubble = new Map<number, Mesh>();
+  private badges: Mesh[] = [];
+  private readonly badgeMats = new Map<string, StandardMaterial>();
   private camTween: { from: number; to: number; t: number } | null = null;
   /** Frames still to draw before the picture can be left alone. */
   private due = SETTLE_FRAMES;
   private readonly marks: { tile: Mesh; last: Mesh[]; check: Mesh; dots: Mesh[]; rings: Mesh[] };
+  private readonly madMats: Record<'turned' | 'hole' | 'shard', StandardMaterial>;
 
   constructor(
     engine: Engine,
@@ -287,7 +330,8 @@ export class ChessScene {
       dots: [],
       rings: [],
     };
-    for (let i = 0; i < 28; i++) {
+    // Enough for every square that could be broken.
+    for (let i = 0; i < 48; i++) {
       const d = CreateDisc('dot', { radius: 0.14, tessellation: 20 }, scene);
       d.rotation.x = Math.PI / 2;
       d.material = dotMat;
@@ -295,13 +339,20 @@ export class ChessScene {
       d.setEnabled(false);
       this.marks.dots.push(d);
     }
-    for (let i = 0; i < 16; i++) {
+    // Enough for every piece on the board but the kings.
+    for (let i = 0; i < 30; i++) {
       const r = CreateTorus('ring', { diameter: 0.8, thickness: 0.07, tessellation: 28 }, scene);
       r.material = dotMat;
       r.isPickable = false;
       r.setEnabled(false);
       this.marks.rings.push(r);
     }
+
+    const turned = mat('turned', '#ff4fa3', 0.5);
+    turned.emissiveColor = hex('#ff4fa3').scale(0.45);
+    const hole = mat('hole', '#07040d', 0.05);
+    const shard = mat('shard', '#4a3524', 0.1);
+    this.madMats = { turned, hole, shard };
 
     let lastTap: number | undefined;
     scene.onPointerObservable.add((info) => {
@@ -339,12 +390,14 @@ export class ChessScene {
     const dark = new StandardMaterial('walnut', scene);
     dark.diffuseColor = hex('#7c4a2b');
     dark.specularColor = new Color3(0.2, 0.15, 0.1);
+    this.squareMats = [dark, light];
     for (let sq = 0; sq < 64; sq++) {
       const box = CreateBox(`sq${sq}`, { width: 1, height: 0.05, depth: 1 }, scene);
       box.position = at(sq, TOP - 0.025);
-      box.material = ((sq & 7) + (sq >> 3)) % 2 === 0 ? dark : light;
+      box.material = this.squareMats[((sq & 7) + (sq >> 3)) % 2]!;
       box.receiveShadows = true;
       box.metadata = { sq };
+      this.tiles.push(box);
     }
 
     // File letters and rank numbers on the frame, readable from white's side.
@@ -385,7 +438,144 @@ export class ChessScene {
     for (const s of this.sinking) s.mesh.dispose();
     this.sinking = [];
     this.pieces = new Array<Mesh | null>(64).fill(null);
-    for (let sq = 0; sq < 64; sq++) if (board[sq]) this.pieces[sq] = this.spawn(board[sq]!, sq);
+    for (let sq = 0; sq < 64; sq++)
+      if (sideOf(board[sq]!) !== 0) this.pieces[sq] = this.spawn(board[sq]!, sq);
+    this.setBroken(board);
+  }
+
+  // ── Madness ────────────────────────────────────────────────────────────────
+
+  /** Shows which squares of `board` are broken. */
+  private setBroken(board: Int8Array) {
+    for (let sq = 0; sq < 64; sq++) {
+      const broken = board[sq] === BROKEN;
+      if (broken !== this.rubble.has(sq)) this.breakSquare(sq, broken);
+    }
+  }
+
+  /** Turns a square into a hole with broken edges, or repairs it for a new game. */
+  breakSquare(sq: number, broken = true) {
+    this.wake();
+    const tile = this.tiles[sq]!;
+    tile.position.y = broken ? TOP - 0.036 : TOP - 0.025;
+    this.rubble.get(sq)?.dispose();
+    this.rubble.delete(sq);
+    if (!broken) {
+      tile.material = this.squareMats[((sq & 7) + (sq >> 3)) % 2]!;
+      return;
+    }
+    tile.material = this.madMats.hole;
+    // Jagged leftovers around the hole, different for every square but always the same ones.
+    const parts: Mesh[] = [];
+    for (let i = 0; i < 14; i++) {
+      const wild = (n: number) =>
+        Math.abs(Math.sin((sq + 1) * 12.9898 + i * 78.233 + n * 37.7)) % 1;
+      const along = ((i % 4) - 1.5) * 0.25 + (wild(1) - 0.5) * 0.12;
+      const inward = 0.46 - wild(2) * 0.1;
+      const angle = (Math.floor(i / 4) * Math.PI) / 2;
+      const size = 0.1 + wild(3) * 0.16;
+      const m = CreateBox('shard', { width: size, height: 0.05, depth: size * 0.7 }, this.scene);
+      m.position.set(
+        Math.cos(angle) * inward - Math.sin(angle) * along,
+        0,
+        Math.sin(angle) * inward + Math.cos(angle) * along,
+      );
+      m.rotation.set((wild(4) - 0.5) * 0.7, wild(5) * Math.PI, (wild(6) - 0.5) * 0.7);
+      parts.push(m);
+    }
+    const rubble = Mesh.MergeMeshes(parts, true)!;
+    rubble.position = at(sq, TOP - 0.02);
+    rubble.material = this.madMats.shard;
+    rubble.receiveShadows = true;
+    rubble.isPickable = false;
+    this.rubble.set(sq, rubble);
+  }
+
+  /** Marks the pieces that play for the side they didn't start on. */
+  setTurned(turned: readonly boolean[]) {
+    this.wake();
+    this.pieces.forEach((mesh, sq) => {
+      if (!mesh) return;
+      const mark = mesh.getChildMeshes().find((c) => c.name === 'turned');
+      if (!turned[sq]) mark?.dispose();
+      else if (!mark) this.markTurned(mesh);
+    });
+  }
+
+  private markTurned(mesh: Mesh) {
+    const ring = CreateTorus(
+      'turned',
+      { diameter: 0.76, thickness: 0.09, tessellation: 32 },
+      this.scene,
+    );
+    ring.parent = mesh;
+    ring.position.y = 0.05;
+    ring.material = this.madMats.turned;
+    ring.isPickable = false;
+  }
+
+  /** The piece on `sq` changes sides with a hop. */
+  turnPiece(sq: number, piece: number) {
+    this.finishAll();
+    this.pieces[sq]?.dispose();
+    const mesh = this.spawn(piece, sq);
+    this.pieces[sq] = mesh;
+    this.markTurned(mesh);
+    this.tweens.push({ mesh, from: at(sq), to: at(sq), t: 0, dur: 0.5, lift: 0.8 });
+    this.wake();
+  }
+
+  /** Puts signs above pieces, replacing the ones from before. */
+  setBadges(badges: readonly Badge[], board: Int8Array) {
+    this.wake();
+    while (this.badges.length < badges.length) {
+      const p = CreatePlane('badge', { width: 0.74, height: 0.44 }, this.scene);
+      p.billboardMode = Mesh.BILLBOARDMODE_ALL;
+      // In front of the pieces, or the ones behind a queen could not be read.
+      p.renderingGroupId = 1;
+      p.isPickable = false;
+      this.badges.push(p);
+    }
+    this.badges.forEach((p, i) => {
+      const b = badges[i];
+      p.setEnabled(b !== undefined);
+      if (!b) return;
+      p.material = this.badgeMaterial(b);
+      p.position = at(b.sq, TOP + (BADGE_HEIGHT[Math.abs(board[b.sq]!)] ?? 1));
+    });
+  }
+
+  private badgeMaterial({ text, tone }: Badge): StandardMaterial {
+    const key = `${tone} ${text}`;
+    const made = this.badgeMats.get(key);
+    if (made) return made;
+    const look = BADGE_LOOKS[tone];
+    const [w, h] = [148, 88];
+    const tex = new DynamicTexture(key, { width: w, height: h }, this.scene, true);
+    tex.hasAlpha = true;
+    const g = tex.getContext() as CanvasRenderingContext2D;
+    g.clearRect(0, 0, w, h);
+    g.beginPath();
+    g.roundRect(6, 6, w - 12, h - 12, 38);
+    g.fillStyle = look.fill;
+    g.fill();
+    g.lineWidth = 7;
+    g.strokeStyle = look.line;
+    g.stroke();
+    g.fillStyle = look.ink;
+    g.font = '900 54px system-ui, sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(text, w / 2, h / 2 + 4);
+    tex.update();
+    const m = new StandardMaterial(key, this.scene);
+    m.diffuseTexture = tex;
+    m.emissiveTexture = tex;
+    m.disableLighting = true;
+    m.useAlphaFromDiffuseTexture = true;
+    m.backFaceCulling = false;
+    this.badgeMats.set(key, m);
+    return m;
   }
 
   private spawn(piece: number, sq: number): Mesh {
@@ -435,8 +625,10 @@ export class ChessScene {
         ? () => {
             // The pawn turns into its new piece when it lands.
             const p = this.pieces[m.to];
-            if (p) p.dispose();
+            const turned = p?.getChildMeshes().some((c) => c.name === 'turned');
+            p?.dispose();
             this.pieces[m.to] = this.spawn(landed, m.to);
+            if (turned) this.markTurned(this.pieces[m.to]!);
           }
         : undefined,
     });
@@ -510,8 +702,9 @@ export class ChessScene {
     const radius = Math.max(12.5, 5.6 / halfWidth);
     cam.upperRadiusLimit = Math.max(22, radius + 6);
     cam.radius = radius;
-    // Tall screens look more from above so the far rows stay readable.
-    if (!this.camTween) cam.beta = aspect < 0.8 ? 0.55 : 0.82;
+    // Without room to the sides, look more from above: the board fills the picture, and the
+    // near pieces don't cover the ones behind them.
+    if (!this.camTween) cam.beta = aspect < 1.1 ? 0.55 : 0.82;
   }
 
   private finishAll() {

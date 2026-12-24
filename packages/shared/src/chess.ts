@@ -2,6 +2,8 @@
  * Chess rules: legal moves (castling, en passant, promotion), check, mate, stalemate and
  * draws. Squares are 0..63 with a1 = 0, h1 = 7, a8 = 56; file = sq & 7, rank = sq >> 3.
  * Pieces are signed: white positive, black negative (1 pawn … 6 king).
+ *
+ * Shared by normal chess and Madness Chess, on every device and on the server.
  */
 
 export const PAWN = 1;
@@ -10,6 +12,8 @@ export const BISHOP = 3;
 export const ROOK = 4;
 export const QUEEN = 5;
 export const KING = 6;
+/** Madness: a broken square. Nothing stands on it or slides over it; knights jump it. */
+export const BROKEN = 100;
 
 export type Color = 'w' | 'b';
 export type PieceType = 'p' | 'n' | 'b' | 'r' | 'q' | 'k';
@@ -92,6 +96,11 @@ export function squareOf(name: string): number {
   return (name.charCodeAt(1) - 49) * 8 + (name.charCodeAt(0) - 97);
 }
 
+/** 1 for a white piece, -1 for a black one, 0 for an empty or broken square. */
+export function sideOf(piece: number): number {
+  return piece === BROKEN ? 0 : Math.sign(piece);
+}
+
 export function colorOf(piece: number): Color {
   return piece > 0 ? 'w' : 'b';
 }
@@ -141,6 +150,7 @@ export class Chess {
           f += Number(ch);
           continue;
         }
+        if (ch === 'x' && f < 8) this.board[r * 8 + f] = BROKEN;
         const t = LETTERS.indexOf(ch.toLowerCase());
         if (t > 0 && f < 8) this.board[r * 8 + f] = ch === ch.toUpperCase() ? t : -t;
         f++;
@@ -173,8 +183,8 @@ export class Chess {
         }
         if (empty) row += String(empty);
         empty = 0;
-        const ch = LETTERS[Math.abs(p)]!;
-        row += p > 0 ? ch.toUpperCase() : ch;
+        const ch = p === BROKEN ? 'x' : LETTERS[Math.abs(p)]!;
+        row += p > 0 && p !== BROKEN ? ch.toUpperCase() : ch;
       }
       if (empty) row += String(empty);
       rows.push(row);
@@ -266,7 +276,7 @@ export class Chess {
     };
     for (let sq = 0; sq < 64; sq++) {
       const p = b[sq]!;
-      if (p === 0 || Math.sign(p) !== s) continue;
+      if (p === 0 || sideOf(p) !== s) continue;
       const t = Math.abs(p);
       const f = sq & 7;
       const r = sq >> 3;
@@ -293,7 +303,7 @@ export class Chess {
           if (!onBoard(nf, nr)) continue;
           const to = nr * 8 + nf;
           const target = b[to]!;
-          if (target !== 0 && Math.sign(target) === -s) pushPromo(sq, to, target);
+          if (sideOf(target) === -s) pushPromo(sq, to, target);
           else if (to === this.ep) add(sq, to, { captured: -s * PAWN, ep: true });
         }
         continue;
@@ -305,7 +315,7 @@ export class Chess {
           if (!onBoard(nf, nr)) continue;
           const to = nr * 8 + nf;
           const target = b[to]!;
-          if (target === 0 ? !capturesOnly : Math.sign(target) === -s) add(sq, to);
+          if (target === 0 ? !capturesOnly : sideOf(target) === -s) add(sq, to);
         }
         if (t === KING && !capturesOnly) this.castleMoves(sq, add);
         continue;
@@ -321,7 +331,7 @@ export class Chess {
           if (target === 0) {
             if (!capturesOnly) add(sq, to);
           } else {
-            if (Math.sign(target) === -s) add(sq, to);
+            if (sideOf(target) === -s) add(sq, to);
             break;
           }
           nf += df;
@@ -407,24 +417,31 @@ export class Chess {
       }
     }
     // Castling rights go when the king or a rook moves, or a rook is captured.
-    for (const sq of [m.from, m.to]) {
-      if (sq === 4) this.castling &= ~(WK | WQ);
-      else if (sq === 60) this.castling &= ~(BK | BQ);
-      else if (sq === 0) this.castling &= ~WQ;
-      else if (sq === 7) this.castling &= ~WK;
-      else if (sq === 56) this.castling &= ~BQ;
-      else if (sq === 63) this.castling &= ~BK;
-    }
+    this.dropCastling(m.from);
+    this.dropCastling(m.to);
     this.ep =
       Math.abs(m.piece) === PAWN && Math.abs(m.to - m.from) === 16 ? (m.from + m.to) / 2 : -1;
     this.half = Math.abs(m.piece) === PAWN || m.captured ? 0 : this.half + 1;
     if (s < 0) this.full++;
     this.side = -s;
-    if (track) {
-      const k = this.key();
-      this.undos[this.undos.length - 1]!.key = k;
-      this.seen.set(k, (this.seen.get(k) ?? 0) + 1);
-    }
+    if (track) this.undos[this.undos.length - 1]!.key = this.record();
+  }
+
+  /** Something happened on `sq`: a king or rook that started there can no longer castle. */
+  private dropCastling(sq: number) {
+    if (sq === 4) this.castling &= ~(WK | WQ);
+    else if (sq === 60) this.castling &= ~(BK | BQ);
+    else if (sq === 0) this.castling &= ~WQ;
+    else if (sq === 7) this.castling &= ~WK;
+    else if (sq === 56) this.castling &= ~BQ;
+    else if (sq === 63) this.castling &= ~BK;
+  }
+
+  /** Counts the current position for the repetition rule, and names it. */
+  private record(): string {
+    const k = this.key();
+    this.seen.set(k, (this.seen.get(k) ?? 0) + 1);
+    return k;
   }
 
   unmake() {
@@ -473,12 +490,53 @@ export class Chess {
     return u.move;
   }
 
+  // ── Madness: changes no normal move makes. They can't be taken back. ───────
+
+  /** The piece on `sq` changes sides. */
+  convert(sq: number) {
+    this.board[sq] = -this.board[sq]!;
+    this.dropCastling(sq);
+    this.half = 0;
+  }
+
+  /** Breaks an empty square for the rest of the game. */
+  smash(sq: number) {
+    this.board[sq] = BROKEN;
+    this.half = 0;
+  }
+
+  /** Ends a turn in which no piece moved. */
+  pass() {
+    this.ep = -1;
+    this.half++;
+    if (this.side < 0) this.full++;
+    this.side = -this.side;
+  }
+
+  /** The side that has just moved moves once more. */
+  moveAgain() {
+    this.ep = -1;
+    this.side = -this.side;
+    if (this.side < 0) this.full--;
+  }
+
+  /** Closes a turn: counts the position, which is final from here on. */
+  settle() {
+    this.undos.length = 0;
+    this.record();
+  }
+
+  /** The position has come up three times. */
+  get repeated(): boolean {
+    return (this.seen.get(this.key()) ?? 0) >= 3;
+  }
+
   // ── Game state ─────────────────────────────────────────────────────────────
 
   status(): Status {
     if (this.moves().length === 0) return this.inCheck() ? 'checkmate' : 'stalemate';
     if (this.half >= 100) return 'fifty-moves';
-    if ((this.seen.get(this.key()) ?? 0) >= 3) return 'repetition';
+    if (this.repeated) return 'repetition';
     if (this.insufficient()) return 'insufficient';
     return 'playing';
   }

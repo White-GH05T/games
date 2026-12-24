@@ -1,4 +1,4 @@
-import { BISHOP, Chess, KING, KNIGHT, PAWN, QUEEN, ROOK, type Move } from './rules';
+import { BISHOP, Chess, KING, KNIGHT, PAWN, QUEEN, ROOK, type Move } from '@frontier/shared/chess';
 
 export type Level = 'easy' | 'normal' | 'difficult' | 'hell';
 

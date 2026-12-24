@@ -79,7 +79,7 @@ export const GAMES: readonly GameEntry[] = [
     id: 'chess-3d',
     title: 'Chess 3D',
     tagline:
-      'Classic chess on a carved 3D board. Beat the computer from Easy to Hell, or play a friend here or online.',
+      'Classic chess on a carved 3D board, against the computer or a friend. Or go wild in Madness: secret coins, bribes and broken squares.',
     tags: ['Strategy', '3D', '2 players', ...ONLINE],
     screen: 'chess',
     accent: '#e8b84a',
