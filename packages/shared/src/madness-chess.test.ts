@@ -183,7 +183,7 @@ describe('frustration and donating', () => {
 describe('bribing', () => {
   const position = (moves: number, storage = 50) =>
     MadnessChess.at(
-      '4k3/8/8/3n4/8/8/8/4K3 w - - 0 1',
+      '4k3/8/8/3n4/8/8/8/3RK3 w - - 0 1',
       { w: storage, b: 0 },
       { d5: 20 },
       { d5: moves },
@@ -227,10 +227,41 @@ describe('bribing', () => {
     expect(game.view('w').storage).toBe(50);
   });
 
+  it('needs one of your pieces to reach the piece', () => {
+    const at = (white: string) =>
+      MadnessChess.at(`4k3/8/8/3n4/8/8/8/${white} w - - 0 1`, { w: 50, b: 0 }, {}, { d5: 9 });
+    const alone = at('4K3');
+    expect(alone.problem('w', bribe(20))).toMatch(/can reach/);
+    expect(alone.act('w', bribe(20))).toBeNull();
+    expect(alone.cannotStart('w', 'bribe')).toMatch(/can reach/);
+    expect(alone.squares('bribe')).toEqual([]);
+    expect(at('3RK3').squares('bribe')).toEqual([sq('d5')]);
+    // A bishop on the wrong colour, or something in the way, is no contact.
+    expect(at('4KB2').squares('bribe')).toEqual([]);
+    const blocked = MadnessChess.at(
+      '4k3/8/8/3n4/3P4/8/8/3RK3 w - - 0 1',
+      { w: 50, b: 0 },
+      {},
+      { d5: 9 },
+    );
+    expect(blocked.act('w', bribe(20))).toBeNull();
+    // Nor is a piece that may not move, because it shields its king.
+    const pinned = MadnessChess.at(
+      '4r1k1/8/8/8/4R2n/8/8/4K3 w - - 0 1',
+      { w: 50, b: 0 },
+      {},
+      { h4: 9 },
+    );
+    expect(pinned.squares('bribe')).toEqual([sq('e8')]);
+    expect(pinned.act('w', bribe(20, 'h4'))).toBeNull();
+    // Buying needs no contact.
+    expect(alone.act('w', { a: 'offer', sq: sq('d5'), coins: 20 })).toBeTruthy();
+  });
+
   it('can give mate by turning a piece against its own king', () => {
     // The rook on d8 guards the back row until it changes sides.
     const game = MadnessChess.at(
-      '3r3k/6pp/8/8/8/8/8/K7 w - - 0 1',
+      '3r3k/6pp/8/B7/8/8/8/K7 w - - 0 1',
       { w: 40, b: 0 },
       { d8: 5 },
       { d8: 2 },
@@ -241,7 +272,7 @@ describe('bribing', () => {
 
   it('no longer allows castling with a rook that changed sides and came back', () => {
     const game = MadnessChess.at(
-      '4k3/8/8/8/8/5N2/8/4K2R b K - 0 1',
+      '4k2r/8/8/8/8/5N2/8/4K2R b K - 0 1',
       { w: 50, b: 50 },
       {},
       { h1: 2 },
@@ -317,7 +348,7 @@ describe('rage', () => {
     expect(game.view('w').rage).toEqual({ w: 'locked', b: 'ready' });
 
     const bribed = MadnessChess.at(
-      '4k3/8/8/3n4/8/8/8/4K3 w - - 0 1',
+      '4k3/8/8/3n4/8/8/8/3RK3 w - - 0 1',
       { w: 9, b: 0 },
       {},
       { d5: 2 },
@@ -393,14 +424,32 @@ describe('breaking squares', () => {
   });
 
   it('only works on empty squares away from both kings, with coins to pay for it', () => {
-    const game = MadnessChess.at('4k3/8/8/8/3n4/8/8/4K3 w - - 0 1', { w: 20, b: 0 });
+    const game = MadnessChess.at('4k3/8/8/R7/3n4/8/8/4K3 w - - 0 1', { w: 20, b: 0 });
     for (const at of ['d4', 'd2', 'f1', 'e7', 'd8', 'e1']) {
       expect(game.act('w', smash(at)), at).toBeNull();
     }
     expect(game.act('w', smash('d5'))).toBeTruthy();
-    expect(game.act('b', smash('a5'))).toBeNull();
+    expect(game.problem('b', smash('b3'))).toMatch(/costs 20/);
     play(game, 'e8e7');
-    expect(game.act('w', smash('a5'))).toBeNull();
+    expect(game.act('w', smash('a4'))).toBeNull();
+  });
+
+  it('only works where one of your pieces could go', () => {
+    const game = started();
+    // Pawns reach straight ahead, not the squares they guard.
+    const near = 'a3 b3 c3 d3 e3 f3 g3 h3 a4 b4 c4 d4 e4 f4 g4 h4'.split(' ').map(sq);
+    expect(game.squares('break')).toEqual(near);
+    expect(game.problem('w', smash('d5'))).toMatch(/can reach/);
+    expect(game.act('w', smash('d5'))).toBeNull();
+    play(game, 'd2d4 a7a6');
+    expect(game.squares('break')).toContain(sq('d5'));
+    // The bishop on c1 now sees h6; nothing reaches e5.
+    expect(game.squares('break')).toContain(sq('h6'));
+    expect(game.act('w', smash('e5'))).toBeNull();
+    expect(game.act('w', smash('d5'))).toBeTruthy();
+    // It is in the way of the pawn from now on.
+    play(game, 'a6a5');
+    expect(game.moves(sq('d4'))).toEqual([]);
   });
 
   it('stops pieces and pawns but not knights', () => {
@@ -503,7 +552,7 @@ describe('what each player may know', () => {
   it('gives no reason for a refused bribe', () => {
     const tried = (moves: number) => {
       const game = MadnessChess.at(
-        '4k3/8/8/3n4/8/8/8/4K3 w - - 0 1',
+        '4k3/8/8/3n4/8/8/8/3RK3 w - - 0 1',
         { w: 50, b: 0 },
         { d5: 45 },
         { d5: moves },

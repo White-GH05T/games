@@ -440,6 +440,7 @@ test('madness chess: two players split coins in secret, bribe, buy, break and ra
   await page.setViewportSize({ width: 480, height: 800 });
   await page.goto('/#/chess-3d');
   await page.getByRole('button', { name: 'Madness' }).click();
+  await page.getByRole('button', { name: '2 Players' }).click();
   await page.getByRole('checkbox', { name: 'Turn the board for each player' }).uncheck();
   await page.getByTestId('chess-start').click();
 
@@ -481,23 +482,27 @@ test('madness chess: two players split coins in secret, bribe, buy, break and ra
   await expect(storage).toHaveText('•••');
   await peek.click();
   await expect(storage).toHaveText('65');
+  // Bribes need one of your own pieces within reach, and nobody is close yet.
+  await use('Bribe');
+  await expect(message).toHaveText('None of your pieces can reach an enemy piece to bribe.');
   await move('e2', 'e4', 'Black');
   await expect(storage).toHaveText('•••');
   await peek.click();
   await expect(storage).toHaveText('138');
   await peek.click();
 
-  // Black's knight is worth 8, so its second move frustrates it and it takes a bribe.
+  // Black's knight is worth 8, so its second move frustrates it and it takes a bribe. The pawn
+  // on d4 can reach it.
   await move('b8', 'c6', 'White');
   await move('d2', 'd4', 'Black');
-  await move('c6', 'b8', 'White');
+  await move('c6', 'e5', 'White');
   await use('Bribe');
-  await clickSquare(page, 'b8');
+  await clickSquare(page, 'e5');
   await expect(page.getByTestId('madness-sheet')).toContainText('It has moved 2 times.');
   await expect(page.getByTestId('madness-amount')).toHaveText('10');
   await page.getByTestId('madness-confirm').click();
   await expect(message).toHaveText(
-    'The black knight on b8 took the bribe and joins White! Black can rage now!',
+    'The black knight on e5 took the bribe and joins White! Black can rage now!',
   );
 
   // Black rages: two moves in one turn.
@@ -546,6 +551,42 @@ test('madness chess: two players split coins in secret, bribe, buy, break and ra
   await page.getByRole('button', { name: 'Classic' }).click();
   await expect(page.getByRole('heading', { name: 'Chess 3D' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Computer' })).toBeVisible();
+});
+
+test('madness chess: against the computer', async ({ page }) => {
+  await page.setViewportSize({ width: 480, height: 800 });
+  await page.goto('/#/chess-3d');
+  await page.getByRole('button', { name: 'Madness' }).click();
+  await page.getByRole('button', { name: 'Easy level, win 10 crowns' }).click();
+  await page.getByRole('button', { name: 'White' }).click();
+  await page.getByTestId('chess-start').click();
+
+  // Nobody to pass the device to: split, then play.
+  await expect(page.getByTestId('split-title')).toHaveText('Split your coins');
+  await page.getByTestId('split-done').click();
+  const status = page.getByTestId('chess-status');
+  const log = page.getByTestId('chess-moves');
+  await expect(status).toHaveText('Your move');
+  await expect(page.getByTestId('madness-storage')).toHaveText('70');
+  await expect(page.getByTestId('chess-player-b')).toContainText('Easy');
+  await clickSquare(page, 'e2');
+  await clickSquare(page, 'e4', 'ground');
+  await expect(log).toContainText('e4');
+
+  // Whatever the computer does with its turn, it comes back; an offer only needs an answer.
+  const keep = page.getByRole('button', { name: 'Keep it' });
+  await expect(async () => {
+    if (await keep.isVisible()) await keep.click();
+    await expect(status).toHaveText('Your move', { timeout: 500 });
+  }).toPass({ timeout: 30_000 });
+  // My own coins stay in view; the computer's never show.
+  await expect(page.getByTestId('madness-storage')).toHaveText('70');
+
+  await page.getByTestId('chess-resign').click();
+  await page.getByTestId('chess-resign-confirm').click();
+  await expect(page.getByTestId('chess-result')).toHaveText('You lose');
+  await page.getByRole('button', { name: 'Setup' }).click();
+  await expect(page.getByText('Your record: 0 won, 1 lost, 0 drawn.')).toBeVisible();
 });
 
 test('pinball: launch, play a whole game on Hell, and take turns with a friend', async ({

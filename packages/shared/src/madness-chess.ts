@@ -85,6 +85,8 @@ interface Purse {
 export interface MadView {
   me: Color;
   phase: MadPhase;
+  /** The position, with the castling and en passant rights the board alone doesn't show. */
+  fen: string;
   turn: Color;
   /** Who has to act now: the player to move, or the one who has an offer to answer. */
   actor: Color;
@@ -141,6 +143,41 @@ export function splitProblem(coins: readonly number[]): string | null {
     total += n;
   }
   return total > COINS ? `That is more than ${COINS} coins.` : null;
+}
+
+/** The actions that need a square. */
+export type Tool = 'bribe' | 'offer' | 'donate' | 'break';
+
+/** The squares the player to move could move a piece to now, captures included. */
+export function reach(chess: Chess): Set<number> {
+  return new Set(chess.moves().map((m) => m.to));
+}
+
+/**
+ * The squares an action can be used on now, whatever it costs. Bribes and broken squares need
+ * contact: one of the player's own pieces must be able to get there with a normal move.
+ * Everything here is public.
+ */
+export function toolSquares(chess: Chess, tool: Tool): number[] {
+  const { board, side } = chess;
+  const squares = Array.from(board.keys());
+  if (tool === 'break') {
+    const near = reach(chess);
+    return squares.filter((sq) => board[sq] === 0 && near.has(sq) && !besideKing(chess, sq));
+  }
+  const wanted = tool === 'donate' ? side : -side;
+  const near = tool === 'bribe' ? reach(chess) : null;
+  return squares.filter((sq) => {
+    const p = board[sq]!;
+    return sideOf(p) === wanted && Math.abs(p) !== KING && (!near || near.has(sq));
+  });
+}
+
+function besideKing(chess: Chess, sq: number): boolean {
+  return [1, -1].some((side) => {
+    const k = chess.kingSquare(side);
+    return Math.abs((k & 7) - (sq & 7)) <= 1 && Math.abs((k >> 3) - (sq >> 3)) <= 1;
+  });
 }
 
 /** Whether `color` may be told about an event. */
@@ -269,7 +306,8 @@ export class MadnessChess {
     const side = sideOf(this.chess.board[act.sq]!);
     if (act.a === 'break') {
       if (this.chess.board[act.sq] !== 0) return 'Only an empty square can be broken.';
-      if (!this.canBreak(act.sq)) return "Squares next to a king can't be broken.";
+      if (besideKing(this.chess, act.sq)) return "Squares next to a king can't be broken.";
+      if (!reach(this.chess).has(act.sq)) return 'None of your pieces can reach that square.';
       return purse.storage < BREAK_COST ? `Breaking a square costs ${BREAK_COST} coins.` : null;
     }
     const wanted = act.a === 'donate' ? signOf(by) : -signOf(by);
@@ -277,6 +315,8 @@ export class MadnessChess {
       return act.a === 'donate' ? 'Pick one of your own pieces.' : 'Pick an enemy piece.';
     if (this.isKing(act.sq))
       return act.a === 'donate' ? 'The king needs no coins.' : "A king can't be bought or bribed.";
+    if (act.a === 'bribe' && !reach(this.chess).has(act.sq))
+      return 'None of your pieces can reach that piece.';
     if (!amount(act.coins)) return 'Pay at least 1 coin.';
     return act.coins > purse.storage ? "You don't have that many coins in storage." : null;
   }
@@ -285,7 +325,7 @@ export class MadnessChess {
    * Why `by` can't begin this kind of action now, whatever the square or the amount. Uses only
    * what both players know, so it can be shown to anyone.
    */
-  cannotStart(by: Color, a: 'rage' | 'donate' | 'bribe' | 'offer' | 'break'): string | null {
+  cannotStart(by: Color, a: 'rage' | Tool): string | null {
     if (this.phase !== 'playing' || by !== this.actor || this.offer) return 'Not now.';
     const purse = this.purses[by];
     if (a === 'donate') return this.donated ? 'You can donate once per turn.' : null;
@@ -299,16 +339,16 @@ export class MadnessChess {
     if (a === 'offer' && this.offered) return 'You can make one offer per turn.';
     if (a === 'break' && purse.breaks >= MAX_BREAKS)
       return `You can break ${MAX_BREAKS} squares per game.`;
+    if (a === 'bribe' && !this.squares(a).length)
+      return 'None of your pieces can reach an enemy piece to bribe.';
+    if (a === 'break' && !this.squares(a).length)
+      return 'None of your pieces can reach a square to break.';
     return null;
   }
 
-  /** Whether a square could be broken by someone with the coins for it. */
-  canBreak(sq: number): boolean {
-    if (this.chess.board[sq] !== 0) return false;
-    return [1, -1].every((side) => {
-      const k = this.chess.kingSquare(side);
-      return Math.abs((k & 7) - (sq & 7)) > 1 || Math.abs((k >> 3) - (sq >> 3)) > 1;
-    });
+  /** The squares the player to move could use an action on, whatever it costs. */
+  squares(tool: Tool): number[] {
+    return toolSquares(this.chess, tool);
   }
 
   private find(act: { from: number; to: number; promo?: number; rage?: boolean }) {
@@ -478,6 +518,7 @@ export class MadnessChess {
     return {
       me,
       phase: this.phase,
+      fen: this.chess.fen(),
       turn: this.turn,
       actor: this.actor,
       board,

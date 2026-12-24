@@ -1,4 +1,14 @@
-import { BISHOP, Chess, KING, KNIGHT, PAWN, QUEEN, ROOK, type Move } from '@frontier/shared/chess';
+import {
+  BISHOP,
+  BROKEN,
+  Chess,
+  KING,
+  KNIGHT,
+  PAWN,
+  QUEEN,
+  ROOK,
+  type Move,
+} from '@frontier/shared/chess';
 
 export type Level = 'easy' | 'normal' | 'difficult' | 'hell';
 
@@ -55,7 +65,8 @@ export const LEVEL_INFO: Record<
   },
 };
 
-const VALUE = [0, 100, 320, 330, 500, 900, 0];
+/** What each kind of piece is worth in centipawns, by its number. */
+export const VALUE: readonly number[] = [0, 100, 320, 330, 500, 900, 0];
 
 // Piece-square tables from white's point of view, a1 = index 0 (rank 1 first).
 // prettier-ignore
@@ -135,7 +146,10 @@ const KING_END = [
   -50, -40, -30, -20, -20, -30, -40, -50,
 ];
 
-const MATE = 100000;
+/** The score of being mated is a little above minus this: sooner is worse. */
+export const MATE = 100000;
+/** A pawn that a broken square has stopped for good. */
+const SEALED = 45;
 
 /** Score of the position for the side to move, in centipawns. */
 export function evaluate(chess: Chess): number {
@@ -143,28 +157,36 @@ export function evaluate(chess: Chess): number {
   let material = 0;
   for (const p of b) {
     const t = Math.abs(p);
-    if (t !== PAWN && t !== KING) material += VALUE[t]!;
+    if (p !== BROKEN && t !== PAWN && t !== KING) material += VALUE[t]!;
   }
   const endgame = material <= 2600;
   let score = 0;
   for (let sq = 0; sq < 64; sq++) {
     const p = b[sq]!;
-    if (p === 0) continue;
+    if (p === 0 || p === BROKEN) continue;
     const t = Math.abs(p);
     // Black reads the table mirrored top to bottom.
     const idx = p > 0 ? sq : (7 - (sq >> 3)) * 8 + (sq & 7);
     const table = t === KING && endgame ? KING_END : PST[t]!;
-    const v = VALUE[t]! + table[idx]!;
+    let v = VALUE[t]! + table[idx]!;
+    if (t === PAWN && b[p > 0 ? sq + 8 : sq - 8] === BROKEN) v -= SEALED;
     score += p > 0 ? v : -v;
   }
   return score * chess.side;
 }
 
-/** Most valuable victim, least valuable attacker first; promotions near the top. */
-function order(moves: Move[], best?: Move | null): Move[] {
+/**
+ * Most valuable victim, least valuable attacker first; promotions near the top; then quiet moves
+ * that refuted something elsewhere. The order only makes the search faster, never different.
+ */
+function order(moves: Move[], search?: Search, ply = 0): Move[] {
+  const killer = search?.killers[ply];
   const score = (m: Move) => {
-    if (best && m.from === best.from && m.to === best.to && m.promo === best.promo) return 1e6;
     let s = 0;
+    if (search && !m.captured && !m.promo) {
+      const id = m.from * 64 + m.to;
+      return id === killer ? 900 : Math.min(800, search.history[id]!);
+    }
     if (m.captured) s += 10 * VALUE[Math.abs(m.captured)]! - VALUE[Math.abs(m.piece)]! + 1000;
     if (m.promo) s += VALUE[m.promo]! + 900;
     return s;
@@ -180,7 +202,18 @@ class Timeout extends Error {}
 interface Search {
   deadline: number;
   nodes: number;
+  /** For each depth of the tree, the quiet move that last refuted a line there. */
+  killers: number[];
+  /** How useful each quiet move has been, by its two squares. */
+  history: Float64Array;
 }
+
+const newSearch = (deadline: number): Search => ({
+  deadline,
+  nodes: 0,
+  killers: [],
+  history: new Float64Array(64 * 64),
+});
 
 function quiesce(chess: Chess, alpha: number, beta: number, s: Search, depth = 0): number {
   if ((++s.nodes & 1023) === 0 && performance.now() > s.deadline) throw new Timeout();
@@ -207,15 +240,23 @@ function negamax(
   s: Search,
 ): number {
   if ((++s.nodes & 1023) === 0 && performance.now() > s.deadline) throw new Timeout();
-  const moves = chess.moves();
-  if (moves.length === 0) return chess.inCheck() ? -MATE + ply : 0;
+  // At the end of a line it is enough to know that there is a move.
+  const moves = depth > 0 ? chess.moves() : null;
+  if (moves ? moves.length === 0 : !chess.canMove()) return chess.inCheck() ? -MATE + ply : 0;
   if (chess.half >= 100) return 0;
-  if (depth <= 0) return quiesce(chess, alpha, beta, s);
-  for (const m of order(moves)) {
+  if (!moves) return quiesce(chess, alpha, beta, s);
+  for (const m of order(moves, s, ply)) {
     chess.make(m);
     const v = -negamax(chess, depth - 1, -beta, -alpha, ply + 1, s);
     chess.unmake();
-    if (v >= beta) return beta;
+    if (v >= beta) {
+      if (!m.captured && !m.promo) {
+        const id = m.from * 64 + m.to;
+        s.killers[ply] = id;
+        s.history[id]! += depth * depth;
+      }
+      return beta;
+    }
     if (v > alpha) alpha = v;
   }
   return alpha;
@@ -225,6 +266,69 @@ export interface Choice {
   from: number;
   to: number;
   promo: number;
+}
+
+/**
+ * The score for the side to move, `depth` half-moves ahead and then until the captures are
+ * over; null if there was no time for it.
+ */
+export function lookAhead(chess: Chess, depth: number, deadline: number): number | null {
+  if (performance.now() > deadline) return null;
+  const fen = chess.fen();
+  try {
+    return negamax(chess, depth, -MATE * 2, MATE * 2, 1, newSearch(deadline));
+  } catch (e) {
+    if (!(e instanceof Timeout)) throw e;
+    // The search stopped with moves still made on the board.
+    chess.load(fen);
+    return null;
+  }
+}
+
+export interface Ranked {
+  m: Move;
+  v: number;
+}
+
+/**
+ * Scores every legal move, one entry per depth it had time for, shallowest first. Moves within
+ * `margin` of the best get their real score; worse ones at most that much below it.
+ */
+export function rankMoves(
+  chess: Chess,
+  depth: number,
+  deadline: number,
+  margin: number,
+): Ranked[][] {
+  const fen = chess.fen();
+  const root = chess.moves();
+  const s = newSearch(deadline);
+  const out: Ranked[][] = [];
+  // The best of the last round go first in the next.
+  let line = order(root);
+  for (let d = 1; d <= depth && root.length > 0; d++) {
+    try {
+      const results: Ranked[] = [];
+      let alpha = -MATE * 2;
+      for (const m of line) {
+        chess.make(m);
+        const v = -negamax(chess, d - 1, -MATE * 2, Math.min(MATE * 2, margin - alpha), 1, s);
+        chess.unmake();
+        results.push({ m, v });
+        if (v > alpha) alpha = v;
+      }
+      out.push(results);
+      line = [...results].sort((a, b) => b.v - a.v).map((r) => r.m);
+      // A forced mate found: no need to look deeper.
+      if (Math.abs(alpha) > MATE - 100) break;
+    } catch (e) {
+      if (!(e instanceof Timeout)) throw e;
+      // The search stopped with moves still made on the board.
+      chess.load(fen);
+      break;
+    }
+  }
+  return out;
 }
 
 /**
@@ -240,30 +344,15 @@ export function chooseMove(
   const chess = new Chess(fen);
   const root = chess.moves();
   if (root.length === 0) return null;
-  const s: Search = { deadline: performance.now() + info.ms, nodes: 0 };
-  let best: Move = root[0]!;
-  let scored: { m: Move; v: number }[] = root.map((m) => ({ m, v: 0 }));
-  for (let depth = 1; depth <= info.depth; depth++) {
-    try {
-      const results: { m: Move; v: number }[] = [];
-      let alpha = -MATE * 2;
-      for (const m of order(root, best)) {
-        chess.make(m);
-        // Full window at the root's first move, so every move gets a real score for noise.
-        const v = -negamax(chess, depth - 1, -MATE * 2, info.noise > 0 ? MATE * 2 : -alpha, 1, s);
-        chess.unmake();
-        results.push({ m, v });
-        if (v > alpha) alpha = v;
-      }
-      scored = results;
-      best = results.reduce((a, b) => (b.v > a.v ? b : a)).m;
-      // A forced mate found: no need to look deeper.
-      if (Math.abs(alpha) > MATE - 100) break;
-    } catch (e) {
-      if (!(e instanceof Timeout)) throw e;
-      break;
-    }
-  }
+  // Full marks for every move only matter when noise may pick a worse one.
+  const ranks = rankMoves(
+    chess,
+    info.depth,
+    performance.now() + info.ms,
+    info.noise > 0 ? Infinity : 0,
+  );
+  const scored = ranks[ranks.length - 1] ?? root.map((m) => ({ m, v: 0 }));
+  let best = scored.reduce((a, b) => (b.v > a.v ? b : a)).m;
   if (info.noise > 0) {
     // Weaker levels pick among the good moves with some randomness.
     const noisy = scored.map(({ m, v }) => ({ m, v: v + (rng() - 0.5) * 2 * info.noise }));
