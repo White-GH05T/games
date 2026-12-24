@@ -4,7 +4,7 @@ import { expect as baseExpect, test, type Browser, type Page } from '@playwright
 const expect = baseExpect.configure({ timeout: 25_000 });
 
 /** What each visitor's page went through, printed when a test fails. */
-let visitors: { page: Page; notes: string[] }[] = [];
+let visitors: { page: Page; notes: string[]; waiting: Set<string> }[] = [];
 
 function follow(page: Page) {
   const started = Date.now();
@@ -14,6 +14,13 @@ function follow(page: Page) {
   page.on('pageerror', (e) => note(`error ${e.message}`));
   page.on('console', (m) => m.type() === 'error' && note(`console ${m.text()}`));
   page.on('framenavigated', (f) => f === page.mainFrame() && note(`at ${f.url()}`));
+  const waiting = new Set<string>();
+  page.on('request', (r) => waiting.add(r.url()));
+  page.on('requestfinished', (r) => waiting.delete(r.url()));
+  page.on('requestfailed', (r) => {
+    waiting.delete(r.url());
+    note(`failed ${r.url()} ${r.failure()?.errorText}`);
+  });
   page.on('websocket', (ws) => {
     note('socket opening');
     ws.on('framesent', (f) => note(`sent ${String(f.payload).replace(/"secret":"[^"]*",/, '')}`));
@@ -21,19 +28,35 @@ function follow(page: Page) {
     ws.on('socketerror', (e) => note(`socket error ${e}`));
     ws.on('close', () => note('socket closed'));
   });
-  visitors.push({ page, notes });
+  visitors.push({ page, notes, waiting });
 }
 
 test.afterEach(async ({ browserName: _ }, info) => {
   const seen = visitors;
   visitors = [];
   if (info.status === info.expectedStatus) return;
-  for (const [i, { page, notes }] of seen.entries()) {
+  for (const [i, { page, notes, waiting }] of seen.entries()) {
     const text = await page
       .locator('body')
       .innerText({ timeout: 5000 })
       .catch((e: Error) => `(no text: ${e.message.split('\n')[0]})`);
-    console.log(`Visitor ${i + 1}\n  ${notes.slice(-40).join('\n  ')}\n  On screen: ${text}`);
+    const loaded = await page
+      .evaluate(() =>
+        performance
+          .getEntriesByType('resource')
+          .slice(-12)
+          .map((r) => `${Math.round(r.startTime)}+${Math.round(r.duration)}ms ${r.name}`),
+      )
+      .catch(() => ['(page gone)']);
+    console.log(
+      [
+        `Visitor ${i + 1}`,
+        ...notes.slice(-40),
+        `Still waiting for: ${[...waiting].join(', ') || 'nothing'}`,
+        ...loaded.map((r) => `Loaded ${r}`),
+        `On screen: ${text}`,
+      ].join('\n  '),
+    );
   }
 });
 
@@ -153,6 +176,11 @@ test('chess online: a friend joins with a code, reloads mid-game, and wins', asy
   await expect(host.getByTestId('chess-result')).toHaveText('You lose');
   await expect(friend.getByTestId('chess-result')).toHaveText('You win!');
   await expect(friend.getByText('Arun resigned.')).toBeVisible();
+  // There is still time for a word after the game.
+  await friend.getByRole('button', { name: 'Chat' }).click();
+  await friend.getByRole('button', { name: 'Good game!' }).click();
+  await expect(host.getByTestId('chat-peek')).toContainText('Good game!');
+  await friend.getByRole('button', { name: 'Close chat' }).click();
 
   // Colours swap in the rematch.
   await host.getByTestId('chess-again').click();
@@ -195,12 +223,33 @@ test('carrom online: a friend joins from a link and both see every shot', async 
   await expect(host.getByTestId('carrom-message')).toHaveText("Your friend's turn.");
   await expect(friend.getByLabel('Striker position')).toBeEnabled();
 
+  // A quick reply pops up on the other side; the answer waits for the friend to look.
+  await friend.getByRole('button', { name: 'Chat' }).click();
+  await friend.getByRole('button', { name: 'Nice shot!' }).click();
+  await expect(host.getByTestId('chat-peek')).toContainText('Nice shot!');
+  await expect(host.getByTestId('chat-unread')).toHaveText('1');
+  await host.getByTestId('chat-peek').click();
+  await expect(host.getByTestId('chat-unread')).toHaveCount(0);
+  await host.getByLabel('Message', { exact: true }).fill('Thanks, your turn');
+  await host.keyboard.press('Enter');
+  await expect(friend.getByTestId('chat-lines')).toContainText('Thanks, your turn');
+  await friend.getByRole('button', { name: 'Close chat' }).click();
+
   // The friend's connection drops; the host is told, and the game goes on when it is back.
   await friend.goto('about:blank');
   await expect(host.getByTestId('online-presence')).toContainText('Bala lost connection');
+  await host.getByRole('button', { name: 'One moment' }).click();
   await friend.goto('/#/carrom');
   await expect(host.getByTestId('online-presence')).toHaveCount(0);
   await expect(friend.getByLabel('Striker position')).toBeEnabled();
+  // Only what was missed counts as new.
+  await expect(friend.getByTestId('chat-unread')).toHaveText('1');
+  await friend.getByRole('button', { name: 'Chat, 1 new' }).click();
+  await expect(friend.getByTestId('chat-lines').getByRole('paragraph')).toHaveText([
+    /Nice shot!$/,
+    /Thanks, your turn$/,
+    /One moment$/,
+  ]);
   await host.context().close();
   await friend.context().close();
 });

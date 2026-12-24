@@ -1,5 +1,7 @@
 import {
+  cleanChat,
   cleanName,
+  type ChatLine,
   isRoomGame,
   type ClientMessage,
   type RoomEntry,
@@ -33,10 +35,14 @@ export interface OpenRoom {
   next: number;
   /** Highest `k` recorded from each seat. */
   k: RoomPair<number>;
+  /** What the two players have said to each other; gone when either leaves. */
+  chat: ChatLine[];
 }
 
 /** Entries kept since the last reset. A chess game is a few hundred at most. */
 export const MAX_LOG = 2000;
+/** Chat lines kept for whoever reconnects. */
+export const MAX_CHAT = 50;
 
 /**
  * The rules of a room, independent of where it runs. It seats the player whose code it is and
@@ -81,6 +87,7 @@ export class RoomCore {
         log: [],
         next: 0,
         k: [0, 0],
+        chat: [],
       };
       this.seat(c, 0, player, m);
       return;
@@ -120,6 +127,7 @@ export class RoomCore {
       log: r.log.filter((e) => e.n >= have),
       next: r.next,
       k: r.k[seat],
+      chat: r.chat,
     });
     this.announce(c);
   }
@@ -135,6 +143,19 @@ export class RoomCore {
     if (m.reset) r.log = [entry];
     else r.log.push(entry);
     for (const to of this.connections()) if (to.seat !== null) to.send({ t: 'act', ...entry });
+  }
+
+  say(c: Connection, m: Extract<ClientMessage, { t: 'say' }>, now: number) {
+    const r = this.room;
+    const seat = c.seat;
+    const text = cleanChat(m.text);
+    if (!r || seat === null || !r.players[1] || !text) return;
+    if (!Number.isInteger(m.k) || m.k <= r.k[seat]) return; // Already said.
+    r.k[seat] = m.k;
+    const line: ChatLine = { at: Math.max(now, (r.chat.at(-1)?.at ?? 0) + 1), seat, text };
+    r.chat = [...r.chat, line].slice(-MAX_CHAT);
+    for (const to of this.connections())
+      if (to.seat !== null) to.send({ t: 'say', k: m.k, ...line });
   }
 
   live(c: Connection, d: unknown) {
@@ -157,6 +178,7 @@ export class RoomCore {
     r.holders[1] = null;
     r.k[1] = 0;
     r.log = [];
+    r.chat = [];
     this.announce(c);
   }
 
@@ -215,7 +237,7 @@ export function readMessage(text: string): ClientMessage | null {
     return null;
   }
   if (typeof m !== 'object' || m === null) return null;
-  const { t, role, secret, k } = m as Record<string, unknown>;
+  const { t, role, secret, k, text: said } = m as Record<string, unknown>;
   switch (t) {
     case 'hello':
       return (role === 'host' || role === 'join') &&
@@ -226,6 +248,8 @@ export function readMessage(text: string): ClientMessage | null {
         : null;
     case 'act':
       return typeof k === 'number' ? (m as ClientMessage) : null;
+    case 'say':
+      return typeof k === 'number' && typeof said === 'string' ? (m as ClientMessage) : null;
     case 'live':
     case 'leave':
       return m as ClientMessage;

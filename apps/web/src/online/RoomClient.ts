@@ -1,12 +1,14 @@
-import type {
-  ClientMessage,
-  RoomEntry,
-  RoomError,
-  RoomGame,
-  RoomPair,
-  RoomPlayer,
-  Seat,
-  ServerMessage,
+import {
+  cleanChat,
+  type ChatLine,
+  type ClientMessage,
+  type RoomEntry,
+  type RoomError,
+  type RoomGame,
+  type RoomPair,
+  type RoomPlayer,
+  type Seat,
+  type ServerMessage,
 } from '@frontier/shared/rooms';
 
 /** The parts of a browser WebSocket this uses, so tests can stand in for it. */
@@ -29,6 +31,8 @@ export interface RoomClientEvents {
   /** Who is in the room, after any entries that came with the news. */
   room(players: RoomPair<RoomPlayer | null>, here: RoomPair<boolean>): void;
   live(d: unknown): void;
+  /** Everything said so far, and our own messages the server has not confirmed yet. */
+  chat(lines: ChatLine[], sending: string[]): void;
   link(up: boolean): void;
   /** The room is over for this device. Nothing more will happen. */
   end(why: RoomEnd): void;
@@ -46,6 +50,8 @@ export interface RoomClientOptions {
 }
 
 const OPEN = 1;
+/** Chat lines kept on this device, as many as the server keeps. */
+const MAX_CHAT = 50;
 const PING_MS = 20_000;
 /** With no sign of life for this long the connection is taken for dead. */
 const SILENCE_MS = 45_000;
@@ -65,7 +71,8 @@ export class RoomClient {
   private have = 0;
   private k = 0;
   /** Sent but not yet seen in the shared list. */
-  private pending: Extract<ClientMessage, { t: 'act' }>[] = [];
+  private pending: Extract<ClientMessage, { t: 'act' | 'say' }>[] = [];
+  private chat: ChatLine[] = [];
   private welcomed = false;
   private done = false;
   private tries = 0;
@@ -88,6 +95,16 @@ export class RoomClient {
     const m = { t: 'act' as const, k: ++this.k, d, ...(reset ? { reset } : {}) };
     this.pending.push(m);
     if (this.welcomed) this.post(m);
+  }
+
+  /** Sends a chat message; it is kept and sent later if the connection is down. */
+  say(raw: string) {
+    const text = cleanChat(raw);
+    if (this.done || !text) return;
+    const m = { t: 'say' as const, k: ++this.k, text };
+    this.pending.push(m);
+    if (this.welcomed) this.post(m);
+    this.showChat();
   }
 
   /** Shows the other player something passing, such as where you are aiming. */
@@ -172,9 +189,12 @@ export class RoomClient {
         if (this.done) break;
         for (const e of m.log) this.take(e, true);
         this.have = m.next;
-        // Anything the server had not recorded before the connection dropped.
-        this.pending = this.pending.filter((p) => p.k > m.k);
+        // Anything the server had not recorded before the connection dropped. If the friend
+        // left meanwhile it was meant for nobody else.
+        this.pending = m.players[1] ? this.pending.filter((p) => p.k > m.k) : [];
         for (const p of this.pending) this.post(p);
+        this.chat = m.chat;
+        this.showChat();
         events.room(m.players, m.here);
         break;
       }
@@ -183,8 +203,17 @@ export class RoomClient {
         break;
       case 'room':
         // The room forgets the game when the friend leaves; so must anything still unsent.
-        if (!m.players[1]) this.pending = [];
+        if (!m.players[1]) {
+          this.pending = [];
+          this.chat = [];
+          this.showChat();
+        }
         events.room(m.players, m.here);
+        break;
+      case 'say':
+        this.chat = [...this.chat, { at: m.at, seat: m.seat, text: m.text }].slice(-MAX_CHAT);
+        this.confirm(m.seat, m.k);
+        this.showChat();
         break;
       case 'live':
         events.live(m.d);
@@ -201,8 +230,20 @@ export class RoomClient {
   private take(e: RoomEntry, replay: boolean) {
     if (e.n < this.have) return;
     this.have = e.n + 1;
-    if (e.seat === this.seat) this.pending = this.pending.filter((p) => p.k > e.k);
+    this.confirm(e.seat, e.k);
     this.o.events.entry(e, replay);
+  }
+
+  /** The server has recorded everything up to `k` from this seat. */
+  private confirm(seat: Seat, k: number) {
+    if (seat === this.seat) this.pending = this.pending.filter((p) => p.k > k);
+  }
+
+  private showChat() {
+    this.o.events.chat(
+      this.chat,
+      this.pending.flatMap((p) => (p.t === 'say' ? [p.text] : [])),
+    );
   }
 
   private finish(why: RoomEnd) {

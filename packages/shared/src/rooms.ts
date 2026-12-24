@@ -28,6 +28,14 @@ export interface RoomEntry {
   d: unknown;
 }
 
+/** One chat message. */
+export interface ChatLine {
+  /** When the server got it. Always later than the line before, so it also names the line. */
+  at: number;
+  seat: Seat;
+  text: string;
+}
+
 export type ClientMessage =
   | {
       t: 'hello';
@@ -43,6 +51,8 @@ export type ClientMessage =
     }
   /** Recorded and sent to both players. `reset` drops the entries before it. */
   | { t: 'act'; k: number; d: unknown; reset?: boolean }
+  /** A chat message. `k` continues the count of the sender's acts. */
+  | { t: 'say'; k: number; text: string }
   /** Passed straight to the other player and forgotten. */
   | { t: 'live'; d: unknown }
   | { t: 'leave' };
@@ -73,9 +83,12 @@ export type ServerMessage =
       next: number;
       /** Highest `k` recorded from this seat. */
       k: number;
+      /** What these two players have said so far. */
+      chat: ChatLine[];
     }
   | { t: 'room'; players: RoomPair<RoomPlayer | null>; here: RoomPair<boolean> }
   | ({ t: 'act' } & RoomEntry)
+  | ({ t: 'say'; k: number } & ChatLine)
   | { t: 'live'; d: unknown }
   /** The room is gone for this device; it should not reconnect. */
   | { t: 'over'; why: 'left' | 'expired' | 'replaced' }
@@ -86,6 +99,7 @@ export type RoomLookup =
   { open: false } | { open: true; game: RoomGame; host: RoomPlayer; full: boolean };
 
 export const MAX_NAME_LENGTH = 14;
+export const MAX_CHAT_LENGTH = 120;
 /** Longest message the server accepts, in characters. */
 export const MAX_MESSAGE_LENGTH = 8192;
 
@@ -102,6 +116,21 @@ export function cleanName(raw: unknown): string {
     .replace(/\s+/gu, ' ')
     .trim();
   return [...text].slice(0, MAX_NAME_LENGTH).join('').trim();
+}
+
+/**
+ * Tidies a chat message: one line, no hidden characters, at most 120 characters. Unlike names
+ * it keeps zero-width joiners, which some scripts and combined emoji are written with.
+ */
+export function cleanChat(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const text = raw
+    .normalize('NFC')
+    .replace(/\s+/gu, ' ')
+    .replace(/(?![\u200C\u200D])[\p{Cc}\p{Cf}]/gu, '')
+    .trim();
+  if (!/[\p{L}\p{N}\p{P}\p{S}]/u.test(text)) return '';
+  return [...text].slice(0, MAX_CHAT_LENGTH).join('').trim();
 }
 
 // No 0/O, 1/I/L: they are easy to mix up when a code is read out loud.

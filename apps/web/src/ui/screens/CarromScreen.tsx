@@ -16,6 +16,7 @@ import { Button } from '../components/Button';
 import { GameLogo } from '../components/GameLogo';
 import { LeaveGame } from '../online/LeaveGame';
 import { OnlineLobby } from '../online/OnlineLobby';
+import { Chat } from '../online/Chat';
 import { Presence, useFriend } from '../online/Presence';
 
 type CardKind = 'player' | 'player2' | 'computer';
@@ -138,6 +139,9 @@ function PlayerCard({
   );
 }
 
+const ROUND_BUTTON =
+  'grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/15 text-lg text-white shadow-[inset_0_-2px_0_rgba(0,0,0,0.25)] transition-colors hover:bg-white/25 sm:h-10 sm:w-10';
+
 function RoundButton({
   label,
   onClick,
@@ -153,7 +157,7 @@ function RoundButton({
       onClick={onClick}
       aria-label={label}
       title={label}
-      className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/15 text-lg text-white shadow-[inset_0_-2px_0_rgba(0,0,0,0.25)] transition-colors hover:bg-white/25 sm:h-10 sm:w-10"
+      className={ROUND_BUTTON}
     >
       {children}
     </button>
@@ -306,7 +310,9 @@ export default function CarromScreen() {
             mirrored
           />
         </div>
-        {mode === 'online' ? null : (
+        {mode === 'online' ? (
+          <Chat game="carrom" className={ROUND_BUTTON} />
+        ) : (
           <RoundButton label="New game" onClick={() => gameRef.current?.newGame()}>
             <RotateCcw className="h-5 w-5" aria-hidden="true" />
           </RoundButton>

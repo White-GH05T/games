@@ -592,6 +592,9 @@ devices apply the same actions in the same order.
 - **Protocol** — `packages/shared/src/rooms.ts`. `act` messages are recorded; `live` messages
   (where someone is aiming) are only passed on. An act sent with `reset` starts a new list:
   chess does this for each game, Carrom for each shot, because a shot carries the whole table.
+- **Chat** — `say` messages share the acts' counter, so they are resent the same way, but have
+  their own list: the last 50 lines are kept through rematches and reconnections and dropped
+  when either player leaves.
 - **Rules** — checked on both devices (`src/arcade/<game>/online.ts`). A chess move that is
   illegal or out of turn is ignored by both. In Carrom the shooter's device works out where
   every coin stops and sends that with the shot; the other device animates the same shot and
