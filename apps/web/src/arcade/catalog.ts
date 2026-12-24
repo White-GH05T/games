@@ -86,4 +86,15 @@ export const GAMES: readonly GameEntry[] = [
     gradient: ['#6b3fa0', '#1a0f2e'],
     detail: '#f6e7c1',
   },
+  {
+    id: 'pinball',
+    title: 'Thunder Pinball',
+    tagline:
+      'Ride the storm on a 3D pinball table. Light the eye, start multiball and beat a friend here or online.',
+    tags: ['Arcade', '3D', '2 players', ...ONLINE],
+    screen: 'pinball',
+    accent: '#c8f43c',
+    gradient: ['#2f4fb5', '#0a1030'],
+    detail: '#6fd3ff',
+  },
 ];

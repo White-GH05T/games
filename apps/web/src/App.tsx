@@ -60,5 +60,11 @@ export function App() {
           <games.chess.Screen />
         </Suspense>
       );
+    case 'pinball':
+      return (
+        <Suspense fallback={<Loading label="Charging the storm…" />}>
+          <games.pinball.Screen />
+        </Suspense>
+      );
   }
 }

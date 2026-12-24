@@ -216,6 +216,53 @@ function StickyArt({ game, uid }: { game: GameEntry; uid: string }) {
   );
 }
 
+function PinballArt({ game, uid }: { game: GameEntry; uid: string }) {
+  return (
+    <>
+      <defs>
+        <radialGradient id={`${uid}-ball`} cx="0.36" cy="0.3" r="0.75">
+          <stop offset="0%" stopColor="#ffffff" />
+          <stop offset="38%" stopColor="#c3d0f0" />
+          <stop offset="72%" stopColor="#51649f" />
+          <stop offset="100%" stopColor="#141c40" />
+        </radialGradient>
+        <linearGradient id={`${uid}-bolt`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#f8ffd8" />
+          <stop offset="100%" stopColor={game.accent} />
+        </linearGradient>
+        <radialGradient id={`${uid}-halo`}>
+          <stop offset="0%" stopColor={game.detail} stopOpacity="0.6" />
+          <stop offset="100%" stopColor={game.detail} stopOpacity="0" />
+        </radialGradient>
+      </defs>
+      <circle cx="33" cy="25" r="25" fill={`url(#${uid}-halo)`} />
+      <path
+        d="M39 3 L17 31 H28 L22 50 L47 21 H35 Z"
+        fill={`url(#${uid}-bolt)`}
+        stroke="#1a2404"
+        strokeOpacity="0.55"
+        strokeWidth="1.2"
+        strokeLinejoin="round"
+      />
+      <g stroke="#0a1030" strokeWidth="1.2" strokeLinejoin="round" fill="#f3f6ff">
+        <path d="M7.6 43.8 L26.6 53.2 A2.7 2.7 0 0 1 24.4 58.2 L5.2 50.9 A4 4 0 0 1 7.6 43.8 Z" />
+        <path d="M56.4 43.8 L37.4 53.2 A2.7 2.7 0 0 0 39.6 58.2 L58.8 50.9 A4 4 0 0 0 56.4 43.8 Z" />
+      </g>
+      <circle cx="6.6" cy="47.4" r="1.6" fill={game.accent} />
+      <circle cx="57.4" cy="47.4" r="1.6" fill={game.accent} />
+      <circle cx="46" cy="36" r="8.6" fill={`url(#${uid}-ball)`} />
+      <ellipse
+        cx="43.2"
+        cy="32.6"
+        rx="2.6"
+        ry="1.6"
+        fill="#fff"
+        transform="rotate(-35 43.2 32.6)"
+      />
+    </>
+  );
+}
+
 function ChessArt({ game, uid }: { game: GameEntry; uid: string }) {
   const tiles = [];
   for (let r = 0; r < 4; r++)
@@ -334,6 +381,9 @@ export function GameLogo({
       break;
     case 'chess-3d':
       art = <ChessArt game={game} uid={uid} />;
+      break;
+    case 'pinball':
+      art = <PinballArt game={game} uid={uid} />;
       break;
     default:
       art = <FrontierArt game={game} uid={uid} />;
