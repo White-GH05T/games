@@ -1,5 +1,5 @@
-import { chooseMove, LEVEL_INFO, type Choice, type Level } from './ai';
-import { loadSave, writeSave, type ChessSave, type Opponent, type SidePick } from './meta';
+import { chooseMove, type Choice, type Level } from './ai';
+import { countResult, loadSave, pickSide, writeSave, type ChessSave, type Opponent } from './meta';
 import {
   Chess,
   QUEEN,
@@ -102,15 +102,7 @@ export class ChessGame {
 
   /** Starts a new game with the saved setup. */
   start() {
-    const side: SidePick = this.save.side;
-    const human =
-      this.save.opponent === 'local'
-        ? 'w'
-        : side === 'random'
-          ? Math.random() < 0.5
-            ? 'w'
-            : 'b'
-          : side;
+    const human = this.save.opponent === 'local' ? 'w' : pickSide(this.save.side);
     this.begin(this.save.opponent, human);
   }
 
@@ -322,20 +314,8 @@ export class ChessGame {
     this.thinking = false;
     if (this.opponent === 'cpu') {
       const w = this.winner();
-      const rec = this.save.record[this.level];
-      const prize = LEVEL_INFO[this.level].prize;
-      if (w === this.human) {
-        rec.won++;
-        this.earned = prize;
-      } else if (w) {
-        rec.lost++;
-        this.earned = 0;
-      } else {
-        rec.drawn++;
-        this.earned = Math.floor(prize / 3);
-      }
-      this.save.crowns += this.earned;
-      writeSave(this.save);
+      const result = w === null ? 'drawn' : w === this.human ? 'won' : 'lost';
+      this.earned = countResult(this.save, 'record', this.level, result);
     }
     this.refresh();
   }

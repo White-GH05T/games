@@ -18,20 +18,47 @@ export function pieceAt(piece: number, sq: number): string {
   return `${piece > 0 ? 'white' : 'black'} ${PIECE_NAMES[typeOf(piece)]} on ${squareName(sq)}`;
 }
 
-/** Tells both players what just happened; plain moves speak for themselves. */
-export function tell(e: MadEvent): string {
-  const other = (c: Color) => sideName(c === 'w' ? 'b' : 'w');
+/** How to speak about the two sides. */
+export interface Cast {
+  /** At the start of a sentence. */
+  name(c: Color): string;
+  to(c: Color): string;
+  of(c: Color): string;
+  /** After a refused offer by `c`, who still has their turn. */
+  goesOn(c: Color): string;
+}
+
+/** Two people at the board: by colour. */
+export const BY_COLOR: Cast = {
+  name: sideName,
+  to: sideName,
+  of: (c) => `${sideName(c)}'s`,
+  goesOn: (c) => ` ${sideName(c)} still has a turn.`,
+};
+
+/** One person against the computer. */
+export const against = (human: Color): Cast => ({
+  name: (c) => (c === human ? 'You' : 'The computer'),
+  to: (c) => (c === human ? 'you' : 'the computer'),
+  of: (c) => (c === human ? 'your' : "the computer's"),
+  // The computer goes on by itself, so nobody needs telling.
+  goesOn: (c) => (c === human ? ' You still have a turn.' : ''),
+});
+
+/** Tells what just happened; plain moves speak for themselves. */
+export function tell(e: MadEvent, cast: Cast = BY_COLOR): string {
+  const them = e.by === 'w' ? 'b' : 'w';
   switch (e.t) {
     case 'bribe':
       return e.ok
-        ? `The ${pieceAt(e.piece, e.sq)} took the bribe and joins ${sideName(e.by)}!`
-        : `The ${pieceAt(e.piece, e.sq)} refused ${sideName(e.by)}'s bribe.`;
+        ? `The ${pieceAt(e.piece, e.sq)} took the bribe and joins ${cast.to(e.by)}!`
+        : `The ${pieceAt(e.piece, e.sq)} refused ${cast.of(e.by)} bribe.`;
     case 'buy':
       return e.ok
-        ? `${sideName(e.by)} bought the ${pieceAt(e.piece, e.sq)} for ${coinsText(e.coins)}.`
-        : `${other(e.by)} said no. ${sideName(e.by)} still has a turn.`;
+        ? `${cast.name(e.by)} bought the ${pieceAt(e.piece, e.sq)} for ${coinsText(e.coins)}.`
+        : `${cast.name(them)} said no.${cast.goesOn(e.by)}`;
     case 'break':
-      return `${sideName(e.by)} broke ${squareName(e.sq)}.`;
+      return `${cast.name(e.by)} broke ${squareName(e.sq)}.`;
     case 'donate':
       return 'Coins given. It is still your turn.';
     default:

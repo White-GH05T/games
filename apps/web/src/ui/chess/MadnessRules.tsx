@@ -15,8 +15,8 @@ import {
   MAX_BREAKS,
   PATIENCE,
   type RageState,
+  type Tool,
 } from '@frontier/shared/madness-chess';
-import type { Tool } from '../../arcade/chess/madness/MadnessChessGame';
 
 export const TOOLS: Record<Tool, { label: string; icon: LucideIcon }> = {
   bribe: { label: 'Bribe', icon: HandCoins },
@@ -45,7 +45,7 @@ const RULES: { icon: LucideIcon; name: string; text: string }[] = [
   {
     icon: HandCoins,
     name: 'Bribe',
-    text: 'Pay a frustrated enemy piece at least its worth and it joins you. If it refuses, the coins and your turn are gone.',
+    text: 'Pay a frustrated enemy piece at least its worth and it joins you. One of your pieces must be able to reach it. If it refuses, the coins and your turn are gone.',
   },
   {
     icon: Handshake,
@@ -65,7 +65,7 @@ const RULES: { icon: LucideIcon; name: string; text: string }[] = [
   {
     icon: Hammer,
     name: 'Break',
-    text: `Pay ${BREAK_COST} coins to destroy an empty square, up to ${MAX_BREAKS} per game and not next to a king. Only knights get across. It ends your turn.`,
+    text: `Pay ${BREAK_COST} coins to destroy an empty square that one of your pieces can reach, up to ${MAX_BREAKS} per game and not next to a king. Only knights get across. It ends your turn.`,
   },
   {
     icon: Swords,

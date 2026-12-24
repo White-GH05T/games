@@ -2,7 +2,6 @@ import '@babylonjs/core/Culling/ray';
 import '@babylonjs/core/Lights/Shadows/shadowGeneratorSceneComponent';
 import { ArcRotateCamera } from '@babylonjs/core/Cameras/arcRotateCamera';
 import type { Engine } from '@babylonjs/core/Engines/engine';
-import { PointerEventTypes } from '@babylonjs/core/Events/pointerEvents';
 import { DirectionalLight } from '@babylonjs/core/Lights/directionalLight';
 import { HemisphericLight } from '@babylonjs/core/Lights/hemisphericLight';
 import { ShadowGenerator } from '@babylonjs/core/Lights/Shadows/shadowGenerator';
@@ -30,6 +29,7 @@ import {
   type Color,
   type Move,
 } from '@frontier/shared/chess';
+import { doubleTaps, listenForTaps } from './taps';
 
 const TOP = 0.2; // Height of the squares' surface.
 
@@ -252,6 +252,8 @@ export class ChessScene {
   private due = SETTLE_FRAMES;
   private readonly marks: { tile: Mesh; last: Mesh[]; check: Mesh; dots: Mesh[]; rings: Mesh[] };
   private readonly madMats: Record<'turned' | 'hole' | 'shard', StandardMaterial>;
+  /** Aborts when the board goes away. */
+  private readonly closed = new AbortController();
 
   constructor(
     engine: Engine,
@@ -354,17 +356,14 @@ export class ChessScene {
     const shard = mat('shard', '#4a3524', 0.1);
     this.madMats = { turned, hole, shard };
 
-    let lastTap: number | undefined;
-    scene.onPointerObservable.add((info) => {
-      // A quick tap on a piece and then a square arrives as a double tap.
-      const double = info.type === PointerEventTypes.POINTERDOUBLETAP;
-      if (!double && info.type !== PointerEventTypes.POINTERTAP) return;
-      const pick = scene.pick(scene.pointerX, scene.pointerY, (m) => m.metadata?.sq !== undefined);
+    const repeated = doubleTaps<number | undefined>();
+    const tapped = (x: number, y: number, when: number) => {
+      const pick = scene.pick(x, y, (m) => m.metadata?.sq !== undefined);
       const sq = (pick?.pickedMesh?.metadata as { sq?: number } | undefined)?.sq;
       // Double-tapping one piece picks it up; the second tap must not put it down again.
-      if (sq !== undefined && !(double && sq === lastTap)) this.onTap(sq);
-      lastTap = sq;
-    });
+      if (!repeated(sq, when) && sq !== undefined) this.onTap(sq);
+    };
+    listenForTaps(engine.getRenderingCanvas()!, tapped, this.closed.signal);
     scene.onBeforeRenderObservable.add(() => this.update(engine.getDeltaTime() / 1000));
   }
 
@@ -768,6 +767,7 @@ export class ChessScene {
   }
 
   dispose() {
+    this.closed.abort();
     this.scene.dispose();
   }
 }

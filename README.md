@@ -37,12 +37,14 @@ The home page's **My games** panel lists every game in this collection. Besides 
   keys or touch drag to fly; guns fire on their own; Space uses the ship's ability.
 
 - **Chess 3D** — against the computer at four levels, a friend on the same device, or a
-  friend online. Tap a piece, then a glowing square. In **Madness**, two players on one device
-  each split 250 secret coins between their pieces. Pieces that move more than they are paid
-  for get frustrated and can be bribed; players can also buy enemy pieces, donate coins, break
-  squares, and once per game rage for two moves in one turn. The rules of both live in
-  `packages/shared/src` (`chess.ts` and `madness-chess.ts`), so that every way to play uses the
-  same ones; `MadnessChess.view` leaves out whatever a player may not know.
+  friend online. Tap a piece, then a glowing square. In **Madness**, against the computer or a
+  friend on the same device, each player splits 250 secret coins between their pieces. Pieces
+  that move more than they are paid for get frustrated and can be bribed; players can also buy
+  enemy pieces, donate coins, break squares, and once per game rage for two moves in one turn.
+  Bribing a piece or breaking a square takes a piece of your own that could move there. The
+  rules of both live in `packages/shared/src` (`chess.ts` and `madness-chess.ts`), so that every
+  way to play uses the same ones; `MadnessChess.view` leaves out whatever a player may not know,
+  and it is all the computer (`madness/computer.ts`) gets to see.
 - **Thunder Pinball** — a 3D table with four levels, from a slow one with a long ball saver to
   Hell, which pays five times the points. Spell STORM and hit the eye for multiball. Play
   solo, take turns with a friend on one device, or race a friend online while watching their

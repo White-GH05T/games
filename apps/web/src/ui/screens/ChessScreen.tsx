@@ -1,28 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
-  ChessKing,
-  ChessQueen,
   Cpu,
   Crown,
   Flag,
-  Flame,
   Globe,
   Handshake,
-  Leaf,
   Play,
   RotateCcw,
   Settings2,
-  Shuffle,
   Skull,
-  Swords,
   Undo2,
   Users,
   type LucideIcon,
 } from 'lucide-react';
-import { LEVEL_INFO, LEVELS, type Level } from '../../arcade/chess/ai';
+import { LEVEL_INFO } from '../../arcade/chess/ai';
 import { ChessGame, type ChessHud } from '../../arcade/chess/ChessGame';
-import type { Opponent, SidePick } from '../../arcade/chess/meta';
+import type { Opponent } from '../../arcade/chess/meta';
 import { OnlineChess } from '../../arcade/chess/online';
 import type { Color, PieceType } from '@frontier/shared/chess';
 import { avatarOf, useProfile } from '../../online/profile';
@@ -36,12 +30,15 @@ import {
   GOLD,
   ICON_BUTTON,
   IconButton,
+  LevelPicker,
   Panel,
   PIECE_ICONS,
   Promotion,
   Resign,
   RulesPicker,
   Segmented,
+  SidePicker,
+  TurnBoard,
 } from '../chess/parts';
 import { GameLogo } from '../components/GameLogo';
 import { LeaveGame } from '../online/LeaveGame';
@@ -49,69 +46,7 @@ import { OnlineLobby } from '../online/OnlineLobby';
 import { Chat } from '../online/Chat';
 import { Presence, useFriend } from '../online/Presence';
 
-const LEVEL_ICONS: Record<Level, LucideIcon> = {
-  easy: Leaf,
-  normal: Swords,
-  difficult: Flame,
-  hell: Skull,
-};
-
 const PIECE_VALUE: Record<PieceType, number> = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
-
-function LevelPicker({ hud, onPick }: { hud: ChessHud; onPick: (l: Level) => void }) {
-  const picked = hud.save.level;
-  const info = LEVEL_INFO[picked];
-  const rec = hud.save.record[picked];
-  return (
-    <div className="w-full" data-testid="chess-levels">
-      <div className="mb-1.5 text-left text-[11px] font-bold tracking-wide text-white/60 uppercase">
-        Computer level
-      </div>
-      <div
-        className="grid grid-cols-2 gap-2 sm:grid-cols-4"
-        role="group"
-        aria-label="Computer level"
-      >
-        {LEVELS.map((l) => {
-          const m = LEVEL_INFO[l];
-          const Icon = LEVEL_ICONS[l];
-          const on = l === picked;
-          return (
-            <button
-              key={l}
-              type="button"
-              onClick={() => onPick(l)}
-              aria-pressed={on}
-              aria-label={`${m.label} level, win ${m.prize} crowns`}
-              className="flex flex-col items-center gap-0.5 rounded-xl border-2 px-2 py-2 transition-colors"
-              style={{
-                borderColor: on ? m.color : 'rgba(255,255,255,0.1)',
-                background: on ? `${m.color}24` : 'rgba(255,255,255,0.04)',
-                boxShadow: on ? `0 0 18px ${m.color}55` : 'none',
-              }}
-            >
-              <Icon className="h-5 w-5" style={{ color: m.color }} aria-hidden="true" />
-              <span className="font-display text-sm font-extrabold text-white">{m.label}</span>
-              <span className="flex items-center gap-1 text-[11px] font-bold text-[#ffd84d]">
-                <Crown className="h-3 w-3" aria-hidden="true" />
-                {m.prize}
-              </span>
-            </button>
-          );
-        })}
-      </div>
-      <p className="mt-2 text-left text-xs text-white/60">
-        <span className="font-bold" style={{ color: info.color }}>
-          {info.label}:
-        </span>{' '}
-        {info.blurb} Win {info.prize} crowns, or {Math.floor(info.prize / 3)} for a draw.
-        {rec.won + rec.lost + rec.drawn > 0
-          ? ` Your record: ${rec.won} won, ${rec.lost} lost, ${rec.drawn} drawn.`
-          : ''}
-      </p>
-    </div>
-  );
-}
 
 function Setup({
   hud,
@@ -159,32 +94,21 @@ function Setup({
         <OnlineLobby game="chess" title="Chess" accent={GOLD} />
       ) : s.opponent === 'cpu' ? (
         <>
-          <LevelPicker hud={hud} onPick={(level) => game.configure({ level })} />
-          <Segmented<SidePick>
-            label="Play as"
-            value={s.side}
-            options={[
-              { id: 'w', label: 'White', icon: ChessKing },
-              { id: 'b', label: 'Black', icon: ChessQueen },
-              { id: 'random', label: 'Random', icon: Shuffle },
-            ]}
-            onPick={(side) => game.configure({ side })}
+          <LevelPicker
+            level={s.level}
+            record={s.record}
+            onPick={(level) => game.configure({ level })}
           />
+          <SidePicker side={s.side} onPick={(side) => game.configure({ side })} />
         </>
       ) : (
         <div className="w-full text-left">
           <p className="text-xs text-white/65">
             Take turns on this device. White moves first. Undo is allowed; no crowns are won.
           </p>
-          <label className="mt-3 flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/5 px-3 py-2.5 text-sm font-bold text-white">
-            Turn the board for each player
-            <input
-              type="checkbox"
-              checked={s.rotate}
-              onChange={(e) => game.configure({ rotate: e.target.checked })}
-              className="h-5 w-5 accent-[#e8b84a]"
-            />
-          </label>
+          <div className="mt-3">
+            <TurnBoard on={s.rotate} onPick={(rotate) => game.configure({ rotate })} />
+          </div>
         </div>
       )}
       {s.opponent === 'online' ? null : (

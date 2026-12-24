@@ -6,8 +6,14 @@ import {
   ChessPawn,
   ChessQueen,
   ChessRook,
+  Crown,
   Flag,
+  Flame,
+  Leaf,
+  Shuffle,
+  Skull,
   Sparkles,
+  Swords,
   type LucideIcon,
 } from 'lucide-react';
 import {
@@ -19,6 +25,8 @@ import {
   type PieceType,
   type Status,
 } from '@frontier/shared/chess';
+import { LEVEL_INFO, LEVELS, type Level } from '../../arcade/chess/ai';
+import type { Record3, SidePick } from '../../arcade/chess/meta';
 
 export const GOLD = '#e8b84a';
 
@@ -157,6 +165,110 @@ export function Segmented<T extends string>({
         })}
       </div>
     </div>
+  );
+}
+
+const LEVEL_ICONS: Record<Level, LucideIcon> = {
+  easy: Leaf,
+  normal: Swords,
+  difficult: Flame,
+  hell: Skull,
+};
+
+/** How hard the computer plays, with the player's record against that level. */
+export function LevelPicker({
+  level: picked,
+  record,
+  blurbs,
+  onPick,
+}: {
+  level: Level;
+  record: Record<Level, Record3>;
+  /** What to say about each level, if not the usual. */
+  blurbs?: Record<Level, string>;
+  onPick: (l: Level) => void;
+}) {
+  const info = LEVEL_INFO[picked];
+  const rec = record[picked];
+  return (
+    <div className="w-full" data-testid="chess-levels">
+      <div className="mb-1.5 text-left text-[11px] font-bold tracking-wide text-white/60 uppercase">
+        Computer level
+      </div>
+      <div
+        className="grid grid-cols-2 gap-2 sm:grid-cols-4"
+        role="group"
+        aria-label="Computer level"
+      >
+        {LEVELS.map((l) => {
+          const m = LEVEL_INFO[l];
+          const Icon = LEVEL_ICONS[l];
+          const on = l === picked;
+          return (
+            <button
+              key={l}
+              type="button"
+              onClick={() => onPick(l)}
+              aria-pressed={on}
+              aria-label={`${m.label} level, win ${m.prize} crowns`}
+              className="flex flex-col items-center gap-0.5 rounded-xl border-2 px-2 py-2 transition-colors"
+              style={{
+                borderColor: on ? m.color : 'rgba(255,255,255,0.1)',
+                background: on ? `${m.color}24` : 'rgba(255,255,255,0.04)',
+                boxShadow: on ? `0 0 18px ${m.color}55` : 'none',
+              }}
+            >
+              <Icon className="h-5 w-5" style={{ color: m.color }} aria-hidden="true" />
+              <span className="font-display text-sm font-extrabold text-white">{m.label}</span>
+              <span className="flex items-center gap-1 text-[11px] font-bold text-[#ffd84d]">
+                <Crown className="h-3 w-3" aria-hidden="true" />
+                {m.prize}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      <p className="mt-2 text-left text-xs text-white/60">
+        <span className="font-bold" style={{ color: info.color }}>
+          {info.label}:
+        </span>{' '}
+        {blurbs?.[picked] ?? info.blurb} Win {info.prize} crowns, or {Math.floor(info.prize / 3)}{' '}
+        for a draw.
+        {rec.won + rec.lost + rec.drawn > 0
+          ? ` Your record: ${rec.won} won, ${rec.lost} lost, ${rec.drawn} drawn.`
+          : ''}
+      </p>
+    </div>
+  );
+}
+
+export function SidePicker({ side, onPick }: { side: SidePick; onPick: (s: SidePick) => void }) {
+  return (
+    <Segmented<SidePick>
+      label="Play as"
+      value={side}
+      options={[
+        { id: 'w', label: 'White', icon: ChessKing },
+        { id: 'b', label: 'Black', icon: ChessQueen },
+        { id: 'random', label: 'Random', icon: Shuffle },
+      ]}
+      onPick={onPick}
+    />
+  );
+}
+
+/** For two people on one device. */
+export function TurnBoard({ on, onPick }: { on: boolean; onPick: (on: boolean) => void }) {
+  return (
+    <label className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/5 px-3 py-2.5 text-left text-sm font-bold text-white">
+      Turn the board for each player
+      <input
+        type="checkbox"
+        checked={on}
+        onChange={(e) => onPick(e.target.checked)}
+        className="h-5 w-5 accent-[#e8b84a]"
+      />
+    </label>
   );
 }
 

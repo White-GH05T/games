@@ -4,6 +4,7 @@ import {
   Check,
   CircleQuestionMark,
   Coins,
+  Cpu,
   Crown,
   Eye,
   EyeOff,
@@ -17,25 +18,44 @@ import {
   Plus,
   RotateCcw,
   Settings2,
+  Skull,
   Smartphone,
+  Users,
   X,
 } from 'lucide-react';
 import { sideOf, squareName, type Color } from '@frontier/shared/chess';
-import { BREAK_COST, MAX_BREAKS, type MadEvent } from '@frontier/shared/madness-chess';
-import {
-  MadnessChessGame,
-  type MadChessHud,
-  type Tool,
-} from '../../arcade/chess/madness/MadnessChessGame';
+import { BREAK_COST, MAX_BREAKS, type MadEvent, type Tool } from '@frontier/shared/madness-chess';
+import { LEVEL_INFO, type Level } from '../../arcade/chess/ai';
+import { MadnessChessGame, type MadChessHud } from '../../arcade/chess/madness/MadnessChessGame';
 import { coinsText, pieceAt, sideName } from '../../arcade/chess/madness/words';
 import { useApp } from '../../state/appStore';
 import { GameLogo } from '../components/GameLogo';
 import { CoinSplit } from './CoinSplit';
 import { MadnessRules, RAGE_LABEL, TOOLS } from './MadnessRules';
-import { Button, DRAWN, GOLD, IconButton, Panel, Promotion, Resign, RulesPicker } from './parts';
+import {
+  Button,
+  DRAWN,
+  GOLD,
+  IconButton,
+  LevelPicker,
+  Panel,
+  Promotion,
+  Resign,
+  RulesPicker,
+  Segmented,
+  SidePicker,
+  TurnBoard,
+} from './parts';
 
 const RAGE = '#ff5a4d';
 const playerOf = (c: Color) => `Player ${c === 'w' ? 1 : 2}`;
+
+const LEVEL_TEXT: Record<Level, string> = {
+  easy: 'Makes mistakes and throws its coins around.',
+  normal: 'Thinks ahead and knows what pieces usually cost.',
+  difficult: 'Learns your prices during the game and protects its own pieces.',
+  hell: 'Learns your prices, keeps its pieces out of your reach and looks furthest ahead.',
+};
 
 function Setup({
   hud,
@@ -46,6 +66,8 @@ function Setup({
   game: MadnessChessGame;
   onClassic: () => void;
 }) {
+  const s = hud.save;
+  const cpu = s.madOpponent === 'cpu';
   return (
     <Panel>
       <GameLogo id="chess-3d" className="h-16 w-16 drop-shadow-[0_0_20px_rgba(232,184,74,0.5)]" />
@@ -54,19 +76,36 @@ function Setup({
           Madness Chess
         </h1>
         <p className="mt-1 text-sm text-white/70">
-          Pay your army, bribe your friend's, and break the board.
+          Pay your army, bribe the enemy's, and break the board.
+        </p>
+        <p className="mt-1 flex items-center justify-center gap-1.5 text-sm font-bold text-[#ffd84d]">
+          <Crown className="h-4 w-4" aria-hidden="true" />
+          <span data-testid="chess-crowns">{s.crowns}</span> crowns
         </p>
       </div>
       <RulesPicker madness onPick={onClassic} />
-      <label className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/5 px-3 py-2.5 text-left text-sm font-bold text-white">
-        Turn the board for each player
-        <input
-          type="checkbox"
-          checked={hud.rotate}
-          onChange={(e) => game.setRotate(e.target.checked)}
-          className="h-5 w-5 accent-[#e8b84a]"
-        />
-      </label>
+      <Segmented
+        label="Opponent"
+        value={s.madOpponent}
+        options={[
+          { id: 'cpu', label: 'Computer', icon: Cpu },
+          { id: 'local', label: '2 Players', icon: Users },
+        ]}
+        onPick={(madOpponent) => game.configure({ madOpponent })}
+      />
+      {cpu ? (
+        <>
+          <LevelPicker
+            level={s.level}
+            record={s.madRecord}
+            blurbs={LEVEL_TEXT}
+            onPick={(level) => game.configure({ level })}
+          />
+          <SidePicker side={s.side} onPick={(side) => game.configure({ side })} />
+        </>
+      ) : (
+        <TurnBoard on={s.rotate} onPick={(rotate) => game.configure({ rotate })} />
+      )}
       <details className="group w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2.5">
         <summary className="cursor-pointer text-left text-sm font-bold text-white">
           How to play
@@ -79,7 +118,11 @@ function Setup({
         <Play className="h-5 w-5" aria-hidden="true" />
         Play
       </Button>
-      <p className="text-[11px] text-white/45">Two players take turns on this device.</p>
+      <p className="text-[11px] text-white/45">
+        {cpu
+          ? 'The computer never sees your coins. Like you, it has to guess.'
+          : 'Two players take turns on this device.'}
+      </p>
     </Panel>
   );
 }
@@ -114,6 +157,9 @@ function PlayerLine({ hud, color }: { hud: MadChessHud; color: Color }) {
   const active = hud.view.actor === color;
   const rage = hud.view.rage[color];
   const breaks = MAX_BREAKS - hud.view.breaks[color];
+  const cpu = hud.opponent === 'cpu';
+  const machine = cpu && color !== hud.me;
+  const name = !cpu ? playerOf(color) : machine ? 'Computer' : 'You';
   return (
     <div
       className="flex h-10 min-w-0 items-center gap-2 rounded-xl border bg-black/55 px-2.5 transition-colors"
@@ -125,8 +171,15 @@ function PlayerLine({ hud, color }: { hud: MadChessHud; color: Color }) {
         style={{ background: color === 'w' ? '#f2e7d3' : '#2b2733' }}
         aria-hidden="true"
       />
-      <span className="min-w-0 flex-1 truncate text-left text-xs font-extrabold text-white">
-        {playerOf(color)}
+      <span className="min-w-0 flex-1 text-left leading-tight">
+        <span className="block truncate text-xs font-extrabold text-white">{name}</span>
+        {machine ? (
+          <span
+            className={`block truncate text-[10px] font-bold ${hud.thinking ? 'animate-pulse text-[#ffd84d]' : 'text-white/55'}`}
+          >
+            {hud.thinking ? 'Thinking…' : LEVEL_INFO[hud.level].label}
+          </span>
+        ) : null}
       </span>
       <span
         className="flex shrink-0 items-center gap-0.5 text-[11px] font-bold text-white/70"
@@ -151,6 +204,12 @@ function PlayerLine({ hud, color }: { hud: MadChessHud; color: Color }) {
 
 function statusLine(hud: MadChessHud): string {
   const { turn, actor, check, raging } = hud.view;
+  if (hud.opponent === 'cpu') {
+    if (actor !== turn) return actor === hud.me ? 'You have an offer' : 'Your offer is out';
+    if (turn !== hud.me) return raging ? 'Rage! Computer moves again' : 'Computer to move';
+    if (raging) return 'Rage! Move again';
+    return check ? 'Check! Your move' : 'Your move';
+  }
   if (actor !== turn) return `${sideName(actor)} has an offer`;
   const who = `${sideName(turn)} (${playerOf(turn)})`;
   if (raging) return `Rage! ${who} moves again`;
@@ -225,9 +284,9 @@ function Log({ log }: { log: readonly MadEvent[] }) {
   );
 }
 
-/** Storage and the peek button. Everything here belongs to the player who has to act. */
+/** Storage and the button that shows the coins on the board, all for `hud.me`. */
 function Purse({ hud, game }: { hud: MadChessHud; game: MadnessChessGame }) {
-  const { secrets } = hud;
+  const { secrets, peeking } = hud;
   return (
     <div className="flex h-11 items-center gap-2 landscape:max-lg:h-auto landscape:max-lg:flex-col landscape:max-lg:items-stretch landscape:max-lg:gap-1.5 [&>*]:landscape:max-lg:h-9 [&>*]:landscape:max-lg:flex-none">
       <div
@@ -247,16 +306,16 @@ function Purse({ hud, game }: { hud: MadChessHud; game: MadnessChessGame }) {
       <button
         type="button"
         onClick={() => game.peek()}
-        aria-pressed={secrets !== null}
+        aria-pressed={peeking}
         data-testid="madness-peek"
         className="flex h-full shrink-0 items-center justify-center gap-1.5 rounded-xl border-2 border-white/15 bg-white/8 px-3 text-xs font-extrabold text-white aria-pressed:border-[#e8b84a] aria-pressed:bg-[#e8b84a]/20"
       >
-        {secrets ? (
+        {peeking ? (
           <EyeOff className="h-4 w-4" aria-hidden="true" />
         ) : (
           <Eye className="h-4 w-4" aria-hidden="true" />
         )}
-        {secrets ? 'Hide coins' : 'Peek at my coins'}
+        {peeking ? 'Hide coins' : hud.opponent === 'cpu' ? 'Show my coins' : 'Peek at my coins'}
       </button>
     </div>
   );
@@ -331,7 +390,7 @@ function Sheet({ children, label }: { children: ReactNode; label: string }) {
 const PAY_TEXT: Record<Exclude<Tool, 'break'>, string> = {
   bribe:
     'It joins you only if it is frustrated and you pay at least its worth. The coins are gone either way, and so is your turn.',
-  offer: 'The other player says yes or no. Yes ends your turn; after a no you play on.',
+  offer: 'If they say yes, your turn ends. If they say no, you play on.',
   donate: 'More coins calm it down and make it harder to bribe. You still have your turn.',
 };
 
@@ -416,12 +475,15 @@ function Answer({ hud, game }: { hud: MadChessHud; game: MadnessChessGame }) {
   const offer = hud.view.offer!;
   const piece = hud.view.board[offer.sq]!;
   const worth = hud.secrets?.worth[offer.sq];
+  const cpu = hud.opponent === 'cpu';
+  const what = pieceAt(piece, offer.sq).replace(/^\w+ /, '');
   return (
     <Sheet label="Offer">
       <Handshake className="h-9 w-9 text-[#e8b84a]" aria-hidden="true" />
       <h2 className="font-display text-xl font-extrabold text-white" data-testid="madness-offer">
-        {playerOf(hud.view.actor)}: sell your {pieceAt(piece, offer.sq).replace(/^\w+ /, '')} for{' '}
-        {coinsText(offer.coins)}?
+        {cpu
+          ? `The computer offers ${coinsText(offer.coins)} for your ${what}. Sell?`
+          : `${playerOf(hud.view.actor)}: sell your ${what} for ${coinsText(offer.coins)}?`}
       </h2>
       <p className="text-xs text-white/70">
         {typeof worth === 'number'
@@ -444,28 +506,43 @@ function Answer({ hud, game }: { hud: MadChessHud; game: MadnessChessGame }) {
 function Result({ hud, game }: { hud: MadChessHud; game: MadnessChessGame }) {
   const { winner, status, resigned, log } = hud.view;
   const moves = log.filter((e) => e.t === 'move').length;
+  const cpu = hud.opponent === 'cpu';
+  const lost = cpu && winner !== null && winner !== hud.me;
+  let title = 'Draw';
+  if (winner) title = !cpu ? `${sideName(winner)} wins!` : lost ? 'You lose' : 'You win!';
+  let how = DRAWN[status] ?? 'The game is drawn.';
+  if (winner && resigned)
+    how = cpu ? 'You resigned.' : `${sideName(winner === 'w' ? 'b' : 'w')} resigned.`;
+  else if (winner)
+    how = lost
+      ? 'Checkmated.'
+      : cpu
+        ? 'Checkmate.'
+        : `Checkmate. Well played, ${playerOf(winner)}.`;
   return (
     <Panel>
-      {winner ? (
+      {lost ? (
+        <Skull className="h-12 w-12 text-[#e8b84a]" aria-hidden="true" />
+      ) : winner ? (
         <Crown className="h-12 w-12 text-[#e8b84a]" aria-hidden="true" />
       ) : (
         <Handshake className="h-12 w-12 text-[#e8b84a]" aria-hidden="true" />
       )}
       <div>
         <h2 className="font-display text-3xl font-extrabold text-white" data-testid="chess-result">
-          {winner ? `${sideName(winner)} wins!` : 'Draw'}
+          {title}
         </h2>
-        <p className="mt-1 text-sm text-white/70">
-          {winner === null
-            ? (DRAWN[status] ?? 'The game is drawn.')
-            : resigned
-              ? `${sideName(winner === 'w' ? 'b' : 'w')} resigned.`
-              : `Checkmate. Well played, ${playerOf(winner)}.`}
-        </p>
+        <p className="mt-1 text-sm text-white/70">{how}</p>
         <p className="mt-1 text-xs text-white/45">
           {moves} {moves === 1 ? 'move' : 'moves'} played.
         </p>
       </div>
+      {cpu ? (
+        <p className="flex items-center gap-1.5 text-lg font-extrabold text-[#ffd84d]">
+          <Crown className="h-5 w-5" aria-hidden="true" />+{hud.earned} crowns
+          <span className="text-xs font-bold text-white/50">({LEVEL_INFO[hud.level].label})</span>
+        </p>
+      ) : null}
       <div className="flex flex-wrap justify-center gap-3">
         <Button onClick={() => game.start()} testId="chess-again" autoFocus>
           <RotateCcw className="h-5 w-5" aria-hidden="true" />
@@ -480,7 +557,7 @@ function Result({ hud, game }: { hud: MadChessHud; game: MadnessChessGame }) {
   );
 }
 
-/** Madness Chess for two players on this device. */
+/** Madness Chess against the computer or for two players on this device. */
 export function MadnessChess({ onClassic }: { onClassic: () => void }) {
   const goTo = useApp((s) => s.goTo);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -502,7 +579,7 @@ export function MadnessChess({ onClassic }: { onClassic: () => void }) {
   const playing = hud?.step === 'playing';
   if (hud && !playing && asking) setAsking(null);
   // The player you face sits at the top; that follows the board.
-  const bottom: Color = hud?.rotate ? hud.view.turn : 'w';
+  const bottom: Color = hud?.opponent === 'cpu' ? hud.me : hud?.save.rotate ? hud.view.turn : 'w';
   const top: Color = bottom === 'w' ? 'b' : 'w';
   const side =
     'z-10 flex shrink-0 flex-col gap-1.5 p-2 landscape:h-full landscape:w-[27%] landscape:max-w-64 landscape:overflow-y-auto sm:p-3';
@@ -591,12 +668,19 @@ export function MadnessChess({ onClassic }: { onClassic: () => void }) {
           ) : null}
           {hud.step === 'pass' ? <PassDevice hud={hud} game={game} /> : null}
           {hud.step === 'split' ? (
-            <CoinSplit key={hud.who} who={hud.who} onDone={(coins) => game.split(coins)} />
+            <CoinSplit
+              key={hud.who}
+              who={hud.who}
+              alone={hud.opponent === 'cpu'}
+              onDone={(coins) => game.split(coins)}
+            />
           ) : null}
           {playing && hud.tool && hud.target >= 0 ? (
             <Pay key={hud.target} hud={hud} game={game} tool={hud.tool} />
           ) : null}
-          {playing && hud.view.offer ? <Answer hud={hud} game={game} /> : null}
+          {playing && hud.view.offer && hud.view.actor === hud.me ? (
+            <Answer hud={hud} game={game} />
+          ) : null}
           {playing && hud.promoting ? (
             <Promotion
               color={hud.view.turn}

@@ -23,7 +23,16 @@ const READY_MADE: { id: SplitId | 'random'; label: string }[] = [
 ];
 
 /** One player spreads their coins over their pieces. */
-export function CoinSplit({ who, onDone }: { who: Color; onDone: (coins: number[]) => void }) {
+export function CoinSplit({
+  who,
+  alone,
+  onDone,
+}: {
+  who: Color;
+  /** Playing the computer, so there is only one person to talk to. */
+  alone: boolean;
+  onDone: (coins: number[]) => void;
+}) {
   const [coins, setCoins] = useState<number[]>(SPLITS.balanced);
   const [picked, setPicked] = useState<number[]>([3]);
   const left = saved(coins);
@@ -41,10 +50,11 @@ export function CoinSplit({ who, onDone }: { who: Color; onDone: (coins: number[
     <Panel>
       <div>
         <h2 className="font-display text-2xl font-extrabold text-white" data-testid="split-title">
-          {sideName(who)}, split your coins
+          {alone ? 'Split your coins' : `${sideName(who)}, split your coins`}
         </h2>
         <p className="mt-1 text-xs text-white/65">
-          A piece with more coins stays loyal for longer and costs more to bribe.
+          {alone ? `You play ${sideName(who)}. ` : ''}A piece with more coins stays loyal for longer
+          and costs more to bribe.
         </p>
       </div>
       <div className="grid w-full grid-cols-8 gap-1" role="group" aria-label="Your pieces">

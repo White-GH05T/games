@@ -1,6 +1,8 @@
-import { LEVELS, type Level } from './ai';
+import { LEVEL_INFO, LEVELS, type Level } from './ai';
 
 export type Opponent = 'cpu' | 'local' | 'online';
+/** Madness Chess: who plays the other side. */
+export type MadOpponent = 'cpu' | 'local';
 export type SidePick = 'w' | 'b' | 'random';
 
 export interface Record3 {
@@ -18,14 +20,33 @@ export interface ChessSave {
   rotate: boolean;
   crowns: number;
   record: Record<Level, Record3>;
+  /** The same for Madness Chess; the level, the side and the crowns are shared. */
+  madOpponent: MadOpponent;
+  madRecord: Record<Level, Record3>;
 }
 
 const KEY = 'chess.save';
 
-export function emptySave(): ChessSave {
+function readRecord(from?: Partial<Record<Level, Partial<Record3>>>): Record<Level, Record3> {
   const record = {} as Record<Level, Record3>;
-  for (const l of LEVELS) record[l] = { won: 0, lost: 0, drawn: 0 };
-  return { opponent: 'cpu', level: 'normal', side: 'w', rotate: true, crowns: 0, record };
+  for (const l of LEVELS) {
+    const r = from?.[l];
+    record[l] = { won: count(r?.won), lost: count(r?.lost), drawn: count(r?.drawn) };
+  }
+  return record;
+}
+
+export function emptySave(): ChessSave {
+  return {
+    opponent: 'cpu',
+    level: 'normal',
+    side: 'w',
+    rotate: true,
+    crowns: 0,
+    record: readRecord(),
+    madOpponent: 'cpu',
+    madRecord: readRecord(),
+  };
 }
 
 type Storage = Pick<globalThis.Storage, 'getItem' | 'setItem'>;
@@ -45,10 +66,9 @@ export function loadSave(storage: Storage | null = store()): ChessSave {
     if (d.side === 'w' || d.side === 'b' || d.side === 'random') save.side = d.side;
     if (typeof d.rotate === 'boolean') save.rotate = d.rotate;
     save.crowns = count(d.crowns);
-    for (const l of LEVELS) {
-      const r = d.record?.[l];
-      save.record[l] = { won: count(r?.won), lost: count(r?.lost), drawn: count(r?.drawn) };
-    }
+    save.record = readRecord(d.record);
+    if (d.madOpponent === 'local') save.madOpponent = 'local';
+    save.madRecord = readRecord(d.madRecord);
   } catch {
     return emptySave();
   }
@@ -61,4 +81,24 @@ export function writeSave(save: ChessSave, storage: Storage | null = store()) {
   } catch {
     // Private mode or full storage: progress just isn't kept.
   }
+}
+
+/** The colour the player gets, with "random" decided now. */
+export function pickSide(side: SidePick, rng: () => number = Math.random): 'w' | 'b' {
+  return side === 'random' ? (rng() < 0.5 ? 'w' : 'b') : side;
+}
+
+/** Counts a finished game against the computer and returns the crowns won with it. */
+export function countResult(
+  save: ChessSave,
+  kind: 'record' | 'madRecord',
+  level: Level,
+  result: keyof Record3,
+): number {
+  const { prize } = LEVEL_INFO[level];
+  const earned = result === 'won' ? prize : result === 'drawn' ? Math.floor(prize / 3) : 0;
+  save[kind][level][result]++;
+  save.crowns += earned;
+  writeSave(save);
+  return earned;
 }

@@ -381,6 +381,16 @@ export class Chess {
     return out;
   }
 
+  /** Whether the side to move has any legal move, without making the whole list. */
+  canMove(): boolean {
+    return this.pseudoMoves().some((m) => {
+      this.make(m);
+      const legal = !this.inCheck(-this.side);
+      this.unmake();
+      return legal;
+    });
+  }
+
   /** Legal captures and queen promotions, for the computer's quiet-position search. */
   captureMoves(): Move[] {
     const out: Move[] = [];
