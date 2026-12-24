@@ -149,8 +149,14 @@ describe('chess computer', () => {
   it('always returns a legal move, and none when the game is over', () => {
     const c = new Chess();
     for (let i = 0; i < 12; i++) {
-      const m = chooseMove(c.fen(), 'easy')!;
-      expect(c.play(m.from, m.to, m.promo || QUEEN)).not.toBeNull();
+      const m = chooseMove(c.fen(), 'easy');
+      // Easy plays at random, so now and then a game is over within a few moves.
+      if (c.moves().length === 0) {
+        expect(m).toBeNull();
+        break;
+      }
+      expect(m).not.toBeNull();
+      expect(c.play(m!.from, m!.to, m!.promo || QUEEN)).not.toBeNull();
     }
     const fool = new Chess();
     play(fool, 'f2f3', 'e7e5', 'g2g4', 'd8h4');

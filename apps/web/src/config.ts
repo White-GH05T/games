@@ -26,6 +26,6 @@ export const config = {
   roomsUrl: endpoint(
     import.meta.env.VITE_ROOMS_URL as string | undefined,
     'ws://localhost:8787',
-    null,
+    'wss://aruran-games-rooms.aruran-games.workers.dev',
   ),
 } as const;

@@ -68,8 +68,9 @@ To deploy it, sign in with `pnpm --filter @frontier/rooms exec wrangler login` (
 pnpm build:packages && pnpm --filter @frontier/rooms run deploy
 ```
 
-Put the address it prints in `apps/web/src/config.ts` (`roomsUrl`, as `wss://…`), or set
-`VITE_ROOMS_URL` when building the site. Without one, the online options are hidden. The sites
+The live site uses `aruran-games-rooms.aruran-games.workers.dev`, set in
+`apps/web/src/config.ts` (`roomsUrl`); `VITE_ROOMS_URL` overrides it when building. With `null`
+there, the online options are hidden. The sites
 allowed to use the server are listed in `ALLOWED_ORIGINS` in `apps/rooms/wrangler.jsonc`.
 
 ## Stack
