@@ -1,0 +1,165 @@
+import { expect, test, type Browser, type Page } from '@playwright/test';
+
+/** Someone on their own device, visiting for the first time. */
+async function visitor(browser: Browser, address = '/', phone = false): Promise<Page> {
+  const context = await browser.newContext({
+    baseURL: 'http://localhost:4173',
+    storageState: { cookies: [], origins: [] },
+    ...(phone ? { viewport: { width: 390, height: 844 }, hasTouch: true } : {}),
+  });
+  const page = await context.newPage();
+  await page.goto(address);
+  return page;
+}
+
+async function signUp(page: Page, name: string, picture: string, button = 'Create my code') {
+  await page.getByLabel('Your name').fill(name);
+  await page.getByRole('button', { name: `Picture ${picture}` }).click();
+  await page.getByRole('button', { name: button }).click();
+}
+
+/** Opens a game for a friend and returns the code to join it with. */
+async function openGame(page: Page, game: 'chess-3d' | 'carrom') {
+  await page.goto(`/#/${game}`);
+  await page.getByRole('button', { name: 'Online' }).click();
+  await page.getByTestId('online-host').click();
+  return (await page.getByTestId('room-code').textContent())!.trim();
+}
+
+async function resign(page: Page) {
+  await page.getByTestId('chess-resign').click();
+  await page.getByTestId('chess-resign-confirm').click();
+}
+
+test('home page asks once for a name and picture, makes a code, and lets you edit it', async ({
+  browser,
+}) => {
+  const page = await visitor(browser);
+  const dialog = page.getByTestId('profile-dialog');
+  await expect(dialog).toBeVisible();
+  await page.getByRole('button', { name: 'Create my code' }).click();
+  await expect(dialog.getByRole('alert')).toHaveText('Type a name first.');
+  await signUp(page, 'Arun', '🦁');
+  const code = page.getByTestId('my-code');
+  await expect(code).toHaveText(/^ARUN-[A-Z0-9]{4}$/);
+  const first = (await code.textContent())!;
+
+  // Remembered: no second question.
+  await page.reload();
+  await expect(code).toHaveText(first);
+  await expect(dialog).toHaveCount(0);
+
+  // Editable, and the code friends already have keeps working.
+  await page.getByTestId('profile-button').click();
+  await signUp(page, 'Captain', '🚀', 'Save');
+  await expect(page.getByTestId('profile-button')).toContainText('Captain');
+  await expect(code).toHaveText(first);
+  await page.reload();
+  await expect(page.getByTestId('profile-button')).toContainText('🚀');
+  await page.context().close();
+});
+
+test('home page takes "Not now" for an answer', async ({ browser }) => {
+  const page = await visitor(browser);
+  await page.getByRole('button', { name: 'Not now' }).click();
+  await page.reload();
+  await expect(page.getByTestId('games-panel')).toBeVisible();
+  await expect(page.getByTestId('profile-dialog')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Set up my profile' }).click();
+  await expect(page.getByTestId('profile-dialog')).toBeVisible();
+  await page.context().close();
+});
+
+test('chess online: a friend joins with a code, reloads mid-game, and wins', async ({
+  browser,
+}) => {
+  const host = await visitor(browser);
+  await host.setViewportSize({ width: 640, height: 480 });
+  await signUp(host, 'Arun', '🦁');
+  const code = await openGame(host, 'chess-3d');
+
+  // The friend types the code on the home page; it leads to the right game.
+  const friend = await visitor(browser, '/', true);
+  await signUp(friend, 'Bala', '🐯');
+  const box = friend.getByLabel("Have a friend's code?");
+  await box.fill('ZARA-2345');
+  await friend.getByRole('button', { name: 'Join' }).click();
+  await expect(friend.getByRole('alert')).toContainText('No game is open on ZARA-2345');
+  await box.fill(code.toLowerCase());
+  await friend.getByRole('button', { name: 'Join' }).click();
+  await expect(friend).toHaveURL(/#\/chess-3d$/);
+
+  await expect(host.getByTestId('chess-status')).toHaveText('Your move');
+  await expect(friend.getByTestId('chess-status')).toHaveText('Arun to move');
+  await expect(host.getByTestId('chess-player-b')).toContainText('Bala');
+  await expect(friend.getByTestId('chess-player-w')).toContainText('Arun');
+
+  // White's king pawn, then the square in front of it, where they are in a 640×480 window.
+  // Two taps in quick succession must both count.
+  await host.mouse.click(335, 330);
+  await host.mouse.click(335, 270);
+  const moved = host.getByTestId('chess-moves');
+  await expect(moved).toContainText('e3');
+  const played = (await moved.textContent())!;
+  await expect(friend.getByTestId('chess-moves')).toHaveText(played);
+  await expect(friend.getByTestId('chess-status')).toHaveText('Your move');
+
+  // A refreshed page returns to the same game.
+  await friend.reload();
+  await expect(friend.getByTestId('chess-moves')).toHaveText(played);
+  await expect(friend.getByTestId('chess-status')).toHaveText('Your move');
+
+  await resign(host);
+  await expect(host.getByTestId('chess-result')).toHaveText('You lose');
+  await expect(friend.getByTestId('chess-result')).toHaveText('You win!');
+  await expect(friend.getByText('Arun resigned.')).toBeVisible();
+
+  // Colours swap in the rematch.
+  await host.getByTestId('chess-again').click();
+  await expect(friend.getByText('Arun wants a rematch!')).toBeVisible();
+  await friend.getByTestId('chess-again').click();
+  await expect(friend.getByTestId('chess-status')).toHaveText('Your move');
+  await expect(friend.getByTestId('chess-player-w')).toContainText('Bala');
+
+  // Leaving asks first, then tells the friend.
+  await host.getByRole('button', { name: 'Back to games' }).click();
+  await host.getByRole('button', { name: 'Leave', exact: true }).click();
+  await expect(host.getByTestId('games-panel')).toBeVisible();
+  await expect(friend.getByTestId('online-notice')).toHaveText('Your friend closed the game.');
+  await host.context().close();
+  await friend.context().close();
+});
+
+test('carrom online: a friend joins from a link and both see every shot', async ({ browser }) => {
+  const host = await visitor(browser);
+  await signUp(host, 'Arun', '🦁');
+  const code = await openGame(host, 'carrom');
+  const friend = await visitor(browser, `/#/join/${code}`, true);
+  await expect(friend.getByText('Your friend invited you to play!')).toBeVisible();
+  await signUp(friend, 'Bala', '🐯', 'Join the game');
+  await expect(friend.getByTestId('carrom-screen')).toBeVisible();
+  await expect(host.getByTestId('carrom-card-player2')).toContainText('Bala');
+  await expect(friend.getByTestId('carrom-card-player2')).toContainText('Arun');
+  await expect(friend.getByLabel('Striker position')).toBeDisabled();
+
+  // A gentle shot that reaches nothing passes the turn.
+  const board = (await host.getByTestId('carrom-canvas').boundingBox())!;
+  const x = board.x + board.width / 2;
+  const y = board.y + board.height / 2;
+  await host.mouse.move(x, y);
+  await host.mouse.down();
+  await host.mouse.move(x, y + board.height * 0.06, { steps: 4 });
+  await host.mouse.up();
+  await expect(friend.getByTestId('carrom-message')).toHaveText('Your turn.', { timeout: 20_000 });
+  await expect(host.getByTestId('carrom-message')).toHaveText("Your friend's turn.");
+  await expect(friend.getByLabel('Striker position')).toBeEnabled();
+
+  // The friend's connection drops; the host is told, and the game goes on when it is back.
+  await friend.goto('about:blank');
+  await expect(host.getByTestId('online-presence')).toContainText('Bala lost connection');
+  await friend.goto('/#/carrom');
+  await expect(host.getByTestId('online-presence')).toHaveCount(0);
+  await expect(friend.getByLabel('Striker position')).toBeEnabled();
+  await host.context().close();
+  await friend.context().close();
+});

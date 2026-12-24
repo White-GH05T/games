@@ -1,0 +1,235 @@
+import {
+  cleanName,
+  isRoomGame,
+  type ClientMessage,
+  type RoomEntry,
+  type RoomError,
+  type RoomGame,
+  type RoomLookup,
+  type RoomPair,
+  type RoomPlayer,
+  type Seat,
+  type ServerMessage,
+} from '@frontier/shared/rooms';
+
+/** One player's connection, as far as the room is concerned. */
+export interface Connection {
+  /** Set once the player has been seated. */
+  seat: Seat | null;
+  send(message: ServerMessage): void;
+  /** Ends the connection after the messages already sent. */
+  close(): void;
+}
+
+/** What an open room remembers, so it survives the server sleeping between moves. */
+export interface OpenRoom {
+  id: string;
+  game: RoomGame;
+  players: RoomPair<RoomPlayer | null>;
+  /** Fingerprint of the device holding each seat. */
+  holders: RoomPair<string | null>;
+  log: RoomEntry[];
+  /** Number the next entry gets. */
+  next: number;
+  /** Highest `k` recorded from each seat. */
+  k: RoomPair<number>;
+}
+
+/** Entries kept since the last reset. A chess game is a few hundred at most. */
+export const MAX_LOG = 2000;
+
+/**
+ * The rules of a room, independent of where it runs. It seats the player whose code it is and
+ * one friend, numbers their actions in one shared order, and replays what was missed to
+ * whoever comes back.
+ */
+export class RoomCore {
+  constructor(
+    public room: OpenRoom | null,
+    private readonly newId: () => string,
+    /** Every live connection, seated or not. */
+    private readonly connections: () => Connection[],
+  ) {}
+
+  lookup(): RoomLookup {
+    const r = this.room;
+    if (!r?.players[0]) return { open: false };
+    return { open: true, game: r.game, host: r.players[0], full: r.players[1] !== null };
+  }
+
+  /**
+   * Seats a player, or turns them away with an error. `who` is the fingerprint of the device's
+   * secret and `owner` that of the device this code belongs to.
+   */
+  hello(
+    c: Connection,
+    who: string,
+    owner: string | null,
+    m: Extract<ClientMessage, { t: 'hello' }>,
+  ) {
+    const player = readPlayer(m.player);
+    if (!player) return this.refuse(c, 'bad-request');
+    if (m.role === 'host') {
+      if (owner !== null && owner !== who) return this.refuse(c, 'taken');
+      if (!isRoomGame(m.game)) return this.refuse(c, 'bad-request');
+      if (this.room && this.room.game !== m.game) this.close('left');
+      this.room ??= {
+        id: this.newId(),
+        game: m.game,
+        players: [player, null],
+        holders: [who, null],
+        log: [],
+        next: 0,
+        k: [0, 0],
+      };
+      this.seat(c, 0, player, m);
+      return;
+    }
+    const r = this.room;
+    if (!r) return this.refuse(c, 'closed');
+    if (r.holders[0] === who) return this.refuse(c, 'self');
+    if (r.holders[1] !== null && r.holders[1] !== who) return this.refuse(c, 'full');
+    r.holders[1] = who;
+    this.seat(c, 1, player, m);
+  }
+
+  private seat(
+    c: Connection,
+    seat: Seat,
+    player: RoomPlayer,
+    m: Extract<ClientMessage, { t: 'hello' }>,
+  ) {
+    const r = this.room!;
+    // The same player on a second tab or after a dropped connection: the newest one counts.
+    for (const old of this.connections())
+      if (old !== c && old.seat === seat) {
+        old.seat = null;
+        old.send({ t: 'over', why: 'replaced' });
+        old.close();
+      }
+    c.seat = seat;
+    r.players[seat] = player;
+    const have = m.room === r.id && Number.isInteger(m.have) ? m.have! : 0;
+    c.send({
+      t: 'welcome',
+      room: r.id,
+      game: r.game,
+      seat,
+      players: r.players,
+      here: this.here(),
+      log: r.log.filter((e) => e.n >= have),
+      next: r.next,
+      k: r.k[seat],
+    });
+    this.announce(c);
+  }
+
+  act(c: Connection, m: Extract<ClientMessage, { t: 'act' }>) {
+    const r = this.room;
+    const seat = c.seat;
+    if (!r || seat === null || !r.players[1]) return;
+    if (!Number.isInteger(m.k) || m.k <= r.k[seat]) return; // Already recorded.
+    if (!m.reset && r.log.length >= MAX_LOG) return;
+    const entry: RoomEntry = { n: r.next++, seat, k: m.k, d: m.d };
+    r.k[seat] = m.k;
+    if (m.reset) r.log = [entry];
+    else r.log.push(entry);
+    for (const to of this.connections()) if (to.seat !== null) to.send({ t: 'act', ...entry });
+  }
+
+  live(c: Connection, d: unknown) {
+    if (c.seat === null) return;
+    for (const to of this.connections())
+      if (to.seat !== null && to.seat !== c.seat) to.send({ t: 'live', d });
+  }
+
+  /** A player chose to go. The host closes the room; a friend only frees their seat. */
+  leave(c: Connection) {
+    const r = this.room;
+    if (!r || c.seat === null) return;
+    if (c.seat === 0) {
+      c.seat = null;
+      this.close('left');
+      return;
+    }
+    c.seat = null;
+    r.players[1] = null;
+    r.holders[1] = null;
+    r.k[1] = 0;
+    r.log = [];
+    this.announce(c);
+  }
+
+  /** A connection dropped. The seat is kept for them. */
+  gone(c: Connection) {
+    if (c.seat === null) return;
+    c.seat = null;
+    this.announce(c);
+  }
+
+  close(why: 'left' | 'expired') {
+    this.room = null;
+    for (const c of this.connections()) {
+      if (c.seat === null) continue;
+      c.seat = null;
+      c.send({ t: 'over', why });
+      c.close();
+    }
+  }
+
+  here(): RoomPair<boolean> {
+    const here: RoomPair<boolean> = [false, false];
+    for (const c of this.connections()) if (c.seat !== null) here[c.seat] = true;
+    return here;
+  }
+
+  /** Tells everyone but `except` who is in the room. */
+  private announce(except: Connection) {
+    const r = this.room;
+    if (!r) return;
+    const here = this.here();
+    for (const c of this.connections())
+      if (c !== except && c.seat !== null) c.send({ t: 'room', players: r.players, here });
+  }
+
+  private refuse(c: Connection, code: RoomError) {
+    c.send({ t: 'error', code });
+    c.close();
+  }
+}
+
+function readPlayer(p: unknown): RoomPlayer | null {
+  if (typeof p !== 'object' || p === null) return null;
+  const { name, avatar } = p as Partial<RoomPlayer>;
+  const tidy = cleanName(name);
+  if (!tidy || typeof avatar !== 'string' || avatar.length > 16) return null;
+  return { name: tidy, avatar };
+}
+
+/** Reads a message from a browser; null if it is not one we know. */
+export function readMessage(text: string): ClientMessage | null {
+  let m: unknown;
+  try {
+    m = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (typeof m !== 'object' || m === null) return null;
+  const { t, role, secret, k } = m as Record<string, unknown>;
+  switch (t) {
+    case 'hello':
+      return (role === 'host' || role === 'join') &&
+        typeof secret === 'string' &&
+        secret.length >= 16 &&
+        secret.length <= 100
+        ? (m as ClientMessage)
+        : null;
+    case 'act':
+      return typeof k === 'number' ? (m as ClientMessage) : null;
+    case 'live':
+    case 'leave':
+      return m as ClientMessage;
+    default:
+      return null;
+  }
+}

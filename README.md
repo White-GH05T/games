@@ -12,8 +12,9 @@ cooperative and competitive multiplayer on an authoritative server.
 
 The home page's **My games** panel lists every game in this collection. Besides Frontier:
 
-- **Carrom** — single player against the computer. Drag the striker along your baseline
-  (or use the slider / ← →), pull back anywhere on the board to aim, release to shoot.
+- **Carrom** — against the computer, a friend on the same device, or a friend online. Drag
+  the striker along your baseline (or use the slider / ← →), pull back anywhere on the board
+  to aim, release to shoot.
 - **Hole It** — steer a black hole through 3D worlds, swallowing anything smaller than you
   to grow. Every stage is a new world (city, forest, sea, desert, fruit picnic, farm, snowland,
   candy land and space, then round again with new missions), each with its own clock, devour goal and mission such
@@ -31,6 +32,9 @@ The home page's **My games** panel lists every game in this collection. Besides 
   levels, and endless armour, shield, engine, damage and other upgrades. Mouse, WASD / arrow
   keys or touch drag to fly; guns fire on their own; Space uses the ship's ability.
 
+- **Chess 3D** — against the computer at four levels, a friend on the same device, or a
+  friend online. Tap a piece, then a glowing square.
+
 The home page lists the games; Frontier's own menu (new game, continue, load, settings)
 opens from its card at `#/frontier-menu`.
 
@@ -38,9 +42,35 @@ The site is an installable app (PWA): a web manifest with icons, and a service w
 by `apps/web/pwa.ts` that keeps every game on the device, so the installed app opens full
 screen and plays offline. Each deploy gets a fresh cache.
 
-All of them run entirely in the browser (`apps/web/src/arcade`). Every game has its own
-address (`#/carrom`, `#/hole-it`, `#/sticky-fight`, `#/nova-strike`), so the browser's Back button returns to
-the games list.
+All of them run in the browser (`apps/web/src/arcade`). Every game has its own address
+(`#/carrom`, `#/hole-it`, `#/sticky-fight`, `#/nova-strike`, `#/chess-3d`), so the browser's
+Back button returns to the games list.
+
+### Playing online
+
+Chess and Carrom can be played between two devices. The home page asks once for a name and
+an emoji picture (both can be changed later) and makes the player's own code, such as
+`ARUN-7K4Q`. Whoever opens a game with **Online → Invite a friend** can be joined with that
+code, typed on the home page or in the game, or with a link (`#/join/ARUN-7K4Q`). There are no
+accounts: the profile stays on the device.
+
+The room server is `apps/rooms`, a Cloudflare Worker with one Durable Object per code. Run it
+locally on :8787 beside the web app:
+
+```bash
+pnpm --filter @frontier/rooms dev
+```
+
+To deploy it, sign in with `pnpm --filter @frontier/rooms exec wrangler login` (or set
+`CLOUDFLARE_API_TOKEN`), then:
+
+```bash
+pnpm build:packages && pnpm --filter @frontier/rooms run deploy
+```
+
+Put the address it prints in `apps/web/src/config.ts` (`roomsUrl`, as `wss://…`), or set
+`VITE_ROOMS_URL` when building the site. Without one, the online options are hidden. The sites
+allowed to use the server are listed in `ALLOWED_ORIGINS` in `apps/rooms/wrangler.jsonc`.
 
 ## Stack
 
@@ -58,6 +88,7 @@ the games list.
 apps/web           Game client (menus, HUD, 3D renderer)
 apps/api           REST API (health today; auth, profiles, saves later)
 apps/game-server   Colyseus server running the simulation authoritatively
+apps/rooms         Room server for online arcade games (Cloudflare Worker)
 packages/shared    Command protocol, ids, Result type
 packages/game-data Data definitions (resources, difficulties, seasons, timing) + schemas
 packages/simulation Deterministic simulation, RNG, noise, hosts

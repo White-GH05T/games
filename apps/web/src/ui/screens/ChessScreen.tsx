@@ -11,6 +11,7 @@ import {
   Crown,
   Flag,
   Flame,
+  Globe,
   Handshake,
   Leaf,
   Play,
@@ -25,10 +26,16 @@ import {
 } from 'lucide-react';
 import { LEVEL_INFO, LEVELS, type Level } from '../../arcade/chess/ai';
 import { ChessGame, type ChessHud } from '../../arcade/chess/ChessGame';
-import type { SidePick } from '../../arcade/chess/meta';
+import type { Opponent, SidePick } from '../../arcade/chess/meta';
+import { OnlineChess } from '../../arcade/chess/online';
 import { BISHOP, KNIGHT, QUEEN, ROOK, type Color, type PieceType } from '../../arcade/chess/rules';
+import { avatarOf, useProfile } from '../../online/profile';
+import { headedForRoom, onlineAvailable, useRoom } from '../../online/roomStore';
 import { useApp } from '../../state/appStore';
 import { GameLogo } from '../components/GameLogo';
+import { LeaveGame } from '../online/LeaveGame';
+import { OnlineLobby } from '../online/OnlineLobby';
+import { Presence, useFriend } from '../online/Presence';
 
 const GOLD = '#e8b84a';
 
@@ -233,6 +240,12 @@ function LevelPicker({ hud, onPick }: { hud: ChessHud; onPick: (l: Level) => voi
 
 function Setup({ hud, game }: { hud: ChessHud; game: ChessGame }) {
   const s = hud.save;
+  const phase = useRoom((r) => r.phase);
+  const opponents: { id: Opponent; label: string; icon: LucideIcon }[] = [
+    { id: 'cpu', label: 'Computer', icon: Cpu },
+    { id: 'local', label: '2 Players', icon: Users },
+  ];
+  if (onlineAvailable) opponents.push({ id: 'online', label: 'Online', icon: Globe });
   return (
     <Panel>
       <GameLogo id="chess-3d" className="h-16 w-16 drop-shadow-[0_0_20px_rgba(232,184,74,0.5)]" />
@@ -246,13 +259,15 @@ function Setup({ hud, game }: { hud: ChessHud; game: ChessGame }) {
       <Segmented
         label="Opponent"
         value={s.opponent}
-        options={[
-          { id: 'cpu', label: 'Computer', icon: Cpu },
-          { id: 'local', label: '2 Players', icon: Users },
-        ]}
-        onPick={(opponent) => game.configure({ opponent })}
+        options={opponents}
+        onPick={(opponent) => {
+          if (phase !== 'idle') useRoom.getState().leave();
+          game.configure({ opponent });
+        }}
       />
-      {s.opponent === 'cpu' ? (
+      {s.opponent === 'online' ? (
+        <OnlineLobby game="chess" title="Chess" accent={GOLD} />
+      ) : s.opponent === 'cpu' ? (
         <>
           <LevelPicker hud={hud} onPick={(level) => game.configure({ level })} />
           <Segmented<SidePick>
@@ -282,10 +297,12 @@ function Setup({ hud, game }: { hud: ChessHud; game: ChessGame }) {
           </label>
         </div>
       )}
-      <Button onClick={() => game.start()} testId="chess-start" autoFocus>
-        <Play className="h-5 w-5" aria-hidden="true" />
-        Play
-      </Button>
+      {s.opponent === 'online' ? null : (
+        <Button onClick={() => game.start()} testId="chess-start" autoFocus>
+          <Play className="h-5 w-5" aria-hidden="true" />
+          Play
+        </Button>
+      )}
       <p className="text-[11px] text-white/45">
         Tap a piece, then a glowing square. Drag to turn the board; pinch or scroll to zoom.
       </p>
@@ -315,12 +332,19 @@ function Taken({ pieces, color }: { pieces: PieceType[]; color: Color }) {
 
 function PlayerCard({ hud, color }: { hud: ChessHud; color: Color }) {
   const active = hud.phase === 'playing' && hud.turn === color;
+  const profile = useProfile((s) => s.profile);
+  const friend = useFriend();
+  const online = hud.opponent === 'online';
   const name =
     hud.opponent === 'local'
       ? `Player ${color === 'w' ? 1 : 2}`
       : color === hud.human
-        ? 'You'
-        : `Computer · ${LEVEL_INFO[hud.level].label}`;
+        ? online
+          ? `${profile?.name ?? ''} (you)`
+          : 'You'
+        : online
+          ? friend.name
+          : `Computer · ${LEVEL_INFO[hud.level].label}`;
   const taken = hud.taken[color];
   const mine = taken.reduce((a, p) => a + PIECE_VALUE[p], 0);
   const theirs = hud.taken[color === 'w' ? 'b' : 'w'].reduce((a, p) => a + PIECE_VALUE[p], 0);
@@ -335,6 +359,11 @@ function PlayerCard({ hud, color }: { hud: ChessHud; color: Color }) {
         style={{ background: color === 'w' ? '#f2e7d3' : '#2b2733' }}
         aria-hidden="true"
       />
+      {online ? (
+        <span className="text-xl leading-none" aria-hidden="true">
+          {color === hud.human ? avatarOf(profile) : friend.avatar}
+        </span>
+      ) : null}
       <div className="min-w-0 text-left">
         <div className="flex items-center gap-1.5 truncate text-xs font-extrabold text-white">
           {name}
@@ -351,10 +380,11 @@ function PlayerCard({ hud, color }: { hud: ChessHud; color: Color }) {
   );
 }
 
-function statusLine(hud: ChessHud): string {
+function statusLine(hud: ChessHud, friend: string): string {
   if (hud.phase !== 'playing') return '';
-  if (hud.opponent === 'cpu') {
-    if (hud.turn !== hud.human) return hud.check ? 'Computer is in check' : 'Computer to move';
+  if (hud.opponent !== 'local') {
+    const them = hud.opponent === 'cpu' ? 'Computer' : friend;
+    if (hud.turn !== hud.human) return hud.check ? `${them} is in check` : `${them} to move`;
     return hud.check ? 'Check! Your move' : 'Your move';
   }
   const who = `${colorName(hud.turn)} (Player ${hud.turn === 'w' ? 1 : 2})`;
@@ -426,6 +456,11 @@ function Promotion({ hud, game }: { hud: ChessHud; game: ChessGame }) {
   );
 }
 
+interface Votes {
+  mine: boolean;
+  theirs: boolean;
+}
+
 const REASONS: Record<string, string> = {
   stalemate: 'Stalemate: no legal moves, but no check.',
   'fifty-moves': 'Fifty moves without a capture or pawn move.',
@@ -433,23 +468,64 @@ const REASONS: Record<string, string> = {
   insufficient: 'Neither side has enough pieces left to mate.',
 };
 
-function Result({ hud, game }: { hud: ChessHud; game: ChessGame }) {
+/** Rematch for an online game: it starts once both players have asked for it. */
+function Rematch({ votes, onAgain }: { votes: Votes; onAgain: () => void }) {
+  const playing = useRoom((s) => s.phase === 'playing');
+  const friend = useFriend();
+  return (
+    <>
+      <p className="w-full text-sm font-bold text-white/80" role="status">
+        {!playing
+          ? `${friend.name} left the game.`
+          : votes.mine
+            ? `Waiting for ${friend.name}…`
+            : votes.theirs
+              ? `${friend.name} wants a rematch!`
+              : 'Colours swap in a rematch.'}
+      </p>
+      {playing ? (
+        <Button onClick={onAgain} testId="chess-again" disabled={votes.mine} autoFocus>
+          <RotateCcw className="h-5 w-5" aria-hidden="true" />
+          Rematch
+        </Button>
+      ) : null}
+    </>
+  );
+}
+
+function Result({
+  hud,
+  game,
+  votes,
+  onAgain,
+}: {
+  hud: ChessHud;
+  game: ChessGame;
+  votes: Votes;
+  onAgain: () => void;
+}) {
+  const friend = useFriend();
+  const online = hud.opponent === 'online';
   const w = hud.winner;
   let title: string;
   let sub: string;
   if (w === null) {
     title = 'Draw';
     sub = REASONS[hud.status] ?? 'The game is drawn.';
-  } else if (hud.opponent === 'cpu') {
+  } else if (hud.opponent !== 'local') {
     title = w === hud.human ? 'You win!' : 'You lose';
-    sub = hud.resigned ? 'You resigned.' : w === hud.human ? 'Checkmate.' : 'Checkmated.';
+    sub = hud.resigned
+      ? `${w === hud.human ? friend.name : 'You'} resigned.`
+      : w === hud.human
+        ? 'Checkmate.'
+        : 'Checkmated.';
   } else {
     title = `${colorName(w)} wins!`;
     sub = hud.resigned
       ? `${colorName(w === 'w' ? 'b' : 'w')} resigned.`
       : `Checkmate. Well played, Player ${w === 'w' ? 1 : 2}.`;
   }
-  const Icon = w === null ? Handshake : hud.opponent === 'cpu' && w !== hud.human ? Skull : Crown;
+  const Icon = w === null ? Handshake : hud.opponent !== 'local' && w !== hud.human ? Skull : Crown;
   return (
     <Panel>
       <Icon className="h-12 w-12 text-[#e8b84a]" aria-hidden="true" />
@@ -458,7 +534,9 @@ function Result({ hud, game }: { hud: ChessHud; game: ChessGame }) {
           {title}
         </h2>
         <p className="mt-1 text-sm text-white/70">{sub}</p>
-        <p className="mt-1 text-xs text-white/45">{hud.moves.length} moves played.</p>
+        <p className="mt-1 text-xs text-white/45">
+          {hud.moves.length} {hud.moves.length === 1 ? 'move' : 'moves'} played.
+        </p>
       </div>
       {hud.opponent === 'cpu' ? (
         <p className="flex items-center gap-1.5 text-lg font-extrabold text-[#ffd84d]">
@@ -467,13 +545,23 @@ function Result({ hud, game }: { hud: ChessHud; game: ChessGame }) {
         </p>
       ) : null}
       <div className="flex flex-wrap justify-center gap-3">
-        <Button onClick={() => game.start()} testId="chess-again" autoFocus>
-          <RotateCcw className="h-5 w-5" aria-hidden="true" />
-          Play again
-        </Button>
-        <Button tone="plain" onClick={() => game.setup()}>
+        {online ? (
+          <Rematch votes={votes} onAgain={onAgain} />
+        ) : (
+          <Button onClick={() => game.start()} testId="chess-again" autoFocus>
+            <RotateCcw className="h-5 w-5" aria-hidden="true" />
+            Play again
+          </Button>
+        )}
+        <Button
+          tone="plain"
+          onClick={() => {
+            if (online) useRoom.getState().leave();
+            game.setup();
+          }}
+        >
           <Settings2 className="h-5 w-5" aria-hidden="true" />
-          Setup
+          {online ? 'Leave' : 'Setup'}
         </Button>
       </div>
     </Panel>
@@ -486,13 +574,24 @@ export default function ChessScreen() {
   const gameRef = useRef<ChessGame | null>(null);
   const [hud, setHud] = useState<ChessHud | null>(null);
   const [confirmResign, setConfirmResign] = useState(false);
+  const [confirmLeave, setConfirmLeave] = useState(false);
+  const playRef = useRef<OnlineChess | null>(null);
+  const [votes, setVotes] = useState<Votes>({ mine: false, theirs: false });
+  const friend = useFriend();
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const game = new ChessGame(canvas, setHud);
     gameRef.current = game;
+    const room = useRoom.getState();
+    const play = new OnlineChess(game, room.act, (mine, theirs) => setVotes({ mine, theirs }));
+    playRef.current = play;
+    if (headedForRoom('chess')) game.configure({ opponent: 'online' });
+    else if (!onlineAvailable && game.usesOnline) game.configure({ opponent: 'cpu' });
+    const detach = room.attach('chess', play);
     return () => {
+      detach();
       game.dispose();
       gameRef.current = null;
     };
@@ -500,6 +599,13 @@ export default function ChessScreen() {
 
   const game = gameRef.current;
   const playing = hud?.phase === 'playing';
+  // A question left open when the game ended must not come back in the next one.
+  if (!playing && confirmLeave) setConfirmLeave(false);
+  if (!playing && confirmResign) setConfirmResign(false);
+  const back = () => {
+    if (playing && hud.opponent === 'online') setConfirmLeave(true);
+    else goTo('menu');
+  };
   // The player you face sits at the top; in 2-player games that follows the board.
   const bottom: Color = hud
     ? hud.opponent === 'local'
@@ -526,7 +632,7 @@ export default function ChessScreen() {
         <div className="safe-area pointer-events-none absolute inset-0 z-10 flex flex-col justify-between p-2 sm:p-3">
           <div className="flex items-start gap-2">
             <div className="pointer-events-auto">
-              <IconButton icon={ArrowLeft} label="Back to games" onClick={() => goTo('menu')} />
+              <IconButton icon={ArrowLeft} label="Back to games" onClick={back} />
             </div>
             <div className="flex min-w-0 flex-1 justify-center">
               <div className="w-full max-w-sm">
@@ -534,13 +640,15 @@ export default function ChessScreen() {
               </div>
             </div>
             <div className="pointer-events-auto flex gap-2">
-              <IconButton
-                icon={Undo2}
-                label="Undo move"
-                onClick={() => game?.undo()}
-                disabled={!hud.canUndo}
-                testId="chess-undo"
-              />
+              {hud.opponent === 'online' ? null : (
+                <IconButton
+                  icon={Undo2}
+                  label="Undo move"
+                  onClick={() => game?.undo()}
+                  disabled={!hud.canUndo}
+                  testId="chess-undo"
+                />
+              )}
               <IconButton
                 icon={Flag}
                 label="Resign"
@@ -550,13 +658,14 @@ export default function ChessScreen() {
             </div>
           </div>
           <div className="flex flex-col items-center gap-2">
+            <Presence />
             <div
               className="rounded-full border bg-black/60 px-4 py-1 text-sm font-extrabold text-white backdrop-blur"
               style={{ borderColor: hud.check ? '#ff5a5a' : 'rgba(232,184,74,0.45)' }}
               data-testid="chess-status"
               aria-live="polite"
             >
-              {statusLine(hud)}
+              {statusLine(hud, friend.name)}
             </div>
             <div className="pointer-events-auto max-w-full">
               <MoveList moves={hud.moves} />
@@ -577,7 +686,12 @@ export default function ChessScreen() {
         </>
       ) : null}
       {hud && game && hud.promoting ? <Promotion hud={hud} game={game} /> : null}
-      {hud && game && hud.phase === 'over' ? <Result hud={hud} game={game} /> : null}
+      {hud && game && hud.phase === 'over' ? (
+        <Result hud={hud} game={game} votes={votes} onAgain={() => playRef.current?.again()} />
+      ) : null}
+      {confirmLeave && playing ? (
+        <LeaveGame onLeave={() => goTo('menu')} onStay={() => setConfirmLeave(false)} />
+      ) : null}
       {confirmResign && playing && game ? (
         <Panel>
           <Flag className="h-10 w-10 text-[#e8b84a]" aria-hidden="true" />
@@ -586,7 +700,9 @@ export default function ChessScreen() {
             <Button
               onClick={() => {
                 setConfirmResign(false);
-                game.resign();
+                // Online, the resignation takes effect once the room has recorded it.
+                if (hud?.opponent === 'online') playRef.current?.resign();
+                else game.resign();
               }}
               testId="chess-resign-confirm"
             >

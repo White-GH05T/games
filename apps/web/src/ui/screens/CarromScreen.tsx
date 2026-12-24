@@ -3,18 +3,24 @@ import {
   CarromGame,
   CPU,
   PLAYER,
-  sideName,
   type CarromHud,
   type CarromMode,
 } from '../../arcade/carrom/CarromGame';
-import { BASELINE_MAX, BASELINE_MIN } from '../../arcade/carrom/physics';
+import { OnlineCarrom } from '../../arcade/carrom/online';
+import { BASELINE_MAX, BASELINE_MIN, type Side } from '../../arcade/carrom/physics';
+import { avatarOf, useProfile } from '../../online/profile';
+import { headedForRoom, onlineAvailable, useRoom } from '../../online/roomStore';
 import { useApp } from '../../state/appStore';
-import { ArrowLeft, Cpu, RotateCcw, Users } from 'lucide-react';
+import { ArrowLeft, Cpu, Globe, RotateCcw, Users } from 'lucide-react';
 import { Button } from '../components/Button';
+import { GameLogo } from '../components/GameLogo';
+import { LeaveGame } from '../online/LeaveGame';
+import { OnlineLobby } from '../online/OnlineLobby';
+import { Presence, useFriend } from '../online/Presence';
 
 type CardKind = 'player' | 'player2' | 'computer';
 
-function Avatar({ kind, active }: { kind: CardKind; active: boolean }) {
+function Avatar({ kind, active, emoji }: { kind: CardKind; active: boolean; emoji?: string }) {
   return (
     <div
       className={`relative h-11 w-11 shrink-0 rounded-full p-[3px] transition-shadow sm:h-14 sm:w-14 ${
@@ -32,7 +38,11 @@ function Avatar({ kind, active }: { kind: CardKind; active: boolean }) {
               : 'bg-gradient-to-b from-[#ff9fb0] to-[#c2366a]'
         }`}
       >
-        {kind !== 'computer' ? (
+        {emoji ? (
+          <span className="text-2xl leading-none sm:text-3xl" aria-hidden="true">
+            {emoji}
+          </span>
+        ) : kind !== 'computer' ? (
           <svg viewBox="0 0 32 32" className="h-[78%] w-[78%] translate-y-[10%]" aria-hidden="true">
             <circle cx="16" cy="11" r="6.5" fill="#fff" />
             <path d="M3 32 C4 21 28 21 29 32 Z" fill="#fff" />
@@ -77,6 +87,7 @@ function PlayerCard({
   queen,
   active,
   status,
+  emoji,
   mirrored = false,
 }: {
   name: string;
@@ -86,6 +97,7 @@ function PlayerCard({
   queen: boolean;
   active: boolean;
   status: string;
+  emoji?: string;
   mirrored?: boolean;
 }) {
   return (
@@ -95,7 +107,7 @@ function PlayerCard({
       }`}
       data-testid={`carrom-card-${kind}`}
     >
-      <Avatar kind={kind} active={active} />
+      <Avatar kind={kind} active={active} {...(emoji ? { emoji } : {})} />
       <div className={`flex min-w-0 flex-col gap-1 ${mirrored ? 'items-end' : 'items-start'}`}>
         <div className={`flex items-center gap-1.5 ${mirrored ? 'flex-row-reverse' : ''}`}>
           <span className="truncate text-sm font-bold text-white drop-shadow sm:text-base">
@@ -158,6 +170,7 @@ function ModeToggle({
   const options = [
     { id: 'cpu' as const, label: 'vs Computer', icon: Cpu },
     { id: 'local' as const, label: '2 Players', icon: Users },
+    ...(onlineAvailable ? [{ id: 'online' as const, label: 'Online', icon: Globe }] : []),
   ];
   return (
     <div
@@ -194,6 +207,12 @@ export default function CarromScreen() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const gameRef = useRef<CarromGame | null>(null);
   const [hud, setHud] = useState<CarromHud | null>(null);
+  const [confirmLeave, setConfirmLeave] = useState(false);
+  const playRef = useRef<OnlineCarrom | null>(null);
+  const [votes, setVotes] = useState({ mine: false, theirs: false });
+  const profile = useProfile((s) => s.profile);
+  const friend = useFriend();
+  const together = useRoom((s) => s.phase === 'playing');
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -201,7 +220,16 @@ export default function CarromScreen() {
     const game = new CarromGame(canvas, setHud);
     gameRef.current = game;
     canvas.focus();
+    const room = useRoom.getState();
+    const play = new OnlineCarrom(game, room.act, room.live, (mine, theirs) =>
+      setVotes({ mine, theirs }),
+    );
+    playRef.current = play;
+    if (headedForRoom('carrom')) game.setMode('online');
+    else if (!onlineAvailable && game.currentMode === 'online') game.setMode('cpu');
+    const detach = room.attach('carrom', play);
     return () => {
+      detach();
       game.dispose();
       gameRef.current = null;
     };
@@ -209,16 +237,39 @@ export default function CarromScreen() {
 
   const mode: CarromMode = hud?.mode ?? 'cpu';
   const local = mode === 'local';
-  const playerTurn = hud?.phase === 'aim' && (local || hud.turn === PLAYER);
+  const online = mode === 'online' && hud?.online === true;
+  // A question left open when the game ended must not come back in the next one.
+  if (confirmLeave && (!online || hud.phase === 'over')) setConfirmLeave(false);
+  const mine: Side = hud?.mine ?? PLAYER;
+  const theirs: Side = mine === 'white' ? 'black' : 'white';
+  const myShot = hud?.myShot ?? false;
+  const nameOf = (side: Side) =>
+    online ? (side === mine ? (profile?.name ?? 'You') : friend.name) : (hud?.names[side] ?? '');
   const queenBy = hud?.queen.status === 'covered' ? hud.queen.by : null;
-  const holder = (side: 'white' | 'black', the = false) =>
-    local ? sideName(side, mode) : side === PLAYER ? 'you' : the ? 'the computer' : 'computer';
+  const holder = (side: Side, the = false) =>
+    local
+      ? nameOf(side)
+      : side === mine
+        ? 'you'
+        : online
+          ? friend.name
+          : the
+            ? 'the computer'
+            : 'computer';
   const queenText =
     !hud || hud.queen.status === 'board'
       ? 'Queen on the board'
       : hud.queen.status === 'pending'
         ? `Queen awaiting cover (${holder(hud.queen.by)})`
         : `Queen won by ${holder(hud.queen.by, true)}`;
+  const back = () => {
+    if (online && hud.phase !== 'over') setConfirmLeave(true);
+    else goTo('menu');
+  };
+  const pickMode = (m: CarromMode) => {
+    if (useRoom.getState().phase !== 'idle') useRoom.getState().leave();
+    gameRef.current?.setMode(m);
+  };
 
   return (
     <div className="carrom-bg safe-area carrom-layout" data-testid="carrom-screen">
@@ -226,36 +277,40 @@ export default function CarromScreen() {
         style={{ gridArea: 'header' }}
         className="carrom-header flex items-center gap-2 px-2 pt-2 pb-1 sm:gap-4 sm:px-5 sm:pt-3"
       >
-        <RoundButton label="Back to games" onClick={() => goTo('menu')}>
+        <RoundButton label="Back to games" onClick={back}>
           <ArrowLeft className="h-5 w-5" aria-hidden="true" />
         </RoundButton>
         <div className="carrom-cards flex min-w-0 flex-1 items-center justify-between gap-2">
           <PlayerCard
-            name={sideName(PLAYER, mode)}
+            name={nameOf(mine)}
             kind="player"
-            points={hud?.points.white ?? 0}
-            side="white"
-            queen={queenBy === PLAYER}
-            active={hud?.turn === PLAYER && hud.phase !== 'over'}
+            points={hud?.points[mine] ?? 0}
+            side={mine}
+            queen={queenBy === mine}
+            active={hud?.turn === mine && hud.phase !== 'over'}
             status={local ? 'Bottom' : 'Your turn'}
+            {...(online ? { emoji: avatarOf(profile) } : {})}
           />
           <span className="carrom-vs hidden font-display text-sm font-bold text-white/50 italic sm:inline">
             VS
           </span>
           <PlayerCard
-            name={sideName(CPU, mode)}
-            kind={local ? 'player2' : 'computer'}
-            points={hud?.points.black ?? 0}
-            side="black"
-            queen={queenBy === CPU}
-            active={hud?.turn === CPU && hud.phase !== 'over'}
+            name={nameOf(theirs)}
+            kind={mode === 'cpu' ? 'computer' : 'player2'}
+            points={hud?.points[theirs] ?? 0}
+            side={theirs}
+            queen={queenBy === theirs}
+            active={hud?.turn === theirs && hud.phase !== 'over'}
             status={local ? 'Top' : 'Playing'}
+            {...(online ? { emoji: friend.avatar } : {})}
             mirrored
           />
         </div>
-        <RoundButton label="New game" onClick={() => gameRef.current?.newGame()}>
-          <RotateCcw className="h-5 w-5" aria-hidden="true" />
-        </RoundButton>
+        {mode === 'online' ? null : (
+          <RoundButton label="New game" onClick={() => gameRef.current?.newGame()}>
+            <RotateCcw className="h-5 w-5" aria-hidden="true" />
+          </RoundButton>
+        )}
       </header>
 
       <div
@@ -285,54 +340,108 @@ export default function CarromScreen() {
           <div className="absolute inset-0 grid place-items-center bg-[#2a0f52]/60 p-3 backdrop-blur-sm">
             <div className="flex flex-col items-center gap-3 rounded-3xl border-4 border-[#ffd84d] bg-gradient-to-b from-[#8a4fe0] to-[#4d1f99] px-6 py-6 text-center shadow-2xl sm:px-10">
               <h2 className="font-display text-3xl font-bold text-white drop-shadow">
-                {local
-                  ? `${sideName(hud.winner ?? PLAYER, mode)} wins!`
-                  : hud.winner === PLAYER
-                    ? 'You win!'
-                    : 'Computer wins'}
+                {!local && hud.winner === mine
+                  ? 'You win!'
+                  : mode === 'cpu'
+                    ? 'Computer wins'
+                    : `${nameOf(hud.winner ?? PLAYER)} wins!`}
               </h2>
               <p className="text-sm text-white/80">
                 Final points — {holder('white')} {hud.points.white}, {holder('black')}{' '}
                 {hud.points.black}
               </p>
+              {online ? (
+                <p className="text-sm font-bold text-white" role="status">
+                  {!together
+                    ? `${friend.name} left the game.`
+                    : votes.mine
+                      ? `Waiting for ${friend.name}…`
+                      : votes.theirs
+                        ? `${friend.name} wants a rematch!`
+                        : 'The other player breaks in a rematch.'}
+                </p>
+              ) : null}
               <div className="flex flex-wrap justify-center gap-2">
-                <Button variant="primary" onClick={() => gameRef.current?.newGame()}>
-                  Play again
-                </Button>
+                {!online ? (
+                  <Button variant="primary" onClick={() => gameRef.current?.newGame()}>
+                    Play again
+                  </Button>
+                ) : together ? (
+                  <Button
+                    variant="primary"
+                    disabled={votes.mine}
+                    onClick={() => playRef.current?.again()}
+                  >
+                    Rematch
+                  </Button>
+                ) : (
+                  <Button variant="primary" onClick={() => gameRef.current?.clearOnline()}>
+                    Play someone else
+                  </Button>
+                )}
                 <Button onClick={() => goTo('menu')}>Back to games</Button>
               </div>
             </div>
           </div>
         ) : null}
+        <div className="pointer-events-none absolute inset-x-0 top-2 flex justify-center px-2">
+          <Presence />
+        </div>
       </div>
 
       <div style={{ gridArea: 'ctrl' }} className="flex justify-center px-4 pb-3">
         <div className="flex w-full max-w-xl flex-col items-center gap-1.5">
-          <ModeToggle mode={hud?.mode} onPick={(m) => gameRef.current?.setMode(m)} />
+          {online ? null : <ModeToggle mode={hud?.mode} onPick={pickMode} />}
           <input
             type="range"
             min={BASELINE_MIN}
             max={BASELINE_MAX}
             step={1}
             value={hud?.strikerX ?? 370}
-            disabled={!playerTurn}
-            onChange={(e) => gameRef.current?.setStrikerX(Number(e.target.value))}
+            disabled={!myShot}
+            onChange={(e) => gameRef.current?.slideTo(Number(e.target.value))}
             className="striker-rail w-full"
             aria-label="Striker position"
           />
           <p className="line-clamp-2 h-8 text-center text-[11px] leading-4 text-white/70">
             {hud?.phase === 'cpu'
               ? 'Computer is thinking…'
-              : hud?.blocked && playerTurn
+              : hud?.blocked && myShot
                 ? 'The striker overlaps a coin — slide it clear.'
                 : local
-                  ? `${sideName(hud?.turn ?? PLAYER, mode)}: slide the striker on your line (${hud?.turn === CPU ? 'top' : 'bottom'}), pull back to aim, release. Pocket your ${hud?.turn === CPU ? 'black' : 'white'} coins.`
-                  : 'Slide the striker, pull back to aim, release to shoot. Pocket your white coins.'}
+                  ? `${nameOf(hud?.turn ?? PLAYER)}: slide the striker on your line (${hud?.turn === CPU ? 'top' : 'bottom'}), pull back to aim, release. Pocket your ${hud?.turn === CPU ? 'black' : 'white'} coins.`
+                  : online && !myShot && hud.phase !== 'over'
+                    ? hud.turn === mine
+                      ? 'Watch the coins settle.'
+                      : `${friend.name} is playing. You can see where they aim.`
+                    : `Slide the striker, pull back to aim, release to shoot. Pocket your ${mine} coins.`}
             {' · '}
             {queenText}
           </p>
         </div>
       </div>
+
+      {mode === 'online' && !online ? (
+        <div
+          className="safe-area fixed inset-0 z-20 grid place-items-center overflow-y-auto bg-[#1c0a3a]/70 p-3 backdrop-blur-sm"
+          data-testid="carrom-online"
+        >
+          <div className="absolute top-2 left-2 sm:top-3 sm:left-5">
+            <RoundButton label="Back to games" onClick={back}>
+              <ArrowLeft className="h-5 w-5" aria-hidden="true" />
+            </RoundButton>
+          </div>
+          <div className="mt-12 flex w-full max-w-md flex-col items-center gap-4 rounded-3xl border-2 border-[#ffd84d]/50 bg-gradient-to-b from-[#6d35bd] to-[#34126e] p-5 text-center shadow-2xl sm:mt-0 sm:p-6">
+            <GameLogo id="carrom" className="h-14 w-14" />
+            <h1 className="font-display text-2xl font-bold text-white">Play Carrom online</h1>
+            <OnlineLobby game="carrom" title="Carrom" accent="#ffd84d" />
+            <ModeToggle mode={mode} onPick={pickMode} />
+          </div>
+        </div>
+      ) : null}
+      {confirmLeave && online && hud.phase !== 'over' ? (
+        <LeaveGame onLeave={() => goTo('menu')} onStay={() => setConfirmLeave(false)} />
+      ) : null}
     </div>
   );
 }

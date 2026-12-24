@@ -8,6 +8,11 @@
       "@frontier/source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./rooms": {
+      "@frontier/source": "./src/rooms.ts",
+      "types": "./dist/rooms.d.ts",
+      "default": "./dist/rooms.js"
     }
   },
   "scripts": {

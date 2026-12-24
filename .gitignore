@@ -5,6 +5,7 @@ node_modules/
 dist/
 *.tsbuildinfo
 apps/web/dev-dist/
+.wrangler/
 
 # generated
 packages/db/src/generated/

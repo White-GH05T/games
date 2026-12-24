@@ -1,4 +1,5 @@
 import type { DifficultyId, WorldSizeId } from '@frontier/game-data';
+import { readCode } from '@frontier/shared/rooms';
 import { create } from 'zustand';
 
 export type Screen =
@@ -30,6 +31,9 @@ interface AppStore {
   screen: Screen;
   /** Set when the player starts a game; the game screen reads it to boot. */
   launch: GameLaunchConfig | null;
+  /** The code in a friend's `#/join/<code>` link that brought the player here. */
+  invite: string | null;
+  clearInvite(): void;
   goTo(screen: Exclude<Screen, 'game'>): void;
   startGame(config: GameLaunchConfig): void;
   exitToMenu(): void;
@@ -53,6 +57,11 @@ export const SCREEN_PATHS: Record<Screen, string> = {
   nova: 'nova-strike',
   chess: 'chess-3d',
 };
+
+export function inviteFromHash(hash: string): string | null {
+  const code = /^#\/join\/([^/?]{1,40})/.exec(hash)?.[1];
+  return code ? readCode(code) : null;
+}
 
 export function screenFromHash(hash: string): Screen {
   const path = hash.replace(/^#\/?/, '').replace(/\/$/, '');
@@ -110,9 +119,14 @@ function initialScreen(): Screen {
   return screen;
 }
 
+// Read before `initialScreen` tidies the address.
+const invited = hasWindow ? inviteFromHash(location.hash) : null;
+
 export const useApp = create<AppStore>()((set) => ({
   screen: initialScreen(),
   launch: null,
+  invite: invited,
+  clearInvite: () => set({ invite: null }),
   goTo: (screen) => {
     set({ screen });
     navigate(screen);
@@ -130,6 +144,14 @@ export const useApp = create<AppStore>()((set) => ({
 if (hasWindow) {
   // Back / Forward buttons: show whichever page the address now names.
   window.addEventListener('popstate', () => {
+    const invite = inviteFromHash(location.hash);
+    if (invite) {
+      // A friend's link opened in a tab that was already here.
+      const { depth } = navState();
+      history.replaceState({ depth, menuAt: depth } satisfies NavState, '', urlFor('menu'));
+      useApp.setState({ screen: 'menu', launch: null, invite });
+      return;
+    }
     const screen = screenFromHash(location.hash);
     const { launch } = useApp.getState();
     if (screen === 'game' && !launch) useApp.setState({ screen: 'frontierMenu' });

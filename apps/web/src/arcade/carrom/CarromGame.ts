@@ -1,17 +1,16 @@
 import { planShot } from './ai';
+import type { Aiming } from './online';
 import {
   BASELINE_MAX,
   BASELINE_MIN,
   BASELINE_OFFSET,
   BOARD,
-  COIN_R,
   MAX_SHOT_SPEED,
   POCKETS,
   POCKET_R,
   STEP,
   STRIKER_R,
   baselineY,
-  freeSpotNearCentre,
   initialDiscs,
   isMoving,
   step,
@@ -20,33 +19,35 @@ import {
   type DiscKind,
   type Side,
 } from './physics';
-import { other, resolveShot, sidePoints, type QueenState } from './rules';
+import { sidePoints, type QueenState } from './rules';
+import { applyTable, offCounts, outcome, settle, type OnlineShot, type TableState } from './table';
 
 /**
  * White shoots from the bottom baseline; black from the top. Black is the computer, or a second
- * player on the same device.
+ * player on the same device. Online, either colour can be this device's player, who always
+ * sees their own line at the bottom.
  */
 export const PLAYER: Side = 'white';
 export const CPU: Side = 'black';
 
-export type CarromMode = 'cpu' | 'local';
+export type CarromMode = 'cpu' | 'local' | 'online';
 
 const MODE_KEY = 'carrom.mode';
 
 function loadMode(): CarromMode {
   try {
-    return localStorage.getItem(MODE_KEY) === 'local' ? 'local' : 'cpu';
+    const mode = localStorage.getItem(MODE_KEY);
+    return mode === 'local' || mode === 'online' ? mode : 'cpu';
   } catch {
     return 'cpu';
   }
 }
 
-/** Display name of whoever plays `side`. */
-export function sideName(side: Side, mode: CarromMode): string {
+/** Display name of whoever plays `side` at this device. */
+function sideName(side: Side, mode: CarromMode): string {
   if (mode === 'local') return side === PLAYER ? 'Player 1' : 'Player 2';
   return side === PLAYER ? 'You' : 'Computer';
 }
-const COINS_PER_SIDE = 9;
 const FRAME = 58;
 const MAX_PULL = 230;
 
@@ -55,7 +56,14 @@ export type CarromPhase = 'aim' | 'moving' | 'cpu' | 'over';
 export interface CarromHud {
   phase: CarromPhase;
   mode: CarromMode;
+  /** An online game is on the table (as opposed to waiting for a friend). */
+  online: boolean;
+  /** The colour played at this device; white unless online. */
+  mine: Side;
   turn: Side;
+  /** Somebody at this device is to shoot. */
+  myShot: boolean;
+  names: Record<Side, string>;
   off: Record<Side, number>;
   points: Record<Side, number>;
   queen: QueenState;
@@ -63,6 +71,7 @@ export interface CarromHud {
   /** Bumps whenever `message` changes, so the UI can replay its animation. */
   messageId: number;
   winner: Side | null;
+  /** Striker position along the line as this player sees it. */
   strikerX: number;
   blocked: boolean;
 }
@@ -84,6 +93,8 @@ interface Fall {
 }
 
 const FALL_TIME = 0.8;
+/** How often the other player is shown where this one is aiming. */
+const AIMING_MS = 110;
 
 export class CarromGame {
   private discs: Disc[] = [];
@@ -119,6 +130,20 @@ export class CarromGame {
   private readonly ctx: CanvasRenderingContext2D;
   private readonly resizeObserver: ResizeObserver;
   private readonly random: () => number;
+
+  // Online play.
+  onShot: ((shot: OnlineShot) => void) | null = null;
+  onAiming: ((aiming: Aiming) => void) | null = null;
+  private online = false;
+  private mine: Side = PLAYER;
+  /** How the shot being played ends, as decided by the shooter's device. */
+  private after: TableState | null = null;
+  /** Shots that arrived while an earlier one was still being played. */
+  private queued: OnlineShot[] = [];
+  /** Where the other player's striker is heading. */
+  private strikerGoal: number | null = null;
+  private aimingSent = '';
+  private aimingAt = 0;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -161,17 +186,29 @@ export class CarromGame {
     this.winner = null;
     this.aim = null;
     this.drag = null;
+    this.after = null;
+    this.queued = [];
     this.setMessage(
       this.mode === 'local'
         ? 'Player 1 breaks! Slide the striker along the bottom line, then pull back to shoot.'
-        : 'Your break! Drag the striker along the baseline, then pull back to shoot.',
+        : this.mode === 'online' && !this.online
+          ? 'Play a friend on their own phone or computer.'
+          : this.humanTurn(PLAYER)
+            ? 'Your break! Drag the striker along the baseline, then pull back to shoot.'
+            : 'Your friend breaks. Watch their shot!',
     );
     this.beginTurn(PLAYER);
   }
 
-  /** Switches between playing the computer and 2 players on one device; starts a new game. */
+  get currentMode() {
+    return this.mode;
+  }
+
+  /** Switches between the computer, 2 players on one device and online; starts a new game. */
   setMode(mode: CarromMode) {
     this.mode = mode;
+    this.online = false;
+    this.mine = PLAYER;
     try {
       localStorage.setItem(MODE_KEY, mode);
     } catch {
@@ -180,13 +217,90 @@ export class CarromGame {
     this.newGame();
   }
 
-  /** Whether a person (not the computer) is to shoot now. */
-  private humanTurn() {
-    return this.mode === 'local' || this.turn === PLAYER;
+  /** Whether somebody at this device shoots when it is `turn`'s turn. */
+  private humanTurn(turn = this.turn) {
+    if (this.mode === 'online') return this.online && turn === this.mine;
+    return this.mode === 'local' || turn === PLAYER;
   }
 
-  /** Moves the shooter's striker along the baseline (used by the slider and keys). */
-  setStrikerX(x: number) {
+  // ── Online ─────────────────────────────────────────────────────────────────
+
+  /** Starts an online game, or picks one up at `state`. */
+  startOnline(mine: Side, state?: TableState) {
+    this.mode = 'online';
+    this.online = true;
+    this.mine = mine;
+    this.newGame();
+    if (state) this.continueFrom(state);
+  }
+
+  /** The other player is gone. A finished game stays on screen, so both can see the result. */
+  endOnline() {
+    if (this.online && this.phase !== 'over') this.clearOnline();
+  }
+
+  /** Back to an empty table, waiting for a friend. */
+  clearOnline() {
+    this.online = false;
+    this.mine = PLAYER;
+    this.newGame();
+  }
+
+  /** Plays the other player's shot. */
+  remoteShot(shot: OnlineShot) {
+    if (!this.online || this.phase === 'over') return;
+    if (this.phase === 'moving') {
+      this.queued.push(shot);
+      return;
+    }
+    this.after = shot.after;
+    this.strikerGoal = null;
+    this.striker.x = shot.x;
+    this.launch(shot.angle, shot.speed);
+  }
+
+  /** Shows where the other player is aiming. */
+  remoteAiming({ x, aim }: Aiming) {
+    if (!this.online || this.phase !== 'aim' || this.humanTurn()) return;
+    this.strikerGoal = x;
+    this.aim = aim;
+  }
+
+  /** Puts the table as it was after a shot, and the next player to the line. */
+  private continueFrom(state: TableState) {
+    applyTable(this.discs, state);
+    this.falls = [];
+    this.queen = state.queen;
+    this.finishShot(state.turn, state.winner, '');
+  }
+
+  private shareAiming(now: number) {
+    if (!this.online || this.phase !== 'aim' || !this.humanTurn()) return;
+    if (now - this.aimingAt < AIMING_MS) return;
+    const round = (v: number, places: number) => Number(v.toFixed(places));
+    const aiming: Aiming = {
+      x: round(this.striker.x, 1),
+      aim: this.aim && { angle: round(this.aim.angle, 3), power: round(this.aim.power, 2) },
+    };
+    const text = JSON.stringify(aiming);
+    if (text === this.aimingSent) return;
+    this.aimingSent = text;
+    this.aimingAt = now;
+    this.onAiming?.(aiming);
+  }
+
+  /** This player sees the board turned around, so their line is at the bottom. */
+  private get flipped() {
+    return this.mine === CPU;
+  }
+
+  /** Moves the striker to `x` along the line as this player sees it (the slider). */
+  slideTo(x: number) {
+    this.setStrikerX(this.flipped ? BOARD - x : x);
+  }
+
+  /** Moves the shooter's striker along the baseline. */
+  private setStrikerX(x: number) {
     if (this.phase !== 'aim' || !this.humanTurn()) return;
     this.striker.x = clamp(x, BASELINE_MIN, BASELINE_MAX);
     this.emit();
@@ -197,6 +311,7 @@ export class CarromGame {
   private beginTurn(side: Side) {
     this.turn = side;
     this.aim = null;
+    this.strikerGoal = null;
     const y = baselineY(side);
     this.striker.pocketed = false;
     this.striker.vx = 0;
@@ -224,7 +339,17 @@ export class CarromGame {
 
   private shoot(angle: number, speed: number) {
     if (strikerBlocked(this.discs, this.striker.x, this.striker.y)) return;
-    this.offAtShot = this.offCounts();
+    if (this.online) {
+      const { x } = this.striker;
+      const { turn: shooter, queen } = this;
+      this.after = outcome(this.discs, { shooter, queen, x, angle, speed });
+      this.onShot?.({ x, angle, speed, after: this.after });
+    }
+    this.launch(angle, speed);
+  }
+
+  private launch(angle: number, speed: number) {
+    this.offAtShot = offCounts(this.discs);
     this.shotDropped = [];
     this.snapshot();
     this.striker.vx = Math.cos(angle) * speed;
@@ -235,7 +360,7 @@ export class CarromGame {
   }
 
   private cpuPlay() {
-    const shot = planShot(this.discs, CPU, this.queen, this.offCounts(), this.random, 0.72);
+    const shot = planShot(this.discs, CPU, this.queen, offCounts(this.discs), this.random, 0.72);
     // Slide the striker into place, show the aim briefly, then strike.
     const fromX = this.striker.x;
     const start = performance.now();
@@ -258,64 +383,60 @@ export class CarromGame {
   }
 
   private endShot() {
-    const strikerIn = this.shotDropped.some((d) => d.kind === 'striker');
-    const coins = this.shotDropped.filter((d) => d.kind !== 'striker').map((d) => d.kind);
-    const result = resolveShot({
+    const settled = settle(this.discs, {
       shooter: this.turn,
-      pocketed: coins,
-      strikerPocketed: strikerIn,
       queen: this.queen,
       offBefore: this.offAtShot,
+      dropped: this.shotDropped,
     });
-    this.queen = result.queen;
-    for (const kind of result.restore) this.restore(kind);
+    // Online, the shooter's device has the last word: another browser may round differently.
+    const { after } = this;
+    this.after = null;
+    if (after) applyTable(this.discs, after);
+    this.queen = after?.queen ?? settled.queen;
+    const next = after?.turn ?? settled.next;
+    const winner = after ? after.winner : settled.winner;
+    this.finishShot(next, winner, settled.message);
+    // Shots that came in meanwhile, e.g. while this page was in the background.
+    const waiting = this.queued;
+    this.queued = [];
+    const last = waiting.pop();
+    if (!last) return;
+    if (waiting.length > 0) this.continueFrom(last.after);
+    else this.remoteShot(last);
+  }
 
-    const off = this.offCounts();
-    const who = sideName(this.turn, this.mode);
-    if (off[this.turn] >= COINS_PER_SIDE || off[other(this.turn)] >= COINS_PER_SIDE) {
-      this.winner = off[this.turn] >= COINS_PER_SIDE ? this.turn : other(this.turn);
+  /** Announces how a shot went and hands over to `next`, or ends the game. */
+  private finishShot(next: Side, winner: Side | null, message: string) {
+    if (winner) {
+      this.winner = winner;
       this.phase = 'over';
       this.setMessage(
-        this.mode === 'local'
-          ? `${sideName(this.winner, this.mode)} cleared the board and wins!`
-          : this.winner === PLAYER
+        this.mode === 'cpu' && winner === CPU
+          ? 'The computer cleared the board.'
+          : this.mode !== 'local' && winner === this.mine
             ? 'You cleared the board — you win!'
-            : 'The computer cleared the board.',
+            : `${this.name(winner)} cleared the board and wins!`,
       );
       this.emit();
       return;
     }
-    if (result.message) this.setMessage(`${who}: ${result.message}`);
-    else if (result.nextShooter !== this.turn)
+    if (message) this.setMessage(`${this.name(this.turn)}: ${message}`);
+    else if (next !== this.turn)
       this.setMessage(
         this.mode === 'local'
-          ? `${sideName(result.nextShooter, this.mode)}'s turn${result.nextShooter === CPU ? ' — shoot from the top line.' : '.'}`
-          : result.nextShooter === PLAYER
+          ? `${this.name(next)}'s turn${next === CPU ? ' — shoot from the top line.' : '.'}`
+          : this.humanTurn(next)
             ? 'Your turn.'
-            : "Computer's turn.",
+            : `${this.name(next)}'s turn.`,
       );
-    this.beginTurn(result.nextShooter);
+    this.beginTurn(next);
   }
 
-  private restore(kind: DiscKind) {
-    const disc = this.discs.find((d) => d.kind === kind && d.pocketed);
-    if (!disc) return;
-    const spot = freeSpotNearCentre(
-      this.discs.filter((d) => d.kind !== 'striker'),
-      COIN_R,
-    );
-    disc.pocketed = false;
-    disc.x = spot.x;
-    disc.y = spot.y;
-    disc.vx = 0;
-    disc.vy = 0;
-  }
-
-  private offCounts(): Record<Side, number> {
-    const off = { white: 0, black: 0 };
-    for (const d of this.discs)
-      if (d.pocketed && (d.kind === 'white' || d.kind === 'black')) off[d.kind]++;
-    return off;
+  /** Name of whoever plays `side`, as shown to this player. */
+  private name(side: Side): string {
+    if (this.mode === 'online') return side === this.mine ? 'You' : 'Your friend';
+    return sideName(side, this.mode);
   }
 
   private clearCpuTimers() {
@@ -329,11 +450,15 @@ export class CarromGame {
   }
 
   private emit() {
-    const off = this.offCounts();
+    const off = offCounts(this.discs);
     this.onHud({
       phase: this.phase,
       mode: this.mode,
+      online: this.online,
+      mine: this.mine,
       turn: this.turn,
+      myShot: this.phase === 'aim' && this.humanTurn(),
+      names: { white: this.name('white'), black: this.name('black') },
       off,
       points: {
         white: sidePoints(off.white, this.queen, 'white'),
@@ -343,7 +468,7 @@ export class CarromGame {
       message: this.message,
       messageId: this.messageId,
       winner: this.winner,
-      strikerX: this.striker.x,
+      strikerX: this.flipped ? BOARD - this.striker.x : this.striker.x,
       blocked: strikerBlocked(this.discs, this.striker.x, this.striker.y),
     });
   }
@@ -352,10 +477,9 @@ export class CarromGame {
 
   private toBoard(e: PointerEvent) {
     const rect = this.canvas.getBoundingClientRect();
-    return {
-      x: (e.clientX - rect.left - this.originX) / this.scale,
-      y: (e.clientY - rect.top - this.originY) / this.scale,
-    };
+    const x = (e.clientX - rect.left - this.originX) / this.scale;
+    const y = (e.clientY - rect.top - this.originY) / this.scale;
+    return this.flipped ? { x: BOARD - x, y: BOARD - y } : { x, y };
   }
 
   /** Board units covering at least `px` CSS pixels, so touch targets suit a fingertip. */
@@ -441,7 +565,8 @@ export class CarromGame {
   private readonly onKeyDown = (e: KeyboardEvent) => {
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       e.preventDefault();
-      const delta = (e.shiftKey ? 20 : 5) * (e.key === 'ArrowLeft' ? -1 : 1);
+      const delta =
+        (e.shiftKey ? 20 : 5) * (e.key === 'ArrowLeft' ? -1 : 1) * (this.flipped ? -1 : 1);
       this.setStrikerX(this.striker.x + delta);
     }
   };
@@ -460,6 +585,9 @@ export class CarromGame {
         for (const d of step(this.discs)) this.startFall(d);
       }
     }
+    if (this.strikerGoal !== null && this.phase === 'aim')
+      this.striker.x += (this.strikerGoal - this.striker.x) * Math.min(1, dt * 14);
+    this.shareAiming(now);
     this.updateFalls(dt);
     // The turn ends only once everything has stopped and every pocketed coin has dropped.
     if (this.phase === 'moving' && !isMoving(this.discs) && this.falls.length === 0) {
@@ -566,6 +694,11 @@ export class CarromGame {
     ctx.drawImage(this.surface, 0, 0, BOARD, BOARD);
   }
 
+  /** Where something on the board is drawn for this player. */
+  private seen<T extends { x: number; y: number }>(p: T): T {
+    return this.flipped ? { ...p, x: BOARD - p.x, y: BOARD - p.y } : p;
+  }
+
   private drawDiscs() {
     const { ctx } = this;
     // Between physics steps, draw each disc part-way along its path so motion stays even.
@@ -581,13 +714,13 @@ export class CarromGame {
           : d;
       drawDisc(
         ctx,
-        at,
+        this.seen(at),
         d.kind === 'striker' && this.phase === 'aim' && strikerBlocked(this.discs, d.x, d.y),
       );
     });
     // Glow under the striker on the shooter's turn.
     if (this.phase === 'aim' && this.humanTurn()) {
-      const s = this.striker;
+      const s = this.seen(this.striker);
       const pulse = 0.5 + Math.sin(performance.now() / 260) * 0.25;
       ctx.strokeStyle = `rgba(255,236,140,${pulse})`;
       ctx.lineWidth = 3;
@@ -602,13 +735,15 @@ export class CarromGame {
     for (const f of this.falls) {
       const u = Math.min(1, f.t / FALL_TIME);
       const sink = u * u * (3 - 2 * u);
+      const at = this.seen({ x: f.x, y: f.y });
+      const pocket = this.seen(f.pocket);
       ctx.save();
       // Only what is over the hole can disappear into it.
       ctx.beginPath();
-      ctx.arc(f.pocket.x, f.pocket.y, POCKET_R + f.disc.r * (1 - sink) * 1.2, 0, Math.PI * 2);
+      ctx.arc(pocket.x, pocket.y, POCKET_R + f.disc.r * (1 - sink) * 1.2, 0, Math.PI * 2);
       ctx.clip();
       ctx.globalAlpha = u > 0.75 ? 1 - (u - 0.75) / 0.25 : 1;
-      ctx.translate(f.x, f.y);
+      ctx.translate(at.x, at.y);
       ctx.scale(1 - sink * 0.45, 1 - sink * 0.45);
       drawDisc(ctx, { ...f.disc, x: 0, y: 0 }, false, sink);
       ctx.restore();
@@ -619,9 +754,10 @@ export class CarromGame {
     if (!this.aim || (this.phase !== 'aim' && this.phase !== 'cpu')) return;
     const { ctx } = this;
     const { angle, power } = this.aim;
-    const s = this.striker;
-    const cos = Math.cos(angle);
-    const sin = Math.sin(angle);
+    const s = this.seen(this.striker);
+    const turn = this.flipped ? -1 : 1;
+    const cos = Math.cos(angle) * turn;
+    const sin = Math.sin(angle) * turn;
     // A trail of shrinking dots, longer for harder shots.
     const dots = 6 + Math.round(power * 12);
     let dist = STRIKER_R + 14;

@@ -1,6 +1,6 @@
 import { LEVELS, type Level } from './ai';
 
-export type Opponent = 'cpu' | 'local';
+export type Opponent = 'cpu' | 'local' | 'online';
 export type SidePick = 'w' | 'b' | 'random';
 
 export interface Record3 {
@@ -40,7 +40,7 @@ export function loadSave(storage: Storage | null = store()): ChessSave {
     const raw = storage?.getItem(KEY);
     if (!raw) return save;
     const d = JSON.parse(raw) as Partial<ChessSave>;
-    if (d.opponent === 'cpu' || d.opponent === 'local') save.opponent = d.opponent;
+    if (d.opponent === 'local' || d.opponent === 'online') save.opponent = d.opponent;
     if (LEVELS.includes(d.level as Level)) save.level = d.level as Level;
     if (d.side === 'w' || d.side === 'b' || d.side === 'random') save.side = d.side;
     if (typeof d.rotate === 'boolean') save.rotate = d.rotate;

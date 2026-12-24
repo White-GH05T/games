@@ -39,6 +39,10 @@ export default defineConfig({
           environment: 'node',
         },
       },
+      {
+        extends: true,
+        test: { name: 'rooms', include: ['apps/rooms/src/**/*.test.ts'], environment: 'node' },
+      },
     ],
   },
 });

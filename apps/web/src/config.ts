@@ -6,6 +6,8 @@
  *   defaults to the local API.
  * - Game server: not part of the Vercel project. Production builds without a configured
  *   URL run single-player only and never probe the visitor's machine.
+ * - Rooms: the server for online arcade games (apps/rooms, on Cloudflare). Without a URL the
+ *   online options are hidden.
  */
 const endpoint = (
   value: string | undefined,
@@ -19,6 +21,11 @@ export const config = {
   gameServerUrl: endpoint(
     import.meta.env.VITE_GAME_SERVER_URL as string | undefined,
     'ws://localhost:2567',
+    null,
+  ),
+  roomsUrl: endpoint(
+    import.meta.env.VITE_ROOMS_URL as string | undefined,
+    'ws://localhost:8787',
     null,
   ),
 } as const;
