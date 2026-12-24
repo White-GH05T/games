@@ -1,18 +1,11 @@
-import { lazy, Suspense } from 'react';
+import { Suspense } from 'react';
 import { useApp } from './state/appStore';
 import { FrontierMenu } from './ui/screens/FrontierMenu';
 import { MainMenu } from './ui/screens/MainMenu';
 import { LoadGame } from './ui/screens/LoadGame';
 import { NewGame } from './ui/screens/NewGame';
 import { SettingsScreen } from './ui/screens/SettingsScreen';
-
-// The 3D game (Babylon.js) is code-split so menus load instantly.
-const GameScreen = lazy(() => import('./ui/screens/GameScreen'));
-const CarromScreen = lazy(() => import('./ui/screens/CarromScreen'));
-const HoleItScreen = lazy(() => import('./ui/screens/HoleItScreen'));
-const StickyScreen = lazy(() => import('./ui/screens/StickyScreen'));
-const NovaScreen = lazy(() => import('./ui/screens/NovaScreen'));
-const ChessScreen = lazy(() => import('./ui/screens/ChessScreen'));
+import { games } from './ui/screens/games';
 
 function Loading({ label }: { label: string }) {
   return <div className="menu-backdrop grid h-full place-items-center text-ink-muted">{label}</div>;
@@ -34,37 +27,37 @@ export function App() {
     case 'game':
       return (
         <Suspense fallback={<Loading label="Loading game engine…" />}>
-          <GameScreen />
+          <games.frontier.Screen />
         </Suspense>
       );
     case 'carrom':
       return (
         <Suspense fallback={<Loading label="Setting up the board…" />}>
-          <CarromScreen />
+          <games.carrom.Screen />
         </Suspense>
       );
     case 'holeIt':
       return (
         <Suspense fallback={<Loading label="Opening the void…" />}>
-          <HoleItScreen />
+          <games.holeIt.Screen />
         </Suspense>
       );
     case 'sticky':
       return (
         <Suspense fallback={<Loading label="Gathering the horde…" />}>
-          <StickyScreen />
+          <games.sticky.Screen />
         </Suspense>
       );
     case 'nova':
       return (
         <Suspense fallback={<Loading label="Fuelling the starfighter…" />}>
-          <NovaScreen />
+          <games.nova.Screen />
         </Suspense>
       );
     case 'chess':
       return (
         <Suspense fallback={<Loading label="Setting up the pieces…" />}>
-          <ChessScreen />
+          <games.chess.Screen />
         </Suspense>
       );
   }
