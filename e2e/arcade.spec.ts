@@ -408,8 +408,11 @@ test('chess 3d: the computer opens as white, and resigning ends the game', async
   await expect(page.getByTestId('chess-player-b')).toContainText('Player 2');
 });
 
-/** Clicks a square of the 3D chess board as white sees it, a little above the ground. */
-async function clickSquare(page: Page, square: string) {
+/**
+ * Clicks a square of the 3D chess board as white sees it. Pieces are clicked halfway up, clear of
+ * those in front of them; empty squares on the ground, or the click may land on the next one.
+ */
+async function clickSquare(page: Page, square: string, on: 'piece' | 'ground' = 'piece') {
   const box = (await page.getByLabel(/3D chess board/).boundingBox())!;
   const aspect = box.width / box.height;
   // The board's camera (see `fit` in the chess scene).
@@ -418,7 +421,7 @@ async function clickSquare(page: Page, square: string) {
   const tilt = aspect < 1.1 ? 0.55 : 0.82;
   const [x, y, z] = [
     square.charCodeAt(0) - 97 - 3.5,
-    0.5 - away * Math.cos(tilt),
+    (on === 'piece' ? 0.5 : 0.2) - away * Math.cos(tilt),
     Number(square[1]) - 4.5 + away * Math.sin(tilt),
   ];
   const depth = -y * Math.cos(tilt) + z * Math.sin(tilt);
@@ -434,7 +437,7 @@ test('madness chess: two players split coins in secret, bribe, buy, break and ra
   page,
 }) => {
   test.slow();
-  await page.setViewportSize({ width: 640, height: 640 });
+  await page.setViewportSize({ width: 480, height: 800 });
   await page.goto('/#/chess-3d');
   await page.getByRole('button', { name: 'Madness' }).click();
   await page.getByRole('checkbox', { name: 'Turn the board for each player' }).uncheck();
@@ -469,7 +472,7 @@ test('madness chess: two players split coins in secret, bribe, buy, break and ra
   const move = async (from: string, to: string, next: string) => {
     await clickSquare(page, from);
     await expect(message).toContainText(`on ${from}`);
-    await clickSquare(page, to);
+    await clickSquare(page, to, 'ground');
     await expect(status).toContainText(next);
   };
 
@@ -500,7 +503,7 @@ test('madness chess: two players split coins in secret, bribe, buy, break and ra
   // Black rages: two moves in one turn.
   await use('Rage');
   await clickSquare(page, 'g8');
-  await clickSquare(page, 'f6');
+  await clickSquare(page, 'f6', 'ground');
   await expect(status).toHaveText('Rage! Black (Player 2) moves again');
   await clickSquare(page, 'f6');
   await clickSquare(page, 'e4');
@@ -525,7 +528,7 @@ test('madness chess: two players split coins in secret, bribe, buy, break and ra
 
   // A broken square costs 20 coins and the turn.
   await use('Break');
-  await clickSquare(page, 'd5');
+  await clickSquare(page, 'd5', 'ground');
   await page.getByTestId('madness-confirm').click();
   await expect(message).toHaveText('White broke d5.');
   await expect(page.getByRole('img', { name: '2 squares left to break' })).toBeVisible();
