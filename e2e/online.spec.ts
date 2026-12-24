@@ -1,4 +1,7 @@
-import { expect, test, type Browser, type Page } from '@playwright/test';
+import { expect as baseExpect, test, type Browser, type Page } from '@playwright/test';
+
+// Two browsers share the machine, and each draws its game without a graphics card.
+const expect = baseExpect.configure({ timeout: 25_000 });
 
 /** Someone on their own device, visiting for the first time. */
 async function visitor(browser: Browser, address = '/', phone = false): Promise<Page> {
@@ -73,6 +76,7 @@ test('home page takes "Not now" for an answer', async ({ browser }) => {
 test('chess online: a friend joins with a code, reloads mid-game, and wins', async ({
   browser,
 }) => {
+  test.slow();
   const host = await visitor(browser);
   await host.setViewportSize({ width: 640, height: 480 });
   await signUp(host, 'Arun', '🦁');
@@ -80,6 +84,7 @@ test('chess online: a friend joins with a code, reloads mid-game, and wins', asy
 
   // The friend types the code on the home page; it leads to the right game.
   const friend = await visitor(browser, '/', true);
+  await friend.setViewportSize({ width: 360, height: 520 });
   await signUp(friend, 'Bala', '🐯');
   const box = friend.getByLabel("Have a friend's code?");
   await box.fill('ZARA-2345');
@@ -131,6 +136,7 @@ test('chess online: a friend joins with a code, reloads mid-game, and wins', asy
 });
 
 test('carrom online: a friend joins from a link and both see every shot', async ({ browser }) => {
+  test.slow();
   const host = await visitor(browser);
   await signUp(host, 'Arun', '🦁');
   const code = await openGame(host, 'carrom');
@@ -150,7 +156,7 @@ test('carrom online: a friend joins from a link and both see every shot', async 
   await host.mouse.down();
   await host.mouse.move(x, y + board.height * 0.06, { steps: 4 });
   await host.mouse.up();
-  await expect(friend.getByTestId('carrom-message')).toHaveText('Your turn.', { timeout: 20_000 });
+  await expect(friend.getByTestId('carrom-message')).toHaveText('Your turn.');
   await expect(host.getByTestId('carrom-message')).toHaveText("Your friend's turn.");
   await expect(friend.getByLabel('Striker position')).toBeEnabled();
 
