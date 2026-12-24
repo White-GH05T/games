@@ -219,7 +219,8 @@ test('carrom online: a friend joins from a link and both see every shot', async 
   await host.mouse.down();
   await host.mouse.move(x, y + board.height * 0.06, { steps: 4 });
   await host.mouse.up();
-  await expect(friend.getByTestId('carrom-message')).toHaveText('Your turn.');
+  // The coins take their time to settle on a machine without a graphics card.
+  await expect(friend.getByTestId('carrom-message')).toHaveText('Your turn.', { timeout: 60_000 });
   await expect(host.getByTestId('carrom-message')).toHaveText("Your friend's turn.");
   await expect(friend.getByLabel('Striker position')).toBeEnabled();
 
