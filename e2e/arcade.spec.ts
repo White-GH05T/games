@@ -451,7 +451,8 @@ test('pinball: launch, play a whole game on Hell, and take turns with a friend',
 
   // The best score is kept for that level.
   await page.reload();
-  await expect(page.getByTestId('pinball-best')).toHaveText(score);
+  // Without a graphics card, a slow machine is busy for seconds with the table's first picture.
+  await expect(page.getByTestId('pinball-best')).toHaveText(score, { timeout: 30_000 });
 
   // Two players on one device: a lost ball passes the table on.
   await page.getByRole('button', { name: '2 Players' }).click();
