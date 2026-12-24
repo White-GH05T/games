@@ -13,6 +13,8 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
   timeout: 60_000,
+  // CI machines draw without a graphics card, so a game's first picture can take over 5 seconds.
+  expect: { timeout: 20_000 },
   use: {
     baseURL: 'http://localhost:4173',
     trace: 'off',
