@@ -9,7 +9,8 @@ export class ChessStage {
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
-    onTap: (sq: number) => void,
+    /** `again` marks the second half of a double tap on one square. */
+    onTap: (sq: number, again: boolean) => void,
   ) {
     this.engine = new Engine(canvas, true, { stencil: false, preserveDrawingBuffer: false }, false);
     this.engine.setHardwareScalingLevel(1 / Math.min(window.devicePixelRatio || 1, 2));

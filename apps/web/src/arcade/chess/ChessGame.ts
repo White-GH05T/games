@@ -64,7 +64,7 @@ export class ChessGame {
     canvas: HTMLCanvasElement,
     private readonly onHud: (hud: ChessHud) => void,
   ) {
-    this.stage = new ChessStage(canvas, (sq) => this.tap(sq));
+    this.stage = new ChessStage(canvas, (sq, again) => this.tap(sq, again));
     this.view = this.stage.view;
     this.opponent = this.save.opponent;
     this.level = this.save.level;
@@ -147,9 +147,11 @@ export class ChessGame {
   }
 
   /** A square was tapped on the board. */
-  tap(sq: number) {
+  tap(sq: number, again = false) {
     if (this.phase !== 'playing' || this.thinking || this.pendingPromo || !this.humanToMove())
       return;
+    // Double-tapping one piece picks it up; the second tap must not put it down again.
+    if (again && sq === this.selected) return;
     const piece = this.chess.board[sq]!;
     if (this.selected >= 0) {
       const m = this.chess.moves(this.selected).find((x) => x.to === sq);

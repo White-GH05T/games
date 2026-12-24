@@ -257,7 +257,7 @@ export class ChessScene {
 
   constructor(
     engine: Engine,
-    private readonly onTap: (sq: number) => void,
+    private readonly onTap: (sq: number, again: boolean) => void,
   ) {
     const scene = new Scene(engine);
     this.scene = scene;
@@ -360,8 +360,8 @@ export class ChessScene {
     const tapped = (x: number, y: number, when: number) => {
       const pick = scene.pick(x, y, (m) => m.metadata?.sq !== undefined);
       const sq = (pick?.pickedMesh?.metadata as { sq?: number } | undefined)?.sq;
-      // Double-tapping one piece picks it up; the second tap must not put it down again.
-      if (!repeated(sq, when) && sq !== undefined) this.onTap(sq);
+      const again = repeated(sq, when);
+      if (sq !== undefined) this.onTap(sq, again);
     };
     listenForTaps(engine.getRenderingCanvas()!, tapped, this.closed.signal);
     scene.onBeforeRenderObservable.add(() => this.update(engine.getDeltaTime() / 1000));

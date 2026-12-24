@@ -113,7 +113,7 @@ export class MadnessChessGame {
     canvas: HTMLCanvasElement,
     private readonly onHud: (hud: MadChessHud) => void,
   ) {
-    this.stage = new ChessStage(canvas, (sq) => this.tap(sq));
+    this.stage = new ChessStage(canvas, (sq, again) => this.tap(sq, again));
     this.view = this.stage.view;
     this.opponent = this.save.madOpponent;
     this.level = this.save.level;
@@ -240,10 +240,12 @@ export class MadnessChessGame {
     this.pendingPromo = null;
   }
 
-  tap(sq: number) {
+  tap(sq: number, again = false) {
     const { game } = this;
     if (!this.mine || this.pendingPromo || this.target >= 0) return;
     if (game.actor !== game.turn) return;
+    // Double-tapping one piece picks it up; the second tap must not put it down again.
+    if (again && sq === this.selected) return;
     this.message = '';
     if (this.tool) {
       this.message = game.problem(game.turn, this.toolAct(this.tool, sq, 1)) ?? '';

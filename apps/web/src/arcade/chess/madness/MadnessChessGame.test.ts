@@ -102,6 +102,21 @@ describe('Madness Chess against the computer', () => {
     t.game.dispose();
   });
 
+  it('keeps a piece picked up after a double tap', () => {
+    const t = open('easy', 'w');
+    t.game.split(SPLITS.balanced);
+    t.game.tap(sq('e2'));
+    t.game.tap(sq('e2'), true);
+    expect(t.hud.selected).toBe(sq('e2'));
+    // A slower second tap puts it down.
+    t.game.tap(sq('e2'));
+    expect(t.hud.selected).toBe(-1);
+    // Only the picked-up piece is protected: anywhere else a quick second tap counts.
+    t.game.tap(sq('d2'), true);
+    expect(t.hud.selected).toBe(sq('d2'));
+    t.game.dispose();
+  });
+
   it('takes only the answer it waits for from its worker, and thinks here if that breaks', () => {
     const asked: Question[] = [];
     let desk!: { onmessage(e: { data: Reply }): void; onerror(): void };
