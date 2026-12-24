@@ -707,7 +707,7 @@ export class ChessScene {
     cam.radius = radius;
     // Without room to the sides, look more from above: the board fills the picture, and the
     // near pieces don't cover the ones behind them.
-    if (!this.camTween) cam.beta = aspect < 1.1 ? 0.55 : 0.82;
+    cam.beta = aspect < 1.1 ? 0.55 : 0.82;
   }
 
   private finishAll() {

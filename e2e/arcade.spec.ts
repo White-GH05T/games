@@ -529,6 +529,43 @@ test('madness chess: two players split coins in secret, bribe, buy, break and ra
   await expect(page.getByRole('button', { name: 'Computer' })).toBeVisible();
 });
 
+test('madness chess: on a slow device, taps still count for what is under them', async ({
+  page,
+}) => {
+  // Two or three pictures a second, as on a weak phone. The camera is still turning, and the
+  // board hasn't heard of its new size yet, when the player taps.
+  await page.addInitScript(() => {
+    window.requestAnimationFrame = (draw) => window.setTimeout(() => draw(performance.now()), 400);
+    window.cancelAnimationFrame = (id) => window.clearTimeout(id);
+  });
+  await page.setViewportSize({ width: 480, height: 800 });
+  await page.goto('/#/chess-3d');
+  await page.getByRole('button', { name: 'Madness' }).click();
+  await page.getByRole('button', { name: 'White' }).click();
+  await page.getByTestId('chess-start').click();
+  await page.getByTestId('split-done').click();
+  await expect(page.getByTestId('chess-status')).toHaveText('Your move');
+
+  const canvas = page.getByLabel(/3D chess board/);
+  const { width } = (await canvas.boundingBox())!;
+  for (const [height, square, piece] of [
+    [240, 'g1', 'knight on g1'],
+    [460, 'd2', 'pawn on d2'],
+  ] as const) {
+    await canvas.evaluate(
+      (el: HTMLElement, { height, x, y }) => {
+        el.style.height = `${height}px`;
+        const box = el.getBoundingClientRect();
+        const at = { clientX: box.left + x, clientY: box.top + y, pointerId: 1 };
+        el.dispatchEvent(new PointerEvent('pointerdown', at));
+        el.dispatchEvent(new PointerEvent('pointerup', at));
+      },
+      { height, ...squareAt({ width, height }, square) },
+    );
+    await expect(page.getByTestId('madness-message')).toContainText(piece);
+  }
+});
+
 test('madness chess: against the computer', async ({ page }) => {
   await page.setViewportSize({ width: 480, height: 800 });
   await page.goto('/#/chess-3d');
@@ -545,23 +582,6 @@ test('madness chess: against the computer', async ({ page }) => {
   await expect(status).toHaveText('Your move');
   await expect(page.getByTestId('madness-storage')).toHaveText('70');
   await expect(page.getByTestId('chess-player-b')).toContainText('Easy');
-
-  // A tap counts for what is under it, even in the moment after the board changed its size.
-  const canvas = page.getByLabel(/3D chess board/);
-  const small = { width: (await canvas.boundingBox())!.width, height: 240 };
-  await canvas.evaluate(
-    (el: HTMLElement, { height, x, y }) => {
-      el.style.height = `${height}px`;
-      const box = el.getBoundingClientRect();
-      const at = { clientX: box.left + x, clientY: box.top + y, pointerId: 1 };
-      el.dispatchEvent(new PointerEvent('pointerdown', at));
-      el.dispatchEvent(new PointerEvent('pointerup', at));
-      el.style.height = '';
-    },
-    { height: small.height, ...squareAt(small, 'g1') },
-  );
-  await expect(page.getByTestId('madness-message')).toContainText('knight on g1');
-
   await clickSquare(page, 'e2');
   await clickSquare(page, 'e4', 'ground');
   await expect(log).toContainText('e4');

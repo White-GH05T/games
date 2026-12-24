@@ -457,7 +457,8 @@ export class MadnessChessGame implements OnlineBoard {
     if (fresh) {
       this.peeking = false;
       this.message = '';
-      this.view.face(view.me);
+      // At once: the player is still splitting coins, or has just come back to the game.
+      this.view.face(view.me, false);
     } else if (latest) this.report(latest, was);
     else if (asked) this.message = '';
     this.follow();
