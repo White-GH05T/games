@@ -118,6 +118,15 @@ export interface MadView {
   log: MadEvent[];
 }
 
+/** What the room server tells one player about an online game. */
+export interface MadTable {
+  /** Names this game, so a rematch isn't taken for more of the last one. */
+  id: string;
+  view: MadView;
+  /** Who has asked for a rematch. */
+  again: { mine: boolean; theirs: boolean };
+}
+
 export const other = (c: Color): Color => (c === 'w' ? 'b' : 'w');
 const signOf = (c: Color) => (c === 'w' ? 1 : -1);
 
@@ -128,6 +137,36 @@ export function homeSquare(color: Color, i: number): number {
 
 const amount = (n: number) => Number.isInteger(n) && n > 0;
 const square = (n: number) => Number.isInteger(n) && n >= 0 && n < 64;
+
+/** Reads an action sent by a browser, or null if it isn't one. The rules may still refuse it. */
+export function readAct(d: unknown): MadAct | null {
+  if (typeof d !== 'object' || d === null) return null;
+  const { a, coins, from, to, promo, rage, sq, yes } = d as Record<string, unknown>;
+  const whole = (v: unknown): v is number => Number.isSafeInteger(v);
+  const onBoard = (v: unknown): v is number => whole(v) && square(v);
+  switch (a) {
+    case 'split':
+      return Array.isArray(coins) && coins.length === SPLIT_SIZE && coins.every(whole)
+        ? { a, coins: [...coins] }
+        : null;
+    case 'move':
+      return onBoard(from) && onBoard(to)
+        ? { a, from, to, promo: whole(promo) ? promo : 0, rage: rage === true }
+        : null;
+    case 'donate':
+    case 'bribe':
+    case 'offer':
+      return onBoard(sq) && whole(coins) ? { a, sq, coins } : null;
+    case 'break':
+      return onBoard(sq) ? { a, sq } : null;
+    case 'answer':
+      return typeof yes === 'boolean' ? { a, yes } : null;
+    case 'resign':
+      return { a };
+    default:
+      return null;
+  }
+}
 
 /** Why a split is not allowed, or null if it is. */
 export function splitProblem(coins: readonly number[]): string | null {
@@ -235,6 +274,36 @@ export class MadnessChess {
     }
     game.phase = 'playing';
     game.judge();
+    return game;
+  }
+
+  /**
+   * The game as far as one player knows it. The other player's coins are missing, so this can
+   * tell what `view.me` may do and what most of it leads to, but not whether a bribe works or
+   * what a captured piece was worth. For that, ask whoever has the real game.
+   */
+  static known(view: MadView): MadnessChess {
+    const game = new MadnessChess(view.fen);
+    for (let sq = 0; sq < 64; sq++) {
+      game.worth[sq] = view.worth[sq] ?? 0;
+      game.moved[sq] = view.moved[sq]!;
+      game.turned[sq] = view.turned[sq]!;
+    }
+    for (const c of ['w', 'b'] as const)
+      Object.assign(game.purses[c], {
+        ready: view.ready[c],
+        rage: view.rage[c],
+        breaks: view.breaks[c],
+      });
+    Object.assign(game.purses[view.me], { storage: view.storage, gain: view.gain });
+    game.phase = view.phase;
+    game.donated = view.donated;
+    game.offered = view.offered;
+    game.raging = view.raging;
+    game.offer = view.offer;
+    game.resigned = view.resigned && view.winner ? other(view.winner) : null;
+    game.status = view.status;
+    game.log.push(...view.log);
     return game;
   }
 

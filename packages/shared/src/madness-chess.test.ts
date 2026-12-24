@@ -5,9 +5,11 @@ import {
   homeSquare,
   MadnessChess,
   other,
+  readAct,
   splitProblem,
   type MadAct,
   type MadEvent,
+  type MadView,
 } from './madness-chess';
 
 /** 10 coins on every piece: 150 on the board, 100 in storage. */
@@ -563,59 +565,133 @@ describe('what each player may know', () => {
   });
 });
 
+describe('reading what a browser asks for', () => {
+  it('takes the actions there are, and nothing extra', () => {
+    const acts: MadAct[] = [
+      { a: 'split', coins: EVEN },
+      { a: 'move', from: 12, to: 28, promo: 0, rage: false },
+      { a: 'move', from: 52, to: 60, promo: 4, rage: true },
+      { a: 'bribe', sq: 3, coins: 40 },
+      { a: 'offer', sq: 63, coins: 1 },
+      { a: 'donate', sq: 0, coins: 7 },
+      { a: 'break', sq: 36 },
+      { a: 'answer', yes: false },
+      { a: 'resign' },
+    ];
+    for (const act of acts) expect(readAct({ ...act, extra: 'x' })).toEqual(act);
+    expect(readAct({ a: 'move', from: 12, to: 28 })).toEqual(acts[1]);
+  });
+
+  it('turns down everything else', () => {
+    for (const junk of [
+      null,
+      7,
+      'resign',
+      [],
+      {},
+      { a: 'win' },
+      { a: 'split' },
+      { a: 'split', coins: EVEN.slice(1) },
+      { a: 'split', coins: EVEN.map(String) },
+      { a: 'move', to: 28 },
+      { a: 'move', from: 12, to: 64 },
+      { a: 'move', from: -1, to: 28 },
+      { a: 'bribe', sq: 3 },
+      { a: 'bribe', sq: 3.5, coins: 4 },
+      { a: 'offer', sq: 3, coins: '9' },
+      { a: 'donate', sq: 3, coins: NaN },
+      { a: 'break', sq: '3' },
+      { a: 'answer', yes: 1 },
+    ])
+      expect(readAct(junk), JSON.stringify(junk)).toBeNull();
+  });
+});
+
 describe('random games', () => {
-  /** A tiny repeatable random generator. */
-  const random = (seed: number) => () => {
-    seed = (seed * 48271) % 2147483647;
-    return seed / 2147483647;
-  };
+  /**
+   * Plays a game of random actions, about half of them refused. The same seed always gives the
+   * same game. `check` sees each action before it is played.
+   */
+  function randomGame(
+    seed: number,
+    check: (game: MadnessChess, by: Color, act: MadAct) => (e: MadEvent | null) => void,
+  ) {
+    const rnd = () => {
+      seed = (seed * 48271) % 2147483647;
+      return seed / 2147483647;
+    };
+    const pick = <T>(list: readonly T[]) => list[Math.floor(rnd() * list.length)]!;
+    const game = started();
+    for (let step = 0; step < 160 && game.phase === 'playing'; step++) {
+      const by = game.actor;
+      const at = Math.floor(rnd() * 64);
+      const price = 1 + Math.floor(rnd() * 25);
+      const tries: MadAct[] = [
+        { a: 'bribe', sq: at, coins: price },
+        { a: 'offer', sq: at, coins: price },
+        { a: 'donate', sq: at, coins: price },
+        { a: 'break', sq: at },
+        { a: 'answer', yes: rnd() < 0.5 },
+      ];
+      const moves = game.moves(undefined, false);
+      const rages = game.moves(undefined, true);
+      const m = rages.length && rnd() < 0.5 ? pick(rages) : moves.length ? pick(moves) : null;
+      if (m) {
+        const act = { a: 'move' as const, from: m.from, to: m.to, promo: m.promo || QUEEN };
+        tries.push(rages.includes(m) ? { ...act, rage: true } : act);
+      }
+      const act = pick(tries);
+      const after = check(game, by, act);
+      after(game.act(by, act));
+    }
+  }
 
   it('never lose or invent coins, and always leave a playable position', () => {
     for (let seed = 1; seed <= 40; seed++) {
-      const rnd = random(seed);
-      const pick = <T>(list: readonly T[]) => list[Math.floor(rnd() * list.length)]!;
-      const game = started();
-      let coins = total(game);
+      let coins = 500;
       const seen = new Set<MadEvent['t']>();
-      for (let step = 0; step < 160 && game.phase === 'playing'; step++) {
-        const by: Color = game.actor;
+      randomGame(seed, (game, by, act) => {
         const purse = game.view(by).storage;
-        const at = Math.floor(rnd() * 64);
-        const price = 1 + Math.floor(rnd() * 25);
-        const tries: MadAct[] = [
-          { a: 'bribe', sq: at, coins: price },
-          { a: 'offer', sq: at, coins: price },
-          { a: 'donate', sq: at, coins: price },
-          { a: 'break', sq: at },
-          { a: 'answer', yes: rnd() < 0.5 },
-        ];
-        const moves = game.moves(undefined, false);
-        const rages = game.moves(undefined, true);
-        const m = rages.length && rnd() < 0.5 ? pick(rages) : moves.length ? pick(moves) : null;
-        if (m) {
-          const act = { a: 'move' as const, from: m.from, to: m.to, promo: m.promo || QUEEN };
-          tries.push(rages.includes(m) ? { ...act, rage: true } : act);
-        }
-        const act = pick(tries);
         const allowed = game.problem(by, act) === null;
-        const e = game.act(by, act);
-        expect(e !== null).toBe(allowed);
-        if (!e) continue;
-        seen.add(e.t);
-        if (e.t === 'bribe') coins -= purse - game.view(by).storage;
-        if (e.t === 'break') coins -= 20;
-        expect(total(game)).toBe(coins);
-        const { board, worth, moved } = game.view('w');
-        // Both kings stay, and the player who has just acted is never left in check.
-        expect(game.chess.kingSquare(1)).toBeGreaterThanOrEqual(0);
-        expect(game.chess.kingSquare(-1)).toBeGreaterThanOrEqual(0);
-        if (game.turn !== by) expect(game.chess.inCheck(by === 'w' ? 1 : -1)).toBe(false);
-        board.forEach((p, i) => {
-          if (p === 0 || p === BROKEN) expect([worth[i], moved[i]]).toEqual([null, 0]);
-        });
-        expect(game.view(other(by)).storage).toBeGreaterThanOrEqual(0);
-      }
+        return (e) => {
+          expect(e !== null).toBe(allowed);
+          if (!e) return;
+          seen.add(e.t);
+          if (e.t === 'bribe') coins -= purse - game.view(by).storage;
+          if (e.t === 'break') coins -= 20;
+          expect(total(game)).toBe(coins);
+          const { board, worth, moved } = game.view('w');
+          // Both kings stay, and the player who has just acted is never left in check.
+          expect(game.chess.kingSquare(1)).toBeGreaterThanOrEqual(0);
+          expect(game.chess.kingSquare(-1)).toBeGreaterThanOrEqual(0);
+          if (game.turn !== by) expect(game.chess.inCheck(by === 'w' ? 1 : -1)).toBe(false);
+          board.forEach((p, i) => {
+            if (p === 0 || p === BROKEN) expect([worth[i], moved[i]]).toEqual([null, 0]);
+          });
+          expect(game.view(other(by)).storage).toBeGreaterThanOrEqual(0);
+        };
+      });
       if (seed === 1) expect(seen.size).toBeGreaterThan(3);
     }
+  });
+
+  it('can be played from only what one player is told', () => {
+    for (let seed = 1; seed <= 12; seed++)
+      randomGame(seed, (game, by, act) => {
+        // Sent as text, as the server does.
+        const known = MadnessChess.known(JSON.parse(JSON.stringify(game.view(by))) as MadView);
+        expect(known.view(by)).toEqual(game.view(by));
+        expect(known.problem(by, act)).toBe(game.problem(by, act));
+        if (act.a === 'bribe') return () => undefined;
+        const expected = known.act(by, act);
+        return (e) => {
+          expect(expected).toEqual(e);
+          const real = game.view(by);
+          const { storage, gain, ...rest } = known.view(by);
+          // Only what a captured piece was worth, and a repeated position, are news.
+          if (e?.t !== 'move' || !e.move.captured) expect(real).toMatchObject({ storage, gain });
+          if (real.status !== 'repetition') expect(real).toMatchObject(rest);
+        };
+      });
   });
 });

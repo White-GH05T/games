@@ -36,13 +36,16 @@ export const BY_COLOR: Cast = {
   goesOn: (c) => ` ${sideName(c)} still has a turn.`,
 };
 
-/** One person against the computer. */
-export const against = (human: Color): Cast => ({
-  name: (c) => (c === human ? 'You' : 'The computer'),
-  to: (c) => (c === human ? 'you' : 'the computer'),
-  of: (c) => (c === human ? 'your' : "the computer's"),
-  // The computer goes on by itself, so nobody needs telling.
-  goesOn: (c) => (c === human ? ' You still have a turn.' : ''),
+/** One person against the computer, or against the friend with this name. */
+export const against = (human: Color, friend?: string): Cast => ({
+  name: (c) => (c === human ? 'You' : (friend ?? 'The computer')),
+  to: (c) => (c === human ? 'you' : (friend ?? 'the computer')),
+  of: (c) => (c === human ? 'your' : `${friend ?? 'the computer'}'s`),
+  goesOn: (c) => {
+    if (c === human) return ' You still have a turn.';
+    // The computer goes on by itself, so nobody needs telling.
+    return friend ? ` ${friend} still has a turn.` : '';
+  },
 });
 
 /** Tells what just happened; plain moves speak for themselves. */

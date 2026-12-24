@@ -14,6 +14,7 @@ import {
   ROOM_SEATS,
   type ServerMessage,
 } from '@frontier/shared/rooms';
+import { MadnessReferee, newMadness, type MadnessRecord } from './madness';
 
 /** One player's connection, as far as the room is concerned. */
 export interface Connection {
@@ -42,6 +43,8 @@ export interface OpenRoom {
   turn?: number;
   /** The last chat line from before each player came, which they don't get to see. */
   before?: PerSeat<number>;
+  /** The game of Madness Chess being played here. */
+  madness?: MadnessRecord;
 }
 
 /** Entries kept since the last reset. A chess game is a few hundred at most. */
@@ -52,9 +55,11 @@ export const MAX_CHAT = 50;
 /**
  * The rules of a room, independent of where it runs. It seats the player whose code it is and
  * as many friends as the game has room for, numbers their actions in one shared order, and
- * replays what was missed to whoever comes back.
+ * replays what was missed to whoever comes back. Madness Chess goes to a referee instead.
  */
 export class RoomCore {
+  private madness: MadnessReferee | null = null;
+
   constructor(
     public room: OpenRoom | null,
     private readonly newId: () => string,
@@ -129,6 +134,10 @@ export class RoomCore {
       }
     c.seat = seat;
     r.players[seat] = player;
+    // The game begins when the friend sits down; whose room it is plays White.
+    const begins = r.game === 'madness-chess' && !r.madness && !this.alone;
+    if (begins) r.madness = newMadness(this.newId(), 0);
+    const { referee } = this;
     const have = m.room === r.id && Number.isInteger(m.have) ? m.have! : 0;
     c.send({
       t: 'welcome',
@@ -141,8 +150,38 @@ export class RoomCore {
       next: r.next,
       k: r.k[seat]!,
       chat: r.chat.filter((l) => l.at > (r.before?.[seat] ?? 0)),
+      ...(referee ? { state: referee.state(seat) } : {}),
     });
     this.announce(c);
+    if (begins) for (const to of this.connections()) if (to !== c) this.tell(to);
+  }
+
+  private get referee(): MadnessReferee | null {
+    const record = this.room?.madness;
+    if (!record) return null;
+    if (this.madness?.record !== record) this.madness = new MadnessReferee(record);
+    return this.madness;
+  }
+
+  /** Tells a player how the game stands, as far as they may know. */
+  private tell(c: Connection) {
+    const { referee, room } = this;
+    if (referee && room && c.seat !== null)
+      c.send({ t: 'state', k: room.k[c.seat]!, d: referee.state(c.seat) });
+  }
+
+  /** Puts what a player asks for to the referee. */
+  private ask(c: Connection, referee: MadnessReferee, seat: Seat, d: unknown) {
+    const r = this.room!;
+    const seen = (s: Seat) => JSON.stringify(this.referee!.state(s));
+    const before = r.players.map((_, s) => seen(s));
+    referee.act(seat, d);
+    // Colours swap for the rematch.
+    if (referee.rematch) r.madness = newMadness(this.newId(), 1 - referee.record.white);
+    // Whoever asked always gets an answer. The other player hears nothing if nothing changed
+    // for them: even that would give a donation away.
+    for (const to of this.connections())
+      if (to === c || (to.seat !== null && seen(to.seat) !== before[to.seat])) this.tell(to);
   }
 
   act(c: Connection, m: Extract<ClientMessage, { t: 'act' }>) {
@@ -150,6 +189,12 @@ export class RoomCore {
     const seat = c.seat;
     if (!r || seat === null || this.alone) return;
     if (!Number.isInteger(m.k) || m.k <= r.k[seat]!) return; // Already recorded.
+    const { referee } = this;
+    if (referee) {
+      r.k[seat] = m.k;
+      this.ask(c, referee, seat, m.d);
+      return;
+    }
     if (!m.reset && r.log.length >= MAX_LOG) return;
     if (Number.isInteger(m.turn)) {
       if (m.turn! <= (r.turn ?? -1)) {
@@ -206,6 +251,7 @@ export class RoomCore {
       r.chat = [];
       delete r.turn;
       delete r.before;
+      delete r.madness;
     }
     this.announce(c);
   }

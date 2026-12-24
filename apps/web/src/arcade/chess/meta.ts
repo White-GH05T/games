@@ -2,7 +2,7 @@ import { LEVEL_INFO, LEVELS, type Level } from './ai';
 
 export type Opponent = 'cpu' | 'local' | 'online';
 /** Madness Chess: who plays the other side. */
-export type MadOpponent = 'cpu' | 'local';
+export type MadOpponent = 'cpu' | 'local' | 'online';
 export type SidePick = 'w' | 'b' | 'random';
 
 export interface Record3 {
@@ -67,7 +67,7 @@ export function loadSave(storage: Storage | null = store()): ChessSave {
     if (typeof d.rotate === 'boolean') save.rotate = d.rotate;
     save.crowns = count(d.crowns);
     save.record = readRecord(d.record);
-    if (d.madOpponent === 'local') save.madOpponent = 'local';
+    if (d.madOpponent === 'local' || d.madOpponent === 'online') save.madOpponent = d.madOpponent;
     save.madRecord = readRecord(d.madRecord);
   } catch {
     return emptySave();

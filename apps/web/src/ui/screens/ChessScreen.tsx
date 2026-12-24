@@ -23,6 +23,7 @@ import { avatarOf, useProfile } from '../../online/profile';
 import { headedForRoom, onlineAvailable, useRoom } from '../../online/roomStore';
 import { useApp } from '../../state/appStore';
 import { MadnessChess } from '../chess/MadnessChess';
+import { Rematch, type Votes } from '../chess/Rematch';
 import {
   Button,
   colorName,
@@ -232,36 +233,6 @@ function MoveList({ moves }: { moves: string[] }) {
         </li>
       ))}
     </ol>
-  );
-}
-
-interface Votes {
-  mine: boolean;
-  theirs: boolean;
-}
-
-/** Rematch for an online game: it starts once both players have asked for it. */
-function Rematch({ votes, onAgain }: { votes: Votes; onAgain: () => void }) {
-  const playing = useRoom((s) => s.phase === 'playing');
-  const friend = useFriend();
-  return (
-    <>
-      <p className="w-full text-sm font-bold text-white/80" role="status">
-        {!playing
-          ? `${friend.name} left the game.`
-          : votes.mine
-            ? `Waiting for ${friend.name}…`
-            : votes.theirs
-              ? `${friend.name} wants a rematch!`
-              : 'Colours swap in a rematch.'}
-      </p>
-      {playing ? (
-        <Button onClick={onAgain} testId="chess-again" disabled={votes.mine} autoFocus>
-          <RotateCcw className="h-5 w-5" aria-hidden="true" />
-          Rematch
-        </Button>
-      ) : null}
-    </>
   );
 }
 
@@ -496,15 +467,18 @@ const MADNESS_KEY = 'chess.madness.on';
 export default function ChessScreen() {
   const [madness, setMadness] = useState(() => {
     try {
-      // A friend's invitation is always to normal chess.
+      // A friend's invitation goes to the game they have open.
+      if (headedForRoom('madness-chess')) return true;
       return !headedForRoom('chess') && localStorage.getItem(MADNESS_KEY) === '1';
     } catch {
       return false;
     }
   });
+  // Joining a friend from here can lead from one kind of chess to the other.
   const bound = useRoom((s) => s.bound);
   useEffect(() => {
-    if (headedForRoom('chess')) setMadness(false);
+    if (headedForRoom('madness-chess')) setMadness(true);
+    else if (headedForRoom('chess')) setMadness(false);
   }, [bound]);
   const pick = (on: boolean) => {
     setMadness(on);

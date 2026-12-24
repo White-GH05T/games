@@ -27,6 +27,8 @@ export interface RoomPlay {
   people?(players: PerSeat<RoomPlayer | null>, here: PerSeat<boolean>): void;
   entry(entry: RoomEntry, replay: boolean): void;
   live?(d: unknown): void;
+  /** In a game the server plays itself: how it stands now. */
+  state?(d: unknown): void;
   /** The friend left or the room closed. */
   end(): void;
 }
@@ -187,6 +189,7 @@ export const useRoom = create<RoomStore>()((set, get) => {
           }
         },
         live: (d) => get().play?.live?.(d),
+        state: (d) => get().play?.state?.(d),
         chat: (chat, sending) => set({ chat, sending }),
         link: (up) => set({ up }),
         end: (why) => {

@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
+import { clickSquare } from './board';
 
 test('home page lists every game in the "My games" panel', async ({ page }) => {
   await page.goto('/');
@@ -407,31 +408,6 @@ test('chess 3d: the computer opens as white, and resigning ends the game', async
   await expect(page.getByTestId('chess-status')).toHaveText('White (Player 1) to move');
   await expect(page.getByTestId('chess-player-b')).toContainText('Player 2');
 });
-
-/**
- * Clicks a square of the 3D chess board as white sees it. Pieces are clicked halfway up, clear of
- * those in front of them; empty squares on the ground, or the click may land on the next one.
- */
-async function clickSquare(page: Page, square: string, on: 'piece' | 'ground' = 'piece') {
-  const box = (await page.getByLabel(/3D chess board/).boundingBox())!;
-  const aspect = box.width / box.height;
-  // The board's camera (see `fit` in the chess scene).
-  const half = Math.tan(0.8 / 2);
-  const away = Math.max(12.5, 5.6 / (half * Math.max(0.3, aspect)));
-  const tilt = aspect < 1.1 ? 0.55 : 0.82;
-  const [x, y, z] = [
-    square.charCodeAt(0) - 97 - 3.5,
-    (on === 'piece' ? 0.5 : 0.2) - away * Math.cos(tilt),
-    Number(square[1]) - 4.5 + away * Math.sin(tilt),
-  ];
-  const depth = -y * Math.cos(tilt) + z * Math.sin(tilt);
-  const right = x / (depth * half * aspect);
-  const up = (y * Math.sin(tilt) + z * Math.cos(tilt)) / (depth * half);
-  await page.mouse.click(
-    box.x + ((right + 1) / 2) * box.width,
-    box.y + ((1 - up) / 2) * box.height,
-  );
-}
 
 test('madness chess: two players split coins in secret, bribe, buy, break and rage', async ({
   page,

@@ -6,7 +6,8 @@ import { useApp } from '../../state/appStore';
 import { games } from '../screens/games';
 
 /** The page a room's game is played on. */
-const pageOf = (game: RoomGame) => (game === 'madness' ? 'carrom' : game);
+const pageOf = (game: RoomGame) =>
+  game === 'madness' ? 'carrom' : game === 'madness-chess' ? 'chess' : game;
 
 /**
  * Finds the game a friend's code leads to and goes there, whichever game it is. `here` is the

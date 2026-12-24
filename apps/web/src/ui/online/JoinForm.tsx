@@ -41,7 +41,7 @@ export function JoinForm({
           spellCheck={false}
           maxLength={16}
           enterKeyHint="go"
-          className="min-w-0 flex-1 rounded-xl border-2 border-white/15 bg-black/40 px-3 py-2 text-base font-bold tracking-wider text-white outline-none placeholder:text-white/25 focus:border-white/50"
+          className="w-0 flex-1 rounded-xl border-2 border-white/15 bg-black/40 px-3 py-2 text-base font-bold tracking-wider text-white outline-none placeholder:text-white/25 focus:border-white/50"
         />
         <button
           type="submit"
