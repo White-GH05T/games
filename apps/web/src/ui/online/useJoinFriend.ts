@@ -3,6 +3,7 @@ import { readCode, type RoomGame } from '@frontier/shared/rooms';
 import { useProfile } from '../../online/profile';
 import { findRoom, joinOnArrival, useRoom } from '../../online/roomStore';
 import { useApp } from '../../state/appStore';
+import { games } from '../screens/games';
 
 /**
  * Finds the game a friend's code leads to and goes there, whichever game it is. `here` is the
@@ -25,6 +26,8 @@ export function useJoinFriend(here?: RoomGame) {
     setProblem(null);
     setBusy(true);
     const room = await findRoom(code);
+    // Fetched while the button still says so, the game then opens at once.
+    if (room.open && room.game !== here) await games[room.game].load().catch(() => {});
     setBusy(false);
     if (!room.open) {
       setProblem(
