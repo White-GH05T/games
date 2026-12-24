@@ -8,4 +8,5 @@ export const games = {
   sticky: onDemand(() => import('./StickyScreen')),
   nova: onDemand(() => import('./NovaScreen')),
   chess: onDemand(() => import('./ChessScreen')),
+  pinball: onDemand(() => import('./PinballScreen')),
 };

@@ -614,3 +614,17 @@
     animation: none;
   }
 }
+
+/* Thunder Pinball: a jackpot lights up its line. Only the words glow; nothing moves. */
+.pinball-big {
+  animation: pinball-big 0.7s ease-out;
+}
+@keyframes pinball-big {
+  from {
+    color: #ffffff;
+    text-shadow: 0 0 18px rgb(200 244 60 / 0.95);
+  }
+  to {
+    text-shadow: 0 0 0 rgb(200 244 60 / 0);
+  }
+}

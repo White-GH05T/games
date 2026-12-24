@@ -7,7 +7,7 @@
  * puts their actions in one agreed order and replays them to whoever reconnects.
  */
 
-export const ROOM_GAMES = ['chess', 'carrom'] as const;
+export const ROOM_GAMES = ['chess', 'carrom', 'pinball'] as const;
 export type RoomGame = (typeof ROOM_GAMES)[number];
 
 /** 0 is the player whose room it is, 1 the friend who joined. */

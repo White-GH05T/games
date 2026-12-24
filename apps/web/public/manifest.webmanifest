@@ -1,7 +1,7 @@
 {
   "name": "Aruran Games",
   "short_name": "Games",
-  "description": "Carrom, Hole It, Sticky Fight, Nova Strike and Frontier, playable offline.",
+  "description": "Carrom, Hole It, Sticky Fight, Nova Strike, Chess 3D, Thunder Pinball and Frontier, playable offline.",
   "id": "/",
   "start_url": "/",
   "scope": "/",
@@ -41,6 +41,11 @@
     {
       "name": "Nova Strike",
       "url": "/#/nova-strike",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Thunder Pinball",
+      "url": "/#/pinball",
       "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
     }
   ]

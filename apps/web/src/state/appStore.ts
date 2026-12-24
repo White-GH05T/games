@@ -13,7 +13,8 @@ export type Screen =
   | 'holeIt'
   | 'sticky'
   | 'nova'
-  | 'chess';
+  | 'chess'
+  | 'pinball';
 export type HostKind = 'local' | 'server';
 
 export interface GameLaunchConfig {
@@ -56,6 +57,7 @@ export const SCREEN_PATHS: Record<Screen, string> = {
   sticky: 'sticky-fight',
   nova: 'nova-strike',
   chess: 'chess-3d',
+  pinball: 'pinball',
 };
 
 export function inviteFromHash(hash: string): string | null {

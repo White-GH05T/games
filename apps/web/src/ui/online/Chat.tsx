@@ -7,6 +7,7 @@ import { useFriend } from './Presence';
 const QUICK: Record<RoomGame, readonly string[]> = {
   chess: ['Hi!', 'Good move!', 'One moment', 'Good game!'],
   carrom: ['Hi!', 'Nice shot!', 'One moment', 'Good game!'],
+  pinball: ['Hi!', 'Great score!', 'So close!', 'Good game!'],
 };
 /** How long a new message stays on show when the chat is closed. */
 const PEEK_MS = 5000;

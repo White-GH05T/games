@@ -11,6 +11,7 @@ test('home page lists every game in the "My games" panel', async ({ page }) => {
     'Sticky Fight',
     'Nova Strike',
     'Chess 3D',
+    'Thunder Pinball',
   ]) {
     await expect(panel.getByRole('heading', { name: title })).toBeVisible();
   }
@@ -312,6 +313,62 @@ test('chess 3d: the computer opens as white, and resigning ends the game', async
   await expect(page.getByTestId('chess-player-b')).toContainText('Player 2');
 });
 
+test('pinball: launch, play a whole game on Hell, and take turns with a friend', async ({
+  page,
+}) => {
+  // The table is drawn without a graphics card here, so the balls roll in slow motion.
+  test.slow();
+  await page.setViewportSize({ width: 360, height: 480 });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Play Thunder Pinball' }).click();
+  await expect(page).toHaveURL(/#\/pinball$/);
+  const table = page.getByLabel(/Pinball table/);
+  const waiting = page.locator('canvas[data-waiting="true"]');
+  const message = page.getByTestId('pinball-message');
+  const launch = async () => {
+    await expect(waiting).toBeVisible({ timeout: 60_000 });
+    const box = (await table.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(700);
+    await page.mouse.up();
+    await expect(waiting).toHaveCount(0);
+  };
+
+  await page.getByRole('button', { name: 'Hell level, points times 5' }).click();
+  await page.getByTestId('pinball-start').click();
+  await expect(message).toHaveText(/Hold to pull the plunger/);
+  await launch();
+  await expect(message).toContainText('Ball lost', { timeout: 60_000 });
+  await launch();
+  await expect(message).toContainText('Ball lost', { timeout: 60_000 });
+  // The last one with the keyboard.
+  await expect(waiting).toBeVisible({ timeout: 60_000 });
+  await page.keyboard.down('Space');
+  await page.waitForTimeout(700);
+  await page.keyboard.up('Space');
+  await expect(waiting).toHaveCount(0);
+  await expect(page.getByTestId('pinball-result')).toHaveText('New best score!', {
+    timeout: 60_000,
+  });
+  const score = (await page.getByTestId('pinball-score').textContent())!;
+  expect(Number(score.replaceAll(',', ''))).toBeGreaterThan(0);
+
+  // The best score is kept for that level.
+  await page.reload();
+  await expect(page.getByTestId('pinball-best')).toHaveText(score);
+
+  // Two players on one device: a lost ball passes the table on.
+  await page.getByRole('button', { name: '2 Players' }).click();
+  await page.getByTestId('pinball-start').click();
+  await expect(message).toContainText('Player 1 starts.');
+  await launch();
+  await expect(message).toContainText('Player 2, your ball.', { timeout: 60_000 });
+  await expect(page.getByTestId('pinball-score-2')).toHaveText('0');
+  await page.getByRole('button', { name: 'Back to games' }).click();
+  await expect(page.getByTestId('games-panel')).toBeVisible();
+});
+
 test("each game has its own page, and the browser's Back button returns to the games list", async ({
   page,
 }) => {
@@ -322,6 +379,7 @@ test("each game has its own page, and the browser's Back button returns to the g
     ['Sticky Fight', 'sticky-fight'],
     ['Nova Strike', 'nova-strike'],
     ['Chess 3D', 'chess-3d'],
+    ['Thunder Pinball', 'pinball'],
   ] as const) {
     await page.getByRole('button', { name: `Play ${title}` }).click();
     await expect(page).toHaveURL(new RegExp(`#/${path}$`));

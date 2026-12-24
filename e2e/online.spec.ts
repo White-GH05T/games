@@ -80,7 +80,7 @@ async function signUp(page: Page, name: string, picture: string, button = 'Creat
 }
 
 /** Opens a game for a friend and returns the code to join it with. */
-async function openGame(page: Page, game: 'chess-3d' | 'carrom') {
+async function openGame(page: Page, game: 'chess-3d' | 'carrom' | 'pinball') {
   await page.goto(`/#/${game}`);
   await page.getByRole('button', { name: 'Online' }).click();
   await page.getByTestId('online-host').click();
@@ -250,6 +250,56 @@ test('carrom online: a friend joins from a link and both see every shot', async 
     /Thanks, your turn$/,
     /One moment$/,
   ]);
+  await host.context().close();
+  await friend.context().close();
+});
+
+test('pinball online: both play at once, see each other live, and survive a reload', async ({
+  browser,
+}) => {
+  test.slow();
+  const host = await visitor(browser);
+  await host.setViewportSize({ width: 640, height: 400 });
+  await signUp(host, 'Arun', '🦁');
+  const code = await openGame(host, 'pinball');
+  const friend = await visitor(browser, `/#/join/${code}`, true);
+  await friend.setViewportSize({ width: 360, height: 480 });
+  await signUp(friend, 'Bala', '🐯', 'Join the game');
+  await expect(friend.getByTestId('pinball-friend-table')).toBeVisible();
+  await expect(host.getByTestId('pinball-friend-table')).toBeVisible();
+  await expect(host.getByTestId('pinball-screen')).toContainText('Bala');
+  await expect(friend.getByTestId('pinball-screen')).toContainText('Arun');
+
+  // The host loses a ball without touching a flipper; the friend sees the score grow.
+  const map = friend.getByTestId('pinball-friend-table');
+  const before = await map.screenshot();
+  await host.keyboard.down('Space');
+  await host.waitForTimeout(800);
+  await host.keyboard.up('Space');
+  await expect(host.locator('canvas[data-waiting="true"]')).toHaveCount(0);
+  await expect.poll(async () => (await map.screenshot()).equals(before)).toBe(false);
+  await expect(host.getByTestId('pinball-message')).toContainText('Ball lost', {
+    timeout: 100_000,
+  });
+  const score = (await host.getByTestId('pinball-score').textContent())!;
+  await expect(friend.getByTestId('pinball-score-2')).toHaveText(score);
+  await expect(friend.getByRole('img', { name: '2 of 3 balls left' })).toBeVisible();
+  await expect(friend.getByTestId('pinball-score')).toHaveText('0');
+
+  // A refreshed page is back in the same game, on the next ball.
+  await host.reload();
+  await expect(host.getByTestId('pinball-score')).toHaveText(score);
+  await expect(host.getByRole('img', { name: '2 of 3 balls left' })).toBeVisible();
+
+  await friend.getByRole('button', { name: 'Chat' }).click();
+  await friend.getByRole('button', { name: 'Great score!' }).click();
+  await expect(host.getByTestId('chat-peek')).toContainText('Great score!');
+
+  // Leaving asks first, then tells the friend.
+  await host.getByRole('button', { name: 'Back to games' }).click();
+  await host.getByRole('button', { name: 'Leave', exact: true }).click();
+  await expect(host.getByTestId('games-panel')).toBeVisible();
+  await expect(friend.getByTestId('online-notice')).toHaveText('Your friend closed the game.');
   await host.context().close();
   await friend.context().close();
 });

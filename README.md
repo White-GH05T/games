@@ -34,6 +34,11 @@ The home page's **My games** panel lists every game in this collection. Besides 
 
 - **Chess 3D** — against the computer at four levels, a friend on the same device, or a
   friend online. Tap a piece, then a glowing square.
+- **Thunder Pinball** — a 3D table with four levels, from a slow one with a long ball saver to
+  Hell, which pays five times the points. Spell STORM and hit the eye for multiball. Play
+  solo, take turns with a friend on one device, or race a friend online while watching their
+  table live. Hold to pull the plunger and let go; then the left and right halves of the
+  screen (or ← and →) work the flippers.
 
 The home page lists the games; Frontier's own menu (new game, continue, load, settings)
 opens from its card at `#/frontier-menu`.
@@ -43,12 +48,12 @@ by `apps/web/pwa.ts` that keeps every game on the device, so the installed app o
 screen and plays offline. Each deploy gets a fresh cache.
 
 All of them run in the browser (`apps/web/src/arcade`). Every game has its own address
-(`#/carrom`, `#/hole-it`, `#/sticky-fight`, `#/nova-strike`, `#/chess-3d`), so the browser's
-Back button returns to the games list.
+(`#/carrom`, `#/hole-it`, `#/sticky-fight`, `#/nova-strike`, `#/chess-3d`,
+`#/pinball`), so the browser's Back button returns to the games list.
 
 ### Playing online
 
-Chess and Carrom can be played between two devices. The home page asks once for a name and
+Chess, Carrom and Thunder Pinball can be played between two devices. The home page asks once for a name and
 an emoji picture (both can be changed later) and makes the player's own code, such as
 `ARUN-7K4Q`. Whoever opens a game with **Online → Invite a friend** can be joined with that
 code, typed on the home page or in the game, or with a link (`#/join/ARUN-7K4Q`). There are no

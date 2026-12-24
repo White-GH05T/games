@@ -584,8 +584,8 @@ NestJS modules: `config` (zod-validated env), `health`, `auth`, `users`/`profile
 
 ### 8.1 Online arcade games (`apps/rooms`)
 
-Chess and Carrom use a much smaller server than Frontier: a Cloudflare Worker with one
-Durable Object per player code. The object does not know the rules of any game. It seats two
+Chess, Carrom and Thunder Pinball use a much smaller server than Frontier: a Cloudflare
+Worker with one Durable Object per player code. The object does not know the rules of any game. It seats two
 players, gives every action a number, keeps the numbered list and sends it to both, so both
 devices apply the same actions in the same order.
 
@@ -599,7 +599,10 @@ devices apply the same actions in the same order.
   illegal or out of turn is ignored by both. In Carrom the shooter's device works out where
   every coin stops and sends that with the shot; the other device animates the same shot and
   ends on that result, so rounding differences between browsers cannot build up. A player who
-  changes their own client can therefore cheat at Carrom; rooms are for friends.
+  changes their own client can therefore cheat at Carrom; rooms are for friends. In pinball
+  each player has a table of their own, so nothing has to match: a device records its score
+  after every ball (a refreshed page plays the ball it was on again) and sends the positions
+  of its balls about six times a second for the friend's small live view.
 - **Connections** — `src/online/RoomClient.ts` reconnects by itself, asks for the entries it
   missed and resends actions the server had not recorded. A refreshed page returns to its seat.
 - **Identity** — a random secret on the device proves that a code belongs to it. The server

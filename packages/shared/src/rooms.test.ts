@@ -7,6 +7,7 @@ import {
   MAX_CHAT_LENGTH,
   MAX_NAME_LENGTH,
   readCode,
+  ROOM_GAMES,
 } from './rooms.js';
 
 describe('player codes', () => {
@@ -75,7 +76,8 @@ describe('chat messages', () => {
 });
 
 it('knows which games have rooms', () => {
-  expect(isRoomGame('chess')).toBe(true);
+  for (const game of ROOM_GAMES) expect(isRoomGame(game)).toBe(true);
+  expect(isRoomGame('pinball')).toBe(true);
   expect(isRoomGame('frontier')).toBe(false);
   expect(isRoomGame(undefined)).toBe(false);
 });
