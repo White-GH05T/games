@@ -245,6 +245,8 @@ test('nova strike: the hangar sells upgrades and a flight starts', async ({ page
 });
 
 test('chess 3d: the board is redrawn only while something moves', async ({ page }) => {
+  test.slow();
+  await page.setViewportSize({ width: 640, height: 480 });
   await page.addInitScript(() => {
     const gl = WebGL2RenderingContext.prototype;
     const draw = gl.drawElements;

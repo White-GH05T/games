@@ -1,6 +1,7 @@
 import {
   isRoomGame,
   readCode,
+  type ChatLine,
   type RoomEntry,
   type RoomGame,
   type RoomLookup,
@@ -49,6 +50,12 @@ interface RoomStore {
   /** Why the last room ended or could not be joined, for the lobby to show. */
   notice: string | null;
   play: RoomPlay | null;
+  /** What has been said since this friend joined. */
+  chat: ChatLine[];
+  /** Our messages that are still on their way. */
+  sending: string[];
+  /** Which chat line this player has read up to (its `at`). */
+  readUpTo: number;
 
   /** A game screen takes charge of the room, picking up a visit that was interrupted. */
   attach(game: RoomGame, play: RoomPlay): () => void;
@@ -57,6 +64,9 @@ interface RoomStore {
   leave(): void;
   act(d: unknown, reset?: boolean): void;
   live(d: unknown): void;
+  say(text: string): void;
+  /** The player has seen every chat line so far. */
+  readChat(): void;
   clearNotice(): void;
 }
 
@@ -93,12 +103,25 @@ function writeIntent(intent: Intent | null) {
   }
 }
 
+// So a refreshed page doesn't announce old messages again, but does announce missed ones.
+const READ_KEY = 'online.chat.read';
+
+function loadReadUpTo(): number {
+  try {
+    return Number(sessionStorage.getItem(READ_KEY)) || 0;
+  } catch {
+    return 0;
+  }
+}
+
 const EMPTY = {
   phase: 'idle' as const,
   up: true,
   seat: 0 as Seat,
   players: [null, null] as RoomPair<RoomPlayer | null>,
   here: [false, false] as RoomPair<boolean>,
+  chat: [] as ChatLine[],
+  sending: [] as string[],
 };
 
 let client: RoomClient | null = null;
@@ -158,6 +181,7 @@ export const useRoom = create<RoomStore>()((set, get) => {
           }
         },
         live: (d) => get().play?.live?.(d),
+        chat: (chat, sending) => set({ chat, sending }),
         link: (up) => set({ up }),
         end: (why) => {
           if (why === 'taken') {
@@ -181,6 +205,7 @@ export const useRoom = create<RoomStore>()((set, get) => {
     friend: null,
     notice: null,
     play: null,
+    readUpTo: loadReadUpTo(),
     attach: (game, play) => {
       set({ play, notice: null });
       const intent = readIntent();
@@ -209,6 +234,17 @@ export const useRoom = create<RoomStore>()((set, get) => {
     },
     act: (d, reset) => client?.act(d, reset),
     live: (d) => client?.live(d),
+    say: (text) => client?.say(text),
+    readChat: () => {
+      const readUpTo = get().chat.at(-1)?.at ?? 0;
+      if (readUpTo <= get().readUpTo) return;
+      set({ readUpTo });
+      try {
+        sessionStorage.setItem(READ_KEY, String(readUpTo));
+      } catch {
+        // Storage unavailable: a refresh may announce old messages again.
+      }
+    },
     clearNotice: () => set({ notice: null }),
   };
 });

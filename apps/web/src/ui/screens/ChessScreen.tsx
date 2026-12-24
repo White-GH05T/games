@@ -35,6 +35,7 @@ import { useApp } from '../../state/appStore';
 import { GameLogo } from '../components/GameLogo';
 import { LeaveGame } from '../online/LeaveGame';
 import { OnlineLobby } from '../online/OnlineLobby';
+import { Chat } from '../online/Chat';
 import { Presence, useFriend } from '../online/Presence';
 
 const GOLD = '#e8b84a';
@@ -95,6 +96,9 @@ function Button({
   );
 }
 
+const ICON_BUTTON =
+  'grid h-10 w-10 place-items-center rounded-xl border border-white/15 bg-black/55 text-white backdrop-blur transition-colors hover:bg-white/15 disabled:opacity-35';
+
 function IconButton({
   icon: Icon,
   label,
@@ -116,7 +120,7 @@ function IconButton({
       aria-label={label}
       title={label}
       data-testid={testId}
-      className="grid h-10 w-10 place-items-center rounded-xl border border-white/15 bg-black/55 text-white backdrop-blur transition-colors hover:bg-white/15 disabled:opacity-35"
+      className={ICON_BUTTON}
     >
       <Icon className="h-5 w-5" aria-hidden="true" />
     </button>
@@ -630,7 +634,8 @@ export default function ChessScreen() {
 
       {hud && playing ? (
         <div className="safe-area pointer-events-none absolute inset-0 z-10 flex flex-col justify-between p-2 sm:p-3">
-          <div className="flex items-start gap-2">
+          {/* Online, the chat button sits in the corner. */}
+          <div className={`flex items-start gap-2 ${hud.opponent === 'online' ? 'pr-12' : ''}`}>
             <div className="pointer-events-auto">
               <IconButton icon={ArrowLeft} label="Back to games" onClick={back} />
             </div>
@@ -688,6 +693,11 @@ export default function ChessScreen() {
       {hud && game && hud.promoting ? <Promotion hud={hud} game={game} /> : null}
       {hud && game && hud.phase === 'over' ? (
         <Result hud={hud} game={game} votes={votes} onAgain={() => playRef.current?.again()} />
+      ) : null}
+      {hud?.opponent === 'online' ? (
+        <div className="safe-area pointer-events-none absolute top-0 right-0 z-30 p-2 sm:p-3">
+          <Chat game="chess" className={ICON_BUTTON} />
+        </div>
       ) : null}
       {confirmLeave && playing ? (
         <LeaveGame onLeave={() => goTo('menu')} onStay={() => setConfirmLeave(false)} />

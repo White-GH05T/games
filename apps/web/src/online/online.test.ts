@@ -52,6 +52,7 @@ class FakeServer {
       this.core.hello(link, m.secret, this.owner, m);
       if (m.role === 'host') this.owner ??= m.secret;
     } else if (m.t === 'act') this.core.act(link, m);
+    else if (m.t === 'say') this.core.say(link, m, Date.now());
     else if (m.t === 'live') this.core.live(link, m.d);
     else this.core.leave(link);
   }
@@ -137,6 +138,8 @@ interface Player {
   up: boolean[];
   ended: RoomEnd | null;
   live: unknown[];
+  /** The chat as shown; lines still on their way end in "…". */
+  chat: string[];
 }
 
 function sit(
@@ -145,7 +148,7 @@ function sit(
   play?: (client: () => RoomClient) => RoomPlay,
   game: RoomGame = 'chess',
 ): Player {
-  const p = { entries: [], up: [], ended: null, live: [] } as unknown as Player;
+  const p = { entries: [], up: [], ended: null, live: [], chat: [] } as unknown as Player;
   const game0 = play?.(() => p.client);
   const events: RoomClientEvents = {
     seated: (seat, _game, fresh) => {
@@ -162,6 +165,8 @@ function sit(
       p.live.push(d);
       game0?.live?.(d);
     },
+    chat: (lines, sending) =>
+      (p.chat = [...lines.map((l) => `${l.seat}: ${l.text}`), ...sending.map((s) => `${s}…`)]),
     link: (up) => p.up.push(up),
     end: (why) => (p.ended = why),
   };
@@ -264,6 +269,74 @@ describe('staying in a room', () => {
     const late = sit(server, 'join');
     await wait();
     expect(late.ended).toBe('closed');
+  });
+});
+
+describe('chat', () => {
+  async function pair() {
+    const server = new FakeServer();
+    const host = sit(server, 'host');
+    await wait();
+    const friend = sit(server, 'join');
+    await wait();
+    return { server, host, friend };
+  }
+
+  it('reaches both players in the same order, alongside the game', async () => {
+    const { host, friend } = await pair();
+    host.client.say('Hi!');
+    host.client.act('e4');
+    host.client.say('Your turn');
+    expect(host.chat).toEqual(['Hi!…', 'Your turn…']);
+    await wait();
+    friend.client.say('Good move!');
+    await wait();
+    expect(host.chat).toEqual(['0: Hi!', '0: Your turn', '1: Good move!']);
+    expect(friend.chat).toEqual(host.chat);
+    expect(said(friend)).toEqual(['e4']);
+  });
+
+  it('survives lost connections and arrives once', async () => {
+    const { server, host, friend } = await pair();
+    host.client.say('Still there?');
+    await wait(30); // Reached the server; the answer is still on its way.
+    server.reachable = false;
+    server.cut(SECRETS.host);
+    server.cut(SECRETS.join);
+    host.client.say('Hello?');
+    await wait(3000);
+    expect(host.chat).toContain('Hello?…');
+    server.reachable = true;
+    await wait(10_000);
+    expect(host.chat).toEqual(['0: Still there?', '0: Hello?']);
+    expect(friend.chat).toEqual(host.chat);
+  });
+
+  it('comes back on a reloaded page', async () => {
+    const { server, host, friend } = await pair();
+    host.client.say('Good luck');
+    await wait();
+    friend.client.stop();
+    await wait();
+    const again = sit(server, 'join');
+    await wait();
+    expect(again.chat).toEqual(['0: Good luck']);
+  });
+
+  it('starts empty for the next friend, unsent messages included', async () => {
+    const { server, host, friend } = await pair();
+    friend.client.say('Bye');
+    await wait();
+    server.cut(SECRETS.host);
+    host.client.say('Only for you');
+    friend.client.leave();
+    await wait(5000);
+    expect(host.chat).toEqual([]);
+    const next = sit(server, 'join');
+    await wait();
+    server.cut(SECRETS.host); // Reconnecting resends whatever is unsent.
+    await wait(5000);
+    expect(next.chat).toEqual([]);
   });
 });
 

@@ -64,8 +64,10 @@ export class Room extends DurableObject<Env> {
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
     void ctx.blockConcurrencyWhile(async () => {
       this.owner = (await ctx.storage.get<string>('owner')) ?? null;
+      const room = await ctx.storage.get<OpenRoom>('room');
       this.core = new RoomCore(
-        (await ctx.storage.get<OpenRoom>('room')) ?? null,
+        // A room opened before there was chat has none.
+        room ? { ...room, chat: room.chat ?? [] } : null,
         () => crypto.randomUUID(),
         () => this.connections(),
       );
@@ -104,6 +106,9 @@ export class Room extends DurableObject<Env> {
       }
       case 'act':
         this.core.act(c, m);
+        break;
+      case 'say':
+        this.core.say(c, m, Date.now());
         break;
       case 'live':
         this.core.live(c, m.d);

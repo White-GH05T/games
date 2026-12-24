@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { cleanName, isRoomGame, makeCode, MAX_NAME_LENGTH, readCode } from './rooms.js';
+import {
+  cleanChat,
+  cleanName,
+  isRoomGame,
+  makeCode,
+  MAX_CHAT_LENGTH,
+  MAX_NAME_LENGTH,
+  readCode,
+} from './rooms.js';
 
 describe('player codes', () => {
   const rolls = (values: number[]) => () => values.shift() ?? 0;
@@ -44,6 +52,25 @@ describe('names', () => {
     expect([...cleanName('x'.repeat(50))]).toHaveLength(MAX_NAME_LENGTH);
     expect(cleanName(42)).toBe('');
     expect(cleanName('அருண்')).toBe('அருண்');
+  });
+});
+
+describe('chat messages', () => {
+  it('become one tidy line of limited length', () => {
+    expect(cleanChat('  Good\n\n move! ')).toBe('Good move!');
+    expect(cleanChat('abc\u202Edef\u0007')).toBe('abcdef');
+    expect([...cleanChat('😀'.repeat(300))]).toHaveLength(MAX_CHAT_LENGTH);
+    expect(cleanChat({ text: 'hi' })).toBe('');
+  });
+
+  it('keep scripts and emoji that are written with joiners', () => {
+    for (const text of ['நல்ல ஆட்டம்!', 'ക്\u200D', '👨\u200D👩\u200D👧'])
+      expect(cleanChat(text)).toBe(text);
+  });
+
+  it('are nothing when there is nothing to see', () => {
+    expect(cleanChat(' \n ')).toBe('');
+    expect(cleanChat('\u200D\u200D')).toBe('');
   });
 });
 

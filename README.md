@@ -52,7 +52,8 @@ Chess and Carrom can be played between two devices. The home page asks once for 
 an emoji picture (both can be changed later) and makes the player's own code, such as
 `ARUN-7K4Q`. Whoever opens a game with **Online → Invite a friend** can be joined with that
 code, typed on the home page or in the game, or with a link (`#/join/ARUN-7K4Q`). There are no
-accounts: the profile stays on the device.
+accounts: the profile stays on the device. Players can chat during and after a game; messages
+are kept in the room only until one of them leaves.
 
 The room server is `apps/rooms`, a Cloudflare Worker with one Durable Object per code. Run it
 locally on :8787 beside the web app:

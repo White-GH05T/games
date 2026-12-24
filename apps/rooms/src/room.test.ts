@@ -1,6 +1,6 @@
 import type { ClientMessage, RoomGame, Seat, ServerMessage } from '@frontier/shared/rooms';
 import { describe, expect, it } from 'vitest';
-import { MAX_LOG, readMessage, RoomCore, type Connection } from './room';
+import { MAX_CHAT, MAX_LOG, readMessage, RoomCore, type Connection } from './room';
 
 type Hello = Extract<ClientMessage, { t: 'hello' }>;
 
@@ -53,7 +53,9 @@ function setup() {
   };
   const act = (c: FakeConnection, k: number, d: unknown, reset?: boolean) =>
     core.act(c, { t: 'act', k, d, ...(reset ? { reset } : {}) });
-  return { core, connect, drop, act };
+  const say = (c: FakeConnection, k: number, text: string, now = 1000) =>
+    core.say(c, { t: 'say', k, text }, now);
+  return { core, connect, drop, act, say };
 }
 
 describe('taking a seat', () => {
@@ -218,16 +220,73 @@ describe('leaving', () => {
   });
 });
 
+describe('chat', () => {
+  it('shows both players the same tidy lines', () => {
+    const { connect, say } = setup();
+    const host = connect('arun', 'host');
+    const friend = connect('bala', 'join');
+    say(host, 1, ' Good\nluck! ');
+    say(friend, 1, 'You too');
+    expect(host.last('say')).toEqual({ t: 'say', k: 1, at: 1001, seat: 1, text: 'You too' });
+    const lines = (c: FakeConnection) => c.inbox.flatMap((m) => (m.t === 'say' ? [m.text] : []));
+    expect(lines(host)).toEqual(['Good luck!', 'You too']);
+    expect(lines(friend)).toEqual(lines(host));
+  });
+
+  it('records a resent line once, and never an empty one', () => {
+    const { connect, say, core } = setup();
+    const host = connect('arun', 'host');
+    connect('bala', 'join');
+    say(host, 1, 'Hi');
+    say(host, 1, 'Hi');
+    say(host, 2, '  ');
+    expect(core.room?.chat.map((l) => l.text)).toEqual(['Hi']);
+  });
+
+  it('is kept through a rematch and for a player who comes back, up to a limit', () => {
+    const { connect, say, act, drop } = setup();
+    const host = connect('arun', 'host');
+    const friend = connect('bala', 'join');
+    drop(friend);
+    for (let k = 1; k <= MAX_CHAT + 5; k++) say(host, k, `line ${k}`);
+    act(host, MAX_CHAT + 6, 'start', true);
+    const chat = connect('bala', 'join').last('welcome')!.chat;
+    expect(chat).toHaveLength(MAX_CHAT);
+    expect(chat.at(-1)?.text).toBe(`line ${MAX_CHAT + 5}`);
+    expect(new Set(chat.map((l) => l.at)).size).toBe(MAX_CHAT);
+  });
+
+  it('is never shown to the next friend, and needs a friend to talk to', () => {
+    const { connect, say, core } = setup();
+    const host = connect('arun', 'host');
+    const friend = connect('bala', 'join');
+    say(friend, 1, 'Secret');
+    core.leave(friend);
+    say(host, 1, 'Anyone?');
+    expect(connect('chitra', 'join').last('welcome')?.chat).toEqual([]);
+  });
+});
+
 describe('reading messages', () => {
   it('accepts the messages the web app sends', () => {
     const hello = { t: 'hello', role: 'join', secret: 'x'.repeat(32), player: {} };
     expect(readMessage(JSON.stringify(hello))).toEqual(hello);
     expect(readMessage('{"t":"act","k":1,"d":2}')).toEqual({ t: 'act', k: 1, d: 2 });
+    expect(readMessage('{"t":"say","k":1,"text":"Hi"}')).toEqual({ t: 'say', k: 1, text: 'Hi' });
     expect(readMessage('{"t":"leave"}')).toEqual({ t: 'leave' });
   });
 
   it('ignores anything else', () => {
-    for (const text of ['', 'null', '[]', '7', '{"t":"nope"}', '{"t":"act"}', '{"t":"hello"}'])
+    for (const text of [
+      '',
+      'null',
+      '[]',
+      '7',
+      '{"t":"nope"}',
+      '{"t":"act"}',
+      '{"t":"hello"}',
+      '{"t":"say","k":1}',
+    ])
       expect(readMessage(text)).toBeNull();
   });
 });
