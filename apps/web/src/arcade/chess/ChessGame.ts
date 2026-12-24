@@ -76,7 +76,12 @@ export class ChessGame {
       this.view.fit(canvas.clientWidth / Math.max(1, canvas.clientHeight));
     });
     this.resizeObserver.observe(canvas);
-    this.engine.runRenderLoop(() => this.view.scene.render());
+    this.engine.runRenderLoop(() => this.view.draw());
+    // The browser may have dropped the picture, or the wheel or arrow keys may move the camera.
+    this.engine.onContextRestoredObservable.add(this.view.wake);
+    document.addEventListener('visibilitychange', this.view.wake);
+    canvas.addEventListener('keydown', this.view.wake);
+    canvas.addEventListener('wheel', this.view.wake, { passive: true });
     this.emit();
   }
 
@@ -85,6 +90,9 @@ export class ChessGame {
     this.worker?.terminate();
     this.engine.stopRenderLoop();
     this.resizeObserver.disconnect();
+    document.removeEventListener('visibilitychange', this.view.wake);
+    this.canvas.removeEventListener('keydown', this.view.wake);
+    this.canvas.removeEventListener('wheel', this.view.wake);
     this.view.dispose();
     this.engine.dispose();
   }
