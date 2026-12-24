@@ -11,13 +11,15 @@ import {
   type BoardArt,
 } from './art';
 import { FRAME, outline, POCKET_R, type Point, type SeatLine } from './board';
+import { SLOW_TURN, type Controls, type MadAiming, type MadStep, type MadTable } from './online';
 import { Planner, pickCorner, pickPower } from './planner';
 import { POWERS, type PowerId, type TaskKind } from './powers';
 import {
+  Madness,
   STRIKER,
-  type Madness,
   type Effect,
   type MadDisc,
+  type MadMove,
   type MadPhase,
   type MadPlayer,
   type MadShot,
@@ -30,6 +32,10 @@ const FLY_TIME = 0.65;
 const TURN_TIME = 0.85;
 /** How much quicker computers play when hurried. */
 const HURRY = 2.6;
+/** How often the others see where somebody is aiming, in seconds. */
+const AIM_EVERY = 0.08;
+/** Moves waiting to be shown; with more, the table skips to the latest. */
+const MAX_BEHIND = 2;
 
 export interface MadHud {
   phase: MadPhase;
@@ -89,7 +95,7 @@ const ease = (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2);
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 
 /** Draws Madness Carrom, takes the players' input and plays the computers' turns. */
-export class MadnessGame {
+export class MadnessGame implements MadTable {
   private game: Madness;
   private art: BoardArt;
   private readonly discArt = new DiscArt();
@@ -112,6 +118,24 @@ export class MadnessGame {
   private news: MadHud['news'] = null;
   private fast = false;
   private idle = true;
+
+  // Online play.
+  onStep: ((step: MadStep) => void) | null = null;
+  onAiming: ((aiming: MadAiming) => void) | null = null;
+  /** Called with the winner when an online game ends. */
+  onWin: ((winner: number) => void) | null = null;
+  private online: { mine: number; control: Controls } | null = null;
+  /** How the shot being played ends, as decided by the shooter's device. */
+  private ending: MadStep | null = null;
+  /** Moves that arrived while an earlier one was still being shown. */
+  private queue: MadStep[] = [];
+  /** Where somebody else's striker is heading. */
+  private goal: number | null = null;
+  /** Seconds the table has been waiting for the player whose turn it is. */
+  private waited = 0;
+  private hurried = false;
+  private aimSent = '';
+  private aimAt = 0;
 
   // The view: the board is turned so that the shooter sits at the bottom.
   private angle = 0;
@@ -159,6 +183,11 @@ export class MadnessGame {
 
   /** Puts another game on the table. An `idle` one is only there to be looked at. */
   play(game: Madness, idle = false) {
+    this.online = null;
+    this.put(game, idle);
+  }
+
+  private put(game: Madness, idle: boolean) {
     this.idle = idle;
     this.game = game;
     this.art = this.paint();
@@ -170,6 +199,75 @@ export class MadnessGame {
     this.fast = fast;
   }
 
+  // ── Online ─────────────────────────────────────────────────────────────────
+
+  openOnline(state: MadState, mine: number, control: Controls) {
+    this.online = { mine, control };
+    // Names can change when somebody takes over, so this table has its own.
+    const players = state.players.map((p) => ({ ...p }));
+    this.put(new Madness(players, state.level, state.seed, state), false);
+  }
+
+  remoteStep(step: MadStep) {
+    this.queue.push(step);
+    if (this.queue.length > MAX_BEHIND) this.jump(step.after);
+  }
+
+  remoteAiming({ s, aim }: MadAiming) {
+    if (this.queue.length > 0 || !this.calm || this.game.phase !== 'aim' || this.human) return;
+    this.waited = 0;
+    this.goal = s;
+    this.aim = aim;
+  }
+
+  jump(state: MadState) {
+    this.clear();
+    this.game.load(state);
+    this.say(state.phase === 'over' ? this.wins() : this.turnOf());
+    this.emit();
+  }
+
+  rename(names: (string | null)[]) {
+    names.forEach((name, i) => {
+      if (name !== null) this.game.players[i]!.name = name;
+    });
+    this.emit();
+  }
+
+  /** Shows the others where the player at this device is aiming. */
+  private showAim(dt: number) {
+    this.aimAt += dt;
+    if (!this.onAiming || this.aimAt < AIM_EVERY || this.game.phase !== 'aim' || !this.calm) return;
+    if (this.control === 'away') return;
+    const round = (v: number) => Math.round(v * 1000) / 1000;
+    const { aim } = this;
+    const aiming = {
+      s: Math.round(this.game.lineAt * 10) / 10,
+      aim: aim && { angle: round(aim.angle), power: round(aim.power) },
+    };
+    const text = JSON.stringify(aiming);
+    if (text === this.aimSent) return;
+    this.aimSent = text;
+    this.aimAt = 0;
+    this.onAiming(aiming);
+  }
+
+  /** Slides a striker along that is being moved on another device. */
+  private follow(dt: number) {
+    if (this.goal === null || this.human || this.game.phase !== 'aim') return;
+    const { lineAt } = this.game;
+    const left = this.goal - lineAt;
+    this.game.place(Math.abs(left) < 0.5 ? this.goal : lineAt + left * Math.min(1, dt * 14));
+  }
+
+  /** Lets the player at this device know that the others are waiting. */
+  private nudge() {
+    if (this.hurried || !this.human || this.waited < SLOW_TURN * 0.6) return;
+    this.hurried = true;
+    this.say('Everyone is waiting for you. Shoot soon, or the computer plays this turn.');
+    this.emit();
+  }
+
   private paint() {
     return paintBoard(
       this.game.board,
@@ -178,23 +276,49 @@ export class MadnessGame {
   }
 
   private open() {
-    this.falls = [];
-    this.flights = [];
-    this.aim = null;
-    this.drag = null;
+    this.clear();
     this.turning = null;
-    this.news = null;
-    this.acc = 0;
-    this.bot = { stage: 'wait', t: 0 };
     const first = this.game.players.findIndex((p) => !p.computer);
     const { turn, players } = this.game;
-    this.angle = this.angleFor(players[turn]!.computer ? Math.max(0, first) : turn);
-    this.resize();
-    this.say(
-      `${players[turn]!.name} ${this.game.turns === 0 ? 'starts' : 'goes on'}. First to clear their colour wins!`,
+    this.angle = this.angleFor(
+      this.online
+        ? Math.max(0, this.online.mine)
+        : players[turn]!.computer
+          ? Math.max(0, first)
+          : turn,
     );
-    if (!this.idle) this.onSave(this.game.save(), null);
+    this.resize();
+    if (this.game.phase === 'over') this.say(this.wins());
+    else {
+      const start = this.game.turns === 0;
+      const who = this.isMe(turn)
+        ? `You ${start ? 'start' : 'go on'}`
+        : `${players[turn]!.name} ${start ? 'starts' : 'goes on'}`;
+      this.say(`${who}. First to clear their colour wins!`);
+    }
+    if (!this.idle && !this.online) this.onSave(this.game.save(), null);
     this.emit();
+  }
+
+  /** Forgets whatever is still moving. */
+  private clear() {
+    this.falls = [];
+    this.flights = [];
+    this.queue = [];
+    this.ending = null;
+    this.news = null;
+    this.acc = 0;
+    this.rest();
+  }
+
+  /** The table is ready for the next move. */
+  private rest() {
+    this.aim = null;
+    this.drag = null;
+    this.goal = null;
+    this.bot = { stage: 'wait', t: 0 };
+    this.waited = 0;
+    this.hurried = false;
   }
 
   // ── What the screen shows ──────────────────────────────────────────────────
@@ -204,13 +328,43 @@ export class MadnessGame {
     this.messageId++;
   }
 
+  /** Who makes the next move. */
+  private get control() {
+    const { turn, players } = this.game;
+    if (this.online) return this.online.control(turn, this.waited);
+    return players[turn]!.computer ? 'bot' : 'here';
+  }
+
+  /** Somebody at this device does. */
   private get human() {
-    return !this.game.players[this.game.turn]!.computer;
+    return this.control === 'here';
+  }
+
+  /** Online, this device belongs to one player. */
+  private isMe(player: number) {
+    return this.online?.mine === player;
+  }
+
+  private turnOf() {
+    const { turn, players } = this.game;
+    return this.isMe(turn) ? 'Your turn.' : `${players[turn]!.name}’s turn.`;
+  }
+
+  private wins() {
+    const winner = this.game.winner!;
+    return this.isMe(winner)
+      ? 'You cleared the board and win!'
+      : `${this.game.players[winner]!.name} cleared the board and wins!`;
   }
 
   /** Nothing is flying around and the board has stopped turning. */
-  private get calm() {
+  private get still() {
     return this.falls.length === 0 && this.flights.length === 0 && !this.turning;
+  }
+
+  /** The table is up to date and waits for somebody. */
+  private get calm() {
+    return this.still && this.queue.length === 0;
   }
 
   private get canShoot() {
@@ -254,27 +408,57 @@ export class MadnessGame {
 
   /** Takes a power from the cards. */
   choose(i: number) {
-    if (this.game.phase !== 'choose' || !this.human || !this.calm) return;
+    if (this.game.phase === 'choose' && this.human && this.calm) this.make({ t: 'pick', i });
+  }
+
+  /** Makes a move for the player whose turn it is. */
+  private make(move: MadMove) {
+    if (!this.online) return this.show(move, null);
+    const step = { move, ...this.game.outcome(move) };
+    this.onStep?.(step);
+    this.show(move, step);
+  }
+
+  /** Plays a move on this table. With `ending`, that is how it turns out. */
+  private show(move: MadMove, ending: MadStep | null) {
     const { turn } = this.game;
-    this.game.choose(i);
+    this.ending = ending;
+    this.rest();
+    if (move.t === 'shot') {
+      this.snapshot();
+      this.game.shoot(move, true);
+      this.acc = 0;
+      this.emit();
+      return;
+    }
+    if (ending) this.settle();
+    else if (move.t === 'pick') this.game.choose(move.i);
+    else if (!this.game.cover(move.pocket)) return;
     this.after(turn);
   }
 
-  private shoot(shot: MadShot) {
-    this.snapshot();
-    this.aim = null;
-    if (!this.game.shoot(shot)) {
-      // Something lies there: shoot from the nearest free place instead.
-      if (this.human) return;
-      this.game.shoot({ ...shot, s: this.game.lineAt });
+  /**
+   * Brings the table to the agreed end of a move. Another browser's sums can differ in the
+   * last digit, so a coin may have to slide to where it belongs.
+   */
+  private settle() {
+    const { after, events } = this.ending!;
+    this.ending = null;
+    const g = this.game;
+    const before = g.discs.map((d) => ({ x: d.x, y: d.y, off: d.off }));
+    g.load(after);
+    g.events = events;
+    const flown = events.flatMap((e) =>
+      e.t === 'back' ? e.coins : e.t === 'lucky' ? [e.coin] : [],
+    );
+    for (const disc of g.discs) {
+      const was = before[disc.id]!;
+      if (disc.owner === STRIKER || flown.includes(disc.id) || (was.off && disc.off)) continue;
+      const to = disc.off ? this.nearestPocket(was) : { x: disc.x, y: disc.y };
+      const from = was.off ? (this.dropped.get(disc.id) ?? this.nearestPocket(to)) : was;
+      if (Math.hypot(to.x - from.x, to.y - from.y) < 3) continue;
+      this.flights.push({ disc, from, to, t: 0, pocket: disc.off });
     }
-    this.acc = 0;
-    this.emit();
-  }
-
-  private cover(pocket: number) {
-    const { turn } = this.game;
-    if (this.game.cover(pocket)) this.after(turn);
   }
 
   /** Shows what a shot or a choice has led to. */
@@ -316,22 +500,25 @@ export class MadnessGame {
     }
     g.events = [];
     const now = g.players[g.turn]!;
+    this.rest();
     if (g.phase === 'over') {
-      this.say(`${g.players[g.winner!]!.name} cleared the board and wins!`);
-      this.onSave(null, g.players[g.winner!]!);
+      this.say(this.wins());
+      if (this.online) this.onWin?.(g.winner!);
+      else this.onSave(null, g.players[g.winner!]!);
     } else {
       if (g.phase === 'corner' && this.human) {
         said.push('Tap the corner you want to cover.');
         this.corner = g.board.pockets.findIndex((_, i) => !g.covered.includes(i));
       } else if (g.phase === 'aim') {
-        if (g.turn !== was) said.push(`${now.name}’s turn.`);
-        else if (said.length === 0) said.push(`${now.name} shoots again.`);
+        if (g.turn !== was) said.push(this.turnOf());
+        else if (said.length === 0)
+          said.push(this.isMe(was) ? 'You shoot again.' : `${now.name} shoots again.`);
       }
-      this.onSave(g.save(), null);
+      if (!this.online) this.onSave(g.save(), null);
       if (said.length > 0) this.say(said.join(' '));
-      if (!now.computer) this.turnTo(g.turn);
+      // Online, everyone keeps their own side of the board in front of them.
+      if (!this.online && !now.computer) this.turnTo(g.turn);
     }
-    this.bot = { stage: 'wait', t: 0 };
     this.emit();
   }
 
@@ -346,17 +533,18 @@ export class MadnessGame {
   /** A computer player's turn, a little per frame. */
   private playBot(dt: number) {
     const g = this.game;
-    if (this.idle || this.human || !this.calm) return;
-    if (g.phase === 'moving' || g.phase === 'over') return;
+    if (this.idle || !this.calm || g.phase === 'moving' || g.phase === 'over') return;
     const { bot } = this;
+    if (this.control !== 'bot') {
+      // The player came back while the computer was aiming for them.
+      if (bot.stage !== 'wait') this.rest();
+      return;
+    }
     if (bot.stage === 'wait') {
       bot.t += dt;
       if (bot.t < (g.phase === 'aim' ? 0.35 : 1.1)) return;
-      if (g.phase === 'choose') {
-        const { turn } = g;
-        g.choose(pickPower(g, this.random));
-        this.after(turn);
-      } else if (g.phase === 'corner') this.cover(pickCorner(g, this.random));
+      if (g.phase === 'choose') this.make({ t: 'pick', i: pickPower(g, this.random) });
+      else if (g.phase === 'corner') this.make({ t: 'cover', pocket: pickCorner(g, this.random) });
       else this.bot = { stage: 'think', planner: new Planner(g, this.random) };
     } else if (bot.stage === 'think') {
       if (bot.planner.think(7))
@@ -374,8 +562,7 @@ export class MadnessGame {
         power: (shot.speed / MAX_SHOT_SPEED) * Math.min(1, bot.t * 3),
       };
       if (bot.t < 0.5) return;
-      this.bot = { stage: 'wait', t: 0 };
-      this.shoot(shot);
+      this.make({ t: 'shot', ...shot });
     }
   }
 
@@ -410,7 +597,7 @@ export class MadnessGame {
     const at = this.toBoard(e);
     if (this.game.phase === 'corner' && this.human && this.calm) {
       const i = this.cornerAt(at);
-      if (i !== null) this.cover(i);
+      if (i !== null) this.make({ t: 'cover', pocket: i });
       return;
     }
     if (!this.canShoot) return;
@@ -492,7 +679,8 @@ export class MadnessGame {
       this.emit();
       return;
     }
-    this.shoot({
+    this.make({
+      t: 'shot',
       s: this.game.lineAt,
       angle: aim.angle,
       speed: Math.max(0.08, aim.power) * MAX_SHOT_SPEED,
@@ -511,7 +699,7 @@ export class MadnessGame {
       if (by !== 0)
         do this.corner = (this.corner + by + n) % n;
         while (this.game.covered.includes(this.corner));
-      else if (e.key === 'Enter' || e.key === ' ') this.cover(this.corner);
+      else if (e.key === 'Enter' || e.key === ' ') this.make({ t: 'cover', pocket: this.corner });
       else return;
       e.preventDefault();
       return;
@@ -585,7 +773,7 @@ export class MadnessGame {
     const real = this.last ? Math.min(0.05, (now - this.last) / 1000) : 0;
     this.last = now;
     this.clock += real;
-    const dt = this.fast && !this.human ? real * HURRY : real;
+    const dt = this.fast && !this.online && !this.human ? real * HURRY : real;
 
     if (this.turning) {
       this.turning.t = Math.min(1, this.turning.t + real / TURN_TIME);
@@ -610,10 +798,21 @@ export class MadnessGame {
     // The shot ends only once everything has stopped and every pocketed coin has dropped.
     if (this.game.phase === 'moving' && this.game.still && this.falls.length === 0) {
       const was = this.game.turn;
-      this.game.finish();
+      if (this.ending) this.settle();
+      else this.game.finish();
       this.after(was);
     }
+    if (this.online && this.still && this.game.phase !== 'moving') {
+      const next = this.queue.shift();
+      if (next) this.show(next.move, next);
+      else if (this.game.phase !== 'over') {
+        this.waited += real;
+        this.follow(real);
+        this.nudge();
+      }
+    }
     this.playBot(dt);
+    if (this.online) this.showAim(real);
     this.draw();
   };
 

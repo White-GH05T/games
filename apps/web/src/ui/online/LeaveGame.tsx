@@ -3,7 +3,16 @@ import { useEffect, useRef } from 'react';
 import { useFriend } from './Presence';
 
 /** Makes sure a stray tap on Back doesn't end an online game for both players. */
-export function LeaveGame({ onLeave, onStay }: { onLeave: () => void; onStay: () => void }) {
+export function LeaveGame({
+  text,
+  onLeave,
+  onStay,
+}: {
+  /** What leaving means, in games for more than two. */
+  text?: string;
+  onLeave: () => void;
+  onStay: () => void;
+}) {
   const friend = useFriend();
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -26,7 +35,7 @@ export function LeaveGame({ onLeave, onStay }: { onLeave: () => void; onStay: ()
         Leave this game?
       </h2>
       <p className="mt-1 text-sm text-white/65">
-        The game with {friend.name} ends for both of you.
+        {text ?? `The game with ${friend.name} ends for both of you.`}
       </p>
       <div className="mt-5 flex justify-center gap-3">
         <button

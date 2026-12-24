@@ -5,7 +5,7 @@ import {
   type RoomEntry,
   type RoomError,
   type RoomGame,
-  type RoomPair,
+  type PerSeat,
   type RoomPlayer,
   type Seat,
   type ServerMessage,
@@ -29,7 +29,7 @@ export interface RoomClientEvents {
   /** `replay` entries happened while this device was away. */
   entry(entry: RoomEntry, replay: boolean): void;
   /** Who is in the room, after any entries that came with the news. */
-  room(players: RoomPair<RoomPlayer | null>, here: RoomPair<boolean>): void;
+  room(players: PerSeat<RoomPlayer | null>, here: PerSeat<boolean>): void;
   live(d: unknown): void;
   /** Everything said so far, and our own messages the server has not confirmed yet. */
   chat(lines: ChatLine[], sending: string[]): void;
@@ -48,6 +48,16 @@ export interface RoomClientOptions {
   events: RoomClientEvents;
   connect?: (url: string) => Socket;
 }
+
+/** Nobody has joined the player whose room it is. */
+const alone = (players: PerSeat<RoomPlayer | null>) => !players.slice(1).some((p) => p !== null);
+
+const readLine = ({ at, seat, name, text }: ChatLine): ChatLine => ({
+  at,
+  seat,
+  ...(name ? { name } : {}),
+  text,
+});
 
 const OPEN = 1;
 /** Chat lines kept on this device, as many as the server keeps. */
@@ -89,10 +99,19 @@ export class RoomClient {
     this.open();
   }
 
-  /** Records an action for both players. `reset` makes it the start of a new list. */
-  act(d: unknown, reset = false) {
+  /**
+   * Records an action for every player. `reset` makes it the start of a new list. Of several
+   * with the same `turn`, only the first to reach the server counts.
+   */
+  act(d: unknown, reset = false, turn?: number) {
     if (this.done) return;
-    const m = { t: 'act' as const, k: ++this.k, d, ...(reset ? { reset } : {}) };
+    const m = {
+      t: 'act' as const,
+      k: ++this.k,
+      d,
+      ...(reset ? { reset } : {}),
+      ...(turn === undefined ? {} : { turn }),
+    };
     this.pending.push(m);
     if (this.welcomed) this.post(m);
   }
@@ -107,7 +126,7 @@ export class RoomClient {
     this.showChat();
   }
 
-  /** Shows the other player something passing, such as where you are aiming. */
+  /** Shows the other players something passing, such as where you are aiming. */
   live(d: unknown) {
     if (this.welcomed) this.post({ t: 'live', d });
   }
@@ -189,9 +208,9 @@ export class RoomClient {
         if (this.done) break;
         for (const e of m.log) this.take(e, true);
         this.have = m.next;
-        // Anything the server had not recorded before the connection dropped. If the friend
+        // Anything the server had not recorded before the connection dropped. If everyone
         // left meanwhile it was meant for nobody else.
-        this.pending = m.players[1] ? this.pending.filter((p) => p.k > m.k) : [];
+        this.pending = alone(m.players) ? [] : this.pending.filter((p) => p.k > m.k);
         for (const p of this.pending) this.post(p);
         this.chat = m.chat;
         this.showChat();
@@ -202,8 +221,8 @@ export class RoomClient {
         this.take(m, false);
         break;
       case 'room':
-        // The room forgets the game when the friend leaves; so must anything still unsent.
-        if (!m.players[1]) {
+        // The room forgets the game when the last friend leaves; so must anything still unsent.
+        if (alone(m.players)) {
           this.pending = [];
           this.chat = [];
           this.showChat();
@@ -211,9 +230,12 @@ export class RoomClient {
         events.room(m.players, m.here);
         break;
       case 'say':
-        this.chat = [...this.chat, { at: m.at, seat: m.seat, text: m.text }].slice(-MAX_CHAT);
+        this.chat = [...this.chat, readLine(m)].slice(-MAX_CHAT);
         this.confirm(m.seat, m.k);
         this.showChat();
+        break;
+      case 'skip':
+        if (this.seat !== null) this.confirm(this.seat, m.k);
         break;
       case 'live':
         events.live(m.d);

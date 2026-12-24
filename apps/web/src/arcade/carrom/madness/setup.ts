@@ -23,7 +23,7 @@ const store = (): Storage | null => (typeof localStorage === 'undefined' ? null 
 
 const BOTS = ['', 'Rocky', 'Luna', 'Zara', 'Leo', 'Ivy', 'Max', 'Nina'];
 /** The first colours handed out are the easiest to tell apart. */
-const FIRST_COLORS = [0, 4, 2, 6, 1, 8, 3, 7];
+export const FIRST_COLORS = [0, 4, 2, 6, 1, 8, 3, 7];
 
 export const defaultName = (seat: number, computer: boolean) =>
   computer ? BOTS[seat] || 'Robo' : `Player ${seat + 1}`;

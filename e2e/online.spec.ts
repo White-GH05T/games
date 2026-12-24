@@ -303,3 +303,77 @@ test('pinball online: both play at once, see each other live, and survive a relo
   await host.context().close();
   await friend.context().close();
 });
+
+test('madness online: friends share one table, whoever leaves is played by the computer', async ({
+  browser,
+}) => {
+  test.slow();
+  const host = await visitor(browser);
+  await host.setViewportSize({ width: 640, height: 480 });
+  await signUp(host, 'Arun', '🦁');
+  await host.goto('/#/carrom');
+  await host.getByRole('button', { name: 'Madness' }).click();
+  await host.getByTestId('madness-online').click();
+  await host.getByTestId('online-host').click();
+  const code = (await host.getByTestId('room-code').textContent())!.trim();
+
+  // One friend follows the link; the other types the code in the classic game.
+  const bala = await visitor(browser, `/#/join/${code}`, true);
+  await bala.setViewportSize({ width: 360, height: 520 });
+  await signUp(bala, 'Bala', '🐯', 'Join the game');
+  await expect(bala.getByTestId('madness-lobby')).toBeVisible();
+  const zara = await visitor(browser);
+  await zara.setViewportSize({ width: 640, height: 480 });
+  await signUp(zara, 'Zara', '🦊');
+  await zara.goto('/#/carrom');
+  await zara.getByRole('button', { name: 'Online' }).click();
+  await zara.getByLabel("Have a friend's code?").fill(code);
+  await zara.getByRole('button', { name: 'Join' }).click();
+  await expect(zara.getByTestId('madness-lobby')).toContainText('Waiting for Arun to start');
+
+  // A colour somebody has picked is gone for the others.
+  await bala.getByRole('button', { name: 'Violet' }).click();
+  await expect(host.getByTestId('madness-seat-1')).toContainText('Violet');
+  await expect(zara.getByRole('button', { name: 'Violet, taken' })).toBeDisabled();
+  await host.getByTestId('madness-start-online').click();
+
+  const all = [host, bala, zara];
+  for (const [i, page] of all.entries()) {
+    await expect(page.getByTestId(`madness-player-${i}`)).toContainText('You');
+    await expect(page.getByTestId('madness-player-1')).toContainText(i === 1 ? 'You' : 'Bala');
+    await expect(page.getByTestId('madness-message')).toContainText('First to clear');
+  }
+
+  // Whoever starts shoots, and the others see it.
+  const slider = (page: Page) => page.getByRole('slider', { name: 'Striker position' });
+  const active = await Promise.all(all.map((page) => slider(page).isEnabled()));
+  expect(active.filter(Boolean)).toHaveLength(1);
+  const shooter = all[active.indexOf(true)]!;
+  const box = (await shooter.getByTestId('madness-canvas').boundingBox())!;
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  await shooter.mouse.move(x, y);
+  await shooter.mouse.down();
+  await shooter.mouse.move(x + 8, y + 40, { steps: 4 });
+  await shooter.mouse.up();
+  for (const page of all)
+    await expect(page.getByTestId('madness-message')).not.toContainText('First to clear');
+
+  // A refreshed page comes back to its own place.
+  await bala.reload();
+  await expect(bala.getByTestId('madness-player-1')).toContainText('You');
+
+  await zara.getByRole('button', { name: 'Back to games' }).click();
+  await zara.getByRole('button', { name: 'Leave', exact: true }).click();
+  await expect(zara.getByTestId('games-panel')).toBeVisible();
+  for (const page of [host, bala])
+    await expect(page.getByTestId('madness-player-2').getByLabel('Now a computer')).toBeVisible();
+
+  await bala.getByRole('button', { name: 'Chat' }).click();
+  await bala.getByRole('button', { name: 'Nice shot!' }).click();
+  await expect(host.getByTestId('chat-peek')).toContainText('Bala');
+
+  await host.getByRole('button', { name: 'Back to games' }).click();
+  await host.getByRole('button', { name: 'Leave', exact: true }).click();
+  await expect(bala.getByTestId('online-notice')).toHaveText('Your friend closed the game.');
+  for (const page of all) await page.context().close();
+});

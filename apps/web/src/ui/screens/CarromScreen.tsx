@@ -172,13 +172,25 @@ const MADNESS_KEY = 'carrom.madness.on';
 export default function CarromScreen() {
   const [madness, setMadness] = useState(() => {
     try {
-      // A friend's invitation always goes to the classic board.
+      // A friend's invitation goes to the game they have open.
+      if (headedForRoom('madness')) return true;
       return !headedForRoom('carrom') && localStorage.getItem(MADNESS_KEY) === '1';
     } catch {
       return false;
     }
   });
-  const [classic, setClassic] = useState<CarromMode>();
+  const [classic, setClassic] = useState<CarromMode | undefined>(() =>
+    headedForRoom('carrom') ? 'online' : undefined,
+  );
+  // Joining a friend from here can lead from one kind of Carrom to the other.
+  const bound = useRoom((s) => s.bound);
+  useEffect(() => {
+    if (headedForRoom('madness')) setMadness(true);
+    else if (headedForRoom('carrom')) {
+      setClassic('online');
+      setMadness(false);
+    }
+  }, [bound]);
   const pick = (mode: CarromPlay) => {
     const on = mode === 'madness';
     if (mode !== 'madness') setClassic(mode);

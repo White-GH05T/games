@@ -1,6 +1,6 @@
-import { MessageCircle, SendHorizontal, X } from 'lucide-react';
+import { MessageCircle, SendHorizontal, Users, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { MAX_CHAT_LENGTH, type RoomGame } from '@frontier/shared/rooms';
+import { MAX_CHAT_LENGTH, type ChatLine, type RoomGame } from '@frontier/shared/rooms';
 import { useRoom } from '../../online/roomStore';
 import { useFriend } from './Presence';
 
@@ -8,12 +8,13 @@ const QUICK: Record<RoomGame, readonly string[]> = {
   chess: ['Hi!', 'Good move!', 'One moment', 'Good game!'],
   carrom: ['Hi!', 'Nice shot!', 'One moment', 'Good game!'],
   pinball: ['Hi!', 'Great score!', 'So close!', 'Good game!'],
+  madness: ['Hi!', 'Nice shot!', 'Oh no!', 'Good game!'],
 };
 /** How long a new message stays on show when the chat is closed. */
 const PEEK_MS = 5000;
 
 /**
- * Chat with the other player: a button that counts unread messages, and the conversation
+ * Chat with the other players: a button that counts unread messages, and the conversation
  * below it. It opens from the top of the screen, clear of a phone's keyboard, and the game
  * carries on behind it.
  */
@@ -25,6 +26,11 @@ export function Chat({ game, className }: { game: RoomGame; className: string })
   const readUpTo = useRoom((s) => s.readUpTo);
   const { say, readChat } = useRoom.getState();
   const friend = useFriend();
+  const players = useRoom((s) => s.players);
+  const many = players.length > 2;
+  const title = many ? 'Everyone' : friend.name;
+  const nameOf = (l: ChatLine) =>
+    l.seat === seat ? 'You' : many ? (l.name ?? players[l.seat]?.name ?? 'A friend') : friend.name;
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState('');
   const [peeked, setPeeked] = useState(0);
@@ -95,7 +101,7 @@ export function Chat({ game, className }: { game: RoomGame; className: string })
             className="absolute top-full right-0 mt-2 w-max max-w-[min(16rem,70vw)] rounded-2xl rounded-tr-sm border border-white/20 bg-[#1d1535]/95 px-3 py-2 text-left text-sm text-white shadow-xl"
             data-testid="chat-peek"
           >
-            <span className="block text-xs font-bold text-[#c4b5fd]">{friend.name}</span>
+            <span className="block text-xs font-bold text-[#c4b5fd]">{nameOf(newest)}</span>
             <span className="line-clamp-3 break-words">{newest.text}</span>
           </button>
         ) : null}
@@ -103,15 +109,15 @@ export function Chat({ game, className }: { game: RoomGame; className: string })
 
       {open ? (
         <section
-          aria-label={`Chat with ${friend.name}`}
+          aria-label={`Chat with ${many ? 'everyone' : friend.name}`}
           className="absolute top-full right-0 mt-2 flex max-h-[min(20rem,calc(100dvh-4.5rem))] w-[min(20rem,calc(100vw-1rem))] flex-col gap-2 rounded-2xl border border-white/20 bg-gradient-to-b from-[#1d1535] to-[#0c0818] p-3 text-left text-white shadow-2xl"
           data-testid="chat-panel"
         >
           <div className="flex items-center gap-2">
             <span className="text-xl leading-none" aria-hidden="true">
-              {friend.avatar}
+              {many ? <Users className="h-5 w-5" /> : friend.avatar}
             </span>
-            <h2 className="min-w-0 flex-1 truncate text-sm font-extrabold">{friend.name}</h2>
+            <h2 className="min-w-0 flex-1 truncate text-sm font-extrabold">{title}</h2>
             <button
               type="button"
               onClick={close}
@@ -130,14 +136,20 @@ export function Chat({ game, className }: { game: RoomGame; className: string })
             data-testid="chat-lines"
           >
             {chat.length + sending.length === 0 ? (
-              <p className="m-auto text-sm text-white/60">Say hello to {friend.name}.</p>
+              <p className="m-auto text-sm text-white/60">
+                Say hello to {many ? 'everyone' : friend.name}.
+              </p>
             ) : null}
             {chat.map((l) => (
               <p
                 key={l.at}
                 className={`${bubble} ${l.seat === seat ? 'self-end bg-[#7c3aed]' : 'self-start bg-white/12'}`}
               >
-                <span className="sr-only">{l.seat === seat ? 'You' : friend.name}: </span>
+                {many && l.seat !== seat ? (
+                  <span className="block text-xs font-bold text-[#c4b5fd]">{nameOf(l)}</span>
+                ) : (
+                  <span className="sr-only">{nameOf(l)}: </span>
+                )}
                 {l.text}
               </p>
             ))}

@@ -1,4 +1,9 @@
-import type { ClientMessage, RoomEntry, RoomGame } from '@frontier/shared/rooms';
+import {
+  MAX_MESSAGE_LENGTH,
+  type ClientMessage,
+  type RoomEntry,
+  type RoomGame,
+} from '@frontier/shared/rooms';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readMessage, RoomCore, type Connection, type OpenRoom } from '../../../rooms/src/room';
 import { OnlineCarrom, type Aiming, type CarromTable } from '../arcade/carrom/online';
@@ -12,6 +17,15 @@ import {
   type OnlineShot,
   type TableState,
 } from '../arcade/carrom/table';
+import {
+  OnlineMadness,
+  type Controls,
+  type MadAiming,
+  type MadRoom,
+  type MadStep,
+  type MadTable,
+} from '../arcade/carrom/madness/online';
+import { Madness, type MadMove, type MadState } from '../arcade/carrom/madness/sim';
 import { OnlineChess, type ChessTable } from '../arcade/chess/online';
 import { Chess, squareOf, type Color } from '../arcade/chess/rules';
 import { AVATARS, avatarOf, loadProfile } from './profile';
@@ -130,12 +144,14 @@ class Link implements Connection {
   }
 }
 
-const SECRETS = { host: 'h'.repeat(32), join: 'j'.repeat(32) };
+const secretOf = (who: string) => who.padEnd(32, '.');
 
 interface Player {
   client: RoomClient;
   entries: { d: unknown; replay: boolean }[];
   up: boolean[];
+  /** There is somebody else in the room. */
+  together: boolean;
   ended: RoomEnd | null;
   live: unknown[];
   /** The chat as shown; lines still on their way end in "…". */
@@ -147,6 +163,8 @@ function sit(
   role: 'host' | 'join',
   play?: (client: () => RoomClient) => RoomPlay,
   game: RoomGame = 'chess',
+  /** Tells several friends apart. */
+  who: string = role,
 ): Player {
   const p = { entries: [], up: [], ended: null, live: [], chat: [] } as unknown as Player;
   const game0 = play?.(() => p.client);
@@ -158,8 +176,12 @@ function sit(
       p.entries.push({ d: e.d, replay });
       game0?.entry(e, replay);
     },
-    room: (players) => {
-      if (players[0] && players[1]) game0?.ready();
+    room: (players, here) => {
+      game0?.people?.(players, here);
+      const together = players.filter((s) => s !== null).length > 1;
+      if (together) game0?.ready();
+      else if (p.together) game0?.end();
+      p.together = together;
     },
     live: (d) => {
       p.live.push(d);
@@ -174,8 +196,8 @@ function sit(
     url: 'ws://test/room/ARUN-7K4Q',
     role,
     ...(role === 'host' ? { game } : {}),
-    secret: SECRETS[role],
-    player: { name: role, avatar: '🦁' },
+    secret: secretOf(who),
+    player: { name: who, avatar: '🦁' },
     events,
     connect: server.connect,
   });
@@ -215,7 +237,7 @@ describe('staying in a room', () => {
     host.client.act('one');
     await wait();
     server.reachable = false;
-    server.cut(SECRETS.join);
+    server.cut(secretOf('join'));
     host.client.act('two');
     friend.client.act('offline move');
     await wait(3000);
@@ -237,7 +259,7 @@ describe('staying in a room', () => {
     friend.client.act('once');
     await wait(30); // Reached the server; the answer is still on its way.
     expect(server.core.room?.log).toHaveLength(1);
-    server.cut(SECRETS.join);
+    server.cut(secretOf('join'));
     await wait(10_000);
     expect(said(host)).toEqual(['once']);
     expect(said(friend)).toEqual(['once']);
@@ -301,8 +323,8 @@ describe('chat', () => {
     host.client.say('Still there?');
     await wait(30); // Reached the server; the answer is still on its way.
     server.reachable = false;
-    server.cut(SECRETS.host);
-    server.cut(SECRETS.join);
+    server.cut(secretOf('host'));
+    server.cut(secretOf('join'));
     host.client.say('Hello?');
     await wait(3000);
     expect(host.chat).toContain('Hello?…');
@@ -327,14 +349,14 @@ describe('chat', () => {
     const { server, host, friend } = await pair();
     friend.client.say('Bye');
     await wait();
-    server.cut(SECRETS.host);
+    server.cut(secretOf('host'));
     host.client.say('Only for you');
     friend.client.leave();
     await wait(5000);
     expect(host.chat).toEqual([]);
     const next = sit(server, 'join');
     await wait();
-    server.cut(SECRETS.host); // Reconnecting resends whatever is unsent.
+    server.cut(secretOf('host')); // Reconnecting resends whatever is unsent.
     await wait(5000);
     expect(next.chat).toEqual([]);
   });
@@ -432,7 +454,7 @@ describe('online chess', () => {
     const { server, host, friend } = await game();
     host.board.move('e2e4');
     await wait();
-    server.cut(SECRETS.join);
+    server.cut(secretOf('join'));
     friend.board.move('c7c5');
     await wait(5000);
     expect(host.board.chess.fen()).toBe(friend.board.chess.fen());
@@ -659,6 +681,299 @@ describe('online carrom', () => {
     expect(next.table.mine).toBe('black');
     expect(next.table.discs).toEqual(initialDiscs());
     expect(host.table.all).toEqual(next.table.all);
+  });
+});
+
+/** A Madness table without the drawing. Moves end at once. */
+class MadnessTable implements MadTable {
+  onStep: MadTable['onStep'] = null;
+  onAiming: MadTable['onAiming'] = null;
+  game: Madness | null = null;
+  mine = -1;
+  aiming: MadAiming | null = null;
+  jumps = 0;
+  private controls: Controls | null = null;
+
+  openOnline(state: MadState, mine: number, control: Controls) {
+    const players = state.players.map((p) => ({ ...p }));
+    this.game = new Madness(players, state.level, state.seed, state);
+    this.mine = mine;
+    this.controls = control;
+  }
+  remoteStep({ move, after }: MadStep) {
+    // Playing the same move here ends the same way.
+    if (after.phase !== 'over') expect(this.game!.outcome(move).after).toEqual(after);
+    this.game!.load(after);
+  }
+  jump(state: MadState) {
+    this.jumps++;
+    this.game!.load(state);
+  }
+  remoteAiming(aiming: MadAiming) {
+    this.aiming = aiming;
+  }
+  rename(names: (string | null)[]) {
+    names.forEach((name, i) => {
+      if (name !== null) this.game!.players[i]!.name = name;
+    });
+  }
+  /** Who makes the next move, as this device sees it. */
+  control(waited = 0) {
+    return this.controls!(this.game!.turn, waited);
+  }
+  /** Someone at this device makes a move; a shot goes anywhere. */
+  move() {
+    const g = this.game!;
+    const move: MadMove =
+      g.phase === 'choose'
+        ? { t: 'pick', i: 0 }
+        : g.phase === 'corner'
+          ? { t: 'cover', pocket: g.board.pockets.findIndex((_, i) => !g.covered.includes(i)) }
+          : { t: 'shot', s: g.lineAt, angle: Math.random() * 6.28, speed: 900 };
+    const step = { move, ...g.outcome(move) };
+    this.onStep!(step);
+    g.load(step.after);
+  }
+  get state() {
+    return this.game!.save();
+  }
+}
+
+function madPlayer(server: FakeServer, who: string) {
+  const table = new MadnessTable();
+  const seen = { room: null as MadRoom | null };
+  let play!: OnlineMadness;
+  const player = sit(
+    server,
+    who === 'host' ? 'host' : 'join',
+    (client) => {
+      play = new OnlineMadness(
+        table,
+        (d, reset, turn) => client().act(d, reset, turn),
+        (d) => client().live(d),
+        (room) => (seen.room = room),
+      );
+      return play;
+    },
+    'madness',
+    who,
+  );
+  return { who, table, seen, play, player };
+}
+
+describe('online madness', () => {
+  type P = ReturnType<typeof madPlayer>;
+  async function lobby(friends: string[]) {
+    const server = new FakeServer();
+    const all: P[] = [];
+    for (const who of ['host', ...friends]) {
+      all.push(madPlayer(server, who));
+      await wait();
+    }
+    return { server, all, host: all[0]! };
+  }
+  async function game(friends: string[], computers = 0) {
+    const room = await lobby(friends);
+    room.host.play.start('hell', computers);
+    await wait();
+    return room;
+  }
+  /** Exactly one device makes the next move. */
+  const next = (all: P[]) => {
+    const able = all.filter((p) => p.table.control() !== 'away');
+    expect(able).toHaveLength(1);
+    return able[0]!;
+  };
+  const same = (all: P[]) => {
+    for (const p of all) expect(p.table.state).toEqual(all[0]!.table.state);
+  };
+
+  it('six devices and two computers stay identical over many moves', async () => {
+    const { server, all } = await game(['a', 'b', 'c', 'd', 'e'], 2);
+    expect(all.map((p) => p.table.mine)).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(all[0]!.table.state.players).toHaveLength(8);
+    const movers = new Set<string>();
+    for (let i = 0; i < 40; i++) {
+      const mover = next(all);
+      movers.add(mover.who);
+      mover.table.move();
+      await wait();
+      same(all);
+      expect(JSON.stringify(server.core.room!.log).length).toBeLessThan(MAX_MESSAGE_LENGTH / 2);
+    }
+    expect(movers.size).toBe(6);
+    expect(all.every((p) => p.table.jumps === 0)).toBe(true);
+  });
+
+  it('nobody can have the same colour', async () => {
+    const { server, all, host } = await lobby(['a', 'b']);
+    const before = host.seen.room!.colors;
+    all[1]!.play.paint(9);
+    await wait();
+    all[2]!.play.paint(before[0]!);
+    await wait();
+    for (const p of all) {
+      const { colors } = p.seen.room!;
+      expect(colors.slice(0, 3)).toEqual([before[2], 9, before[0]]);
+      expect(new Set(colors).size).toBe(8);
+    }
+    // Someone who comes later sees the same.
+    const late = madPlayer(server, 'c');
+    await wait();
+    expect(late.seen.room!.colors).toEqual(host.seen.room!.colors);
+  });
+
+  it('a reloaded page gets its own place back', async () => {
+    const { server, all } = await game(['a', 'b']);
+    for (let i = 0; i < 5; i++) {
+      next(all).table.move();
+      await wait();
+    }
+    server.cut(secretOf('a'));
+    all[1]!.player.client.stop();
+    const back = madPlayer(server, 'a');
+    await wait(1000);
+    expect(back.table.mine).toBe(1);
+    all[1] = back;
+    same(all);
+    for (let i = 0; i < 5; i++) {
+      next(all).table.move();
+      await wait();
+      same(all);
+    }
+  });
+
+  it('the computer plays for someone who has gone, until they are back', async () => {
+    const { server, all, host } = await game(['a', 'b']);
+    while (host.table.state.turn !== 1) {
+      next(all).table.move();
+      await wait();
+    }
+    const [, a, b] = all as [P, P, P];
+    server.reachable = false;
+    server.cut(secretOf('a'));
+    await wait(5000);
+    expect([host, b].map((p) => p.table.control())).toEqual(['away', 'away']);
+    await wait(10_000);
+    expect([host, b].map((p) => p.table.control())).toEqual(['bot', 'away']);
+    // Both move at the same time: the one that reaches the room first counts, for everyone.
+    a.table.move();
+    host.table.move();
+    await wait();
+    server.reachable = true;
+    await wait(12_000);
+    expect(host.table.jumps + a.table.jumps).toBeGreaterThan(0);
+    same(all);
+    expect(host.table.control(0) === 'bot').toBe(false);
+    for (let i = 0; i < 6; i++) {
+      next(all).table.move();
+      await wait();
+      same(all);
+    }
+  });
+
+  it('plays on when a player or a device falls asleep', async () => {
+    const { all } = await game(['a', 'b'], 1);
+    const turn = all[0]!.table.state.turn;
+    const others = all.filter((p) => p.table.mine !== turn);
+    const patience = turn < 3 ? 60 : 0;
+    expect(others.map((p) => p.table.control(patience))[0]).toBe('bot');
+    expect(others.map((p) => p.table.control(patience))[1]).toBe('away');
+    expect(others.map((p) => p.table.control(patience + 10))[1]).toBe('bot');
+  });
+
+  it('goes on without someone who leaves, and a new friend takes their place', async () => {
+    const { server, all } = await game(['a', 'b']);
+    const [host, a, b] = all as [P, P, P];
+    a.player.client.leave();
+    await wait();
+    const rest = [host, b];
+    for (let i = 0; i < 6; i++) {
+      next(rest).table.move();
+      await wait();
+      same(rest);
+    }
+    const c = madPlayer(server, 'c');
+    await wait();
+    expect(c.table.mine).toBe(1);
+    const now = [host, b, c];
+    for (const p of now) expect(p.table.game!.players[1]!.name).toBe('c');
+    for (let i = 0; i < 6; i++) {
+      next(now).table.move();
+      await wait();
+      same(now);
+    }
+    // The table is full, so the next one watches, and plays in the game after.
+    const d = madPlayer(server, 'd');
+    await wait();
+    expect(d.table.mine).toBe(-1);
+    expect(d.table.control()).toBe('away');
+    expect(d.table.state).toEqual(host.table.state);
+    host.play.start('easy', 0);
+    await wait();
+    expect(d.table.mine).toBe(3);
+    expect(host.table.state.players.map((p) => p.name)).toEqual(['host', 'c', 'b', 'd']);
+  });
+
+  it('ends when nobody else is left, but keeps a result on screen', async () => {
+    const { host, all } = await game(['a']);
+    all[1]!.player.client.leave();
+    await wait();
+    expect(host.seen.room!.running).toBe(false);
+
+    const second = await game(['a']);
+    const over = { ...second.host.table.state, phase: 'over' as const, winner: 0 };
+    second.host.table.onStep!({ move: { t: 'pick', i: 0 }, after: over, events: [] });
+    await wait();
+    expect(second.all[1]!.table.state).toEqual(over);
+    second.all[1]!.player.client.leave();
+    await wait();
+    expect(second.host.seen.room!.running).toBe(true);
+    second.host.play.close();
+    expect(second.host.seen.room!.running).toBe(false);
+  });
+
+  it('two players starting at once play the same game', async () => {
+    const { all } = await lobby(['a', 'b']);
+    all[0]!.play.start('easy', 1);
+    all[1]!.play.start('hell', 3);
+    await wait();
+    same(all);
+    next(all).table.move();
+    await wait();
+    same(all);
+  });
+
+  it('shows where the shooter aims', async () => {
+    const { all } = await game(['a', 'b']);
+    const shooter = next(all);
+    shooter.table.onAiming!({ s: 20, aim: { angle: 1, power: 0.4 } });
+    await wait();
+    for (const p of all)
+      expect(p.table.aiming).toEqual(
+        p === shooter ? null : { s: 20, aim: { angle: 1, power: 0.4 } },
+      );
+  });
+
+  it('ignores moves that make no sense', async () => {
+    const { all, host } = await game(['a']);
+    const { state } = host.table;
+    const { client } = all[1]!.player;
+    const good = { a: 'step', no: 5, seats: [0, 1], colors: [0, 1, 2, 3, 4, 5, 6, 7] };
+    const move = { t: 'pick', i: 0 };
+    client.act(null);
+    client.act({ a: 'paint', c: 99 });
+    client.act({ ...good, move, after: { ...state, discs: [] }, events: [] });
+    client.act({ ...good, move, after: { ...state, turn: 7 }, events: [] });
+    client.act({ ...good, move, after: { ...state, phase: 'choose', offer: ['bomb'] } });
+    client.act({ ...good, move: { t: 'fly' }, after: state });
+    client.act({ ...good, seats: [0], move, after: state });
+    client.live({ no: 0, s: 9999 });
+    client.live('nonsense');
+    await wait();
+    expect(host.table.state).toEqual(state);
+    expect(host.table.jumps).toBe(0);
+    expect(host.table.aiming).toBeNull();
   });
 });
 

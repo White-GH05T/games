@@ -5,6 +5,9 @@ import { findRoom, joinOnArrival, useRoom } from '../../online/roomStore';
 import { useApp } from '../../state/appStore';
 import { games } from '../screens/games';
 
+/** The page a room's game is played on. */
+const pageOf = (game: RoomGame) => (game === 'madness' ? 'carrom' : game);
+
 /**
  * Finds the game a friend's code leads to and goes there, whichever game it is. `here` is the
  * game already on screen, if any.
@@ -27,7 +30,7 @@ export function useJoinFriend(here?: RoomGame) {
     setBusy(true);
     const room = await findRoom(code);
     // Fetched while the button still says so, the game then opens at once.
-    if (room.open && room.game !== here) await games[room.game].load().catch(() => {});
+    if (room.open && room.game !== here) await games[pageOf(room.game)].load().catch(() => {});
     setBusy(false);
     if (!room.open) {
       setProblem(
@@ -42,7 +45,7 @@ export function useJoinFriend(here?: RoomGame) {
       return;
     }
     joinOnArrival(code, room.game);
-    useApp.getState().goTo(room.game);
+    useApp.getState().goTo(pageOf(room.game));
   };
 
   return { join, busy, problem, clear: () => setProblem(null) };

@@ -13,9 +13,13 @@ export function useFriend(): RoomPlayer {
 export function Presence() {
   const playing = useRoom((s) => s.phase === 'playing');
   const up = useRoom((s) => s.up);
-  const friendHere = useRoom((s) => s.here[s.seat === 0 ? 1 : 0]);
-  const friend = useFriend();
-  if (!playing || (up && friendHere)) return null;
+  const seat = useRoom((s) => s.seat);
+  const here = useRoom((s) => s.here);
+  const players = useRoom((s) => s.players);
+  const lost = players.flatMap((p, i) => (p && i !== seat && !here[i] ? [p.name] : []));
+  if (!playing || (up && lost.length === 0)) return null;
+  const names = lost.length > 2 ? `${lost.length} players` : lost.join(' and ');
+  const many = players.length > 2;
   return (
     <p
       className="flex items-center gap-2 rounded-full border border-[#ffb74d]/60 bg-black/80 px-4 py-1.5 text-xs font-bold text-[#ffd9a0] sm:text-sm"
@@ -24,7 +28,7 @@ export function Presence() {
     >
       <WifiOff className="h-4 w-4 shrink-0" aria-hidden="true" />
       {up
-        ? `${friend.name} lost connection. Waiting for them to come back…`
+        ? `${names} lost connection. ${many ? 'The computer plays for them until they are back.' : 'Waiting for them to come back…'}`
         : 'You lost connection. Getting you back in…'}
     </p>
   );
