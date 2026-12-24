@@ -174,6 +174,6 @@ export class OnlinePinball implements RoomPlay {
 
   private vote(votes: [boolean, boolean]) {
     this.votes = votes;
-    this.onVotes(votes[this.seat], votes[this.seat === 0 ? 1 : 0]);
+    this.onVotes(votes[this.seat]!, votes[this.seat === 0 ? 1 : 0]);
   }
 }

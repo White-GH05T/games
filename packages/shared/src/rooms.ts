@@ -3,15 +3,18 @@
  * server (apps/rooms), and the player codes that name the rooms.
  *
  * A player's code is also the address of their room, so one code (and one link) works for
- * every game. The server knows nothing about the rules of the games: it seats two players,
+ * every game. The server knows nothing about the rules of the games: it seats the players,
  * puts their actions in one agreed order and replays them to whoever reconnects.
  */
 
-export const ROOM_GAMES = ['chess', 'carrom', 'pinball'] as const;
+export const ROOM_GAMES = ['chess', 'carrom', 'pinball', 'madness'] as const;
 export type RoomGame = (typeof ROOM_GAMES)[number];
 
-/** 0 is the player whose room it is, 1 the friend who joined. */
-export type Seat = 0 | 1;
+/** How many players each game has room for. */
+export const ROOM_SEATS: Record<RoomGame, number> = { chess: 2, carrom: 2, pinball: 2, madness: 8 };
+
+/** 0 is the player whose room it is; friends get the first free seat after that. */
+export type Seat = number;
 
 export interface RoomPlayer {
   name: string;
@@ -19,7 +22,7 @@ export interface RoomPlayer {
   avatar: string;
 }
 
-/** One recorded action. Entries are numbered in the order both players see them. */
+/** One recorded action. Entries are numbered in the order everyone sees them. */
 export interface RoomEntry {
   n: number;
   seat: Seat;
@@ -33,6 +36,8 @@ export interface ChatLine {
   /** When the server got it. Always later than the line before, so it also names the line. */
   at: number;
   seat: Seat;
+  /** Who said it, should somebody else have their seat by now. */
+  name?: string;
   text: string;
 }
 
@@ -40,7 +45,7 @@ export type ClientMessage =
   | {
       t: 'hello';
       role: 'host' | 'join';
-      /** Proves this device owns the seat; never shown to the other player. */
+      /** Proves this device owns the seat; never shown to other players. */
       secret: string;
       player: RoomPlayer;
       /** Hosts say which game they are opening. */
@@ -49,15 +54,19 @@ export type ClientMessage =
       room?: string;
       have?: number;
     }
-  /** Recorded and sent to both players. `reset` drops the entries before it. */
-  | { t: 'act'; k: number; d: unknown; reset?: boolean }
+  /**
+   * Recorded and sent to every player. `reset` drops the entries before it. When two devices
+   * may make the same move, `turn` numbers it: only the first one with each number counts.
+   */
+  | { t: 'act'; k: number; d: unknown; reset?: boolean; turn?: number }
   /** A chat message. `k` continues the count of the sender's acts. */
   | { t: 'say'; k: number; text: string }
-  /** Passed straight to the other player and forgotten. */
+  /** Passed straight to the other players and forgotten. */
   | { t: 'live'; d: unknown }
   | { t: 'leave' };
 
-export type RoomPair<T> = [T, T];
+/** One value for each seat of the room, taken or not. */
+export type PerSeat<T> = T[];
 
 export type RoomError =
   /** Someone else already uses this code. */
@@ -75,19 +84,21 @@ export type ServerMessage =
       room: string;
       game: RoomGame;
       seat: Seat;
-      players: RoomPair<RoomPlayer | null>;
-      here: RoomPair<boolean>;
+      players: PerSeat<RoomPlayer | null>;
+      here: PerSeat<boolean>;
       /** Entries this device has not seen. */
       log: RoomEntry[];
       /** Number of the next entry to be recorded. */
       next: number;
       /** Highest `k` recorded from this seat. */
       k: number;
-      /** What these two players have said so far. */
+      /** What these players have said so far. */
       chat: ChatLine[];
     }
-  | { t: 'room'; players: RoomPair<RoomPlayer | null>; here: RoomPair<boolean> }
+  | { t: 'room'; players: PerSeat<RoomPlayer | null>; here: PerSeat<boolean> }
   | ({ t: 'act' } & RoomEntry)
+  /** An action that came too late: somebody else had that turn already. */
+  | { t: 'skip'; k: number }
   | ({ t: 'say'; k: number } & ChatLine)
   | { t: 'live'; d: unknown }
   /** The room is gone for this device; it should not reconnect. */

@@ -8,9 +8,10 @@ import {
   type RoomError,
   type RoomGame,
   type RoomLookup,
-  type RoomPair,
+  type PerSeat,
   type RoomPlayer,
   type Seat,
+  ROOM_SEATS,
   type ServerMessage,
 } from '@frontier/shared/rooms';
 
@@ -27,16 +28,20 @@ export interface Connection {
 export interface OpenRoom {
   id: string;
   game: RoomGame;
-  players: RoomPair<RoomPlayer | null>;
+  players: PerSeat<RoomPlayer | null>;
   /** Fingerprint of the device holding each seat. */
-  holders: RoomPair<string | null>;
+  holders: PerSeat<string | null>;
   log: RoomEntry[];
   /** Number the next entry gets. */
   next: number;
   /** Highest `k` recorded from each seat. */
-  k: RoomPair<number>;
-  /** What the two players have said to each other; gone when either leaves. */
+  k: PerSeat<number>;
+  /** What the players have said; gone once the owner is alone again. */
   chat: ChatLine[];
+  /** The highest `turn` recorded, for games that number their moves. */
+  turn?: number;
+  /** The last chat line from before each player came, which they don't get to see. */
+  before?: PerSeat<number>;
 }
 
 /** Entries kept since the last reset. A chess game is a few hundred at most. */
@@ -46,8 +51,8 @@ export const MAX_CHAT = 50;
 
 /**
  * The rules of a room, independent of where it runs. It seats the player whose code it is and
- * one friend, numbers their actions in one shared order, and replays what was missed to
- * whoever comes back.
+ * as many friends as the game has room for, numbers their actions in one shared order, and
+ * replays what was missed to whoever comes back.
  */
 export class RoomCore {
   constructor(
@@ -60,7 +65,7 @@ export class RoomCore {
   lookup(): RoomLookup {
     const r = this.room;
     if (!r?.players[0]) return { open: false };
-    return { open: true, game: r.game, host: r.players[0], full: r.players[1] !== null };
+    return { open: true, game: r.game, host: r.players[0], full: !r.players.includes(null) };
   }
 
   /**
@@ -79,14 +84,15 @@ export class RoomCore {
       if (owner !== null && owner !== who) return this.refuse(c, 'taken');
       if (!isRoomGame(m.game)) return this.refuse(c, 'bad-request');
       if (this.room && this.room.game !== m.game) this.close('left');
+      const seats = Array.from({ length: ROOM_SEATS[m.game] }, (_, i) => i);
       this.room ??= {
         id: this.newId(),
         game: m.game,
-        players: [player, null],
-        holders: [who, null],
+        players: seats.map((i) => (i === 0 ? player : null)),
+        holders: seats.map((i) => (i === 0 ? who : null)),
         log: [],
         next: 0,
-        k: [0, 0],
+        k: seats.map(() => 0),
         chat: [],
       };
       this.seat(c, 0, player, m);
@@ -95,9 +101,16 @@ export class RoomCore {
     const r = this.room;
     if (!r) return this.refuse(c, 'closed');
     if (r.holders[0] === who) return this.refuse(c, 'self');
-    if (r.holders[1] !== null && r.holders[1] !== who) return this.refuse(c, 'full');
-    r.holders[1] = who;
-    this.seat(c, 1, player, m);
+    // Back to their own seat, or else the first free one.
+    const held = r.holders.indexOf(who);
+    const seat = held > 0 ? held : r.holders.indexOf(null);
+    if (seat < 0) return this.refuse(c, 'full');
+    if (held < 0) {
+      r.before ??= r.players.map(() => 0);
+      r.before[seat] = r.chat.at(-1)?.at ?? 0;
+    }
+    r.holders[seat] = who;
+    this.seat(c, seat, player, m);
   }
 
   private seat(
@@ -126,8 +139,8 @@ export class RoomCore {
       here: this.here(),
       log: r.log.filter((e) => e.n >= have),
       next: r.next,
-      k: r.k[seat],
-      chat: r.chat,
+      k: r.k[seat]!,
+      chat: r.chat.filter((l) => l.at > (r.before?.[seat] ?? 0)),
     });
     this.announce(c);
   }
@@ -135,9 +148,17 @@ export class RoomCore {
   act(c: Connection, m: Extract<ClientMessage, { t: 'act' }>) {
     const r = this.room;
     const seat = c.seat;
-    if (!r || seat === null || !r.players[1]) return;
-    if (!Number.isInteger(m.k) || m.k <= r.k[seat]) return; // Already recorded.
+    if (!r || seat === null || this.alone) return;
+    if (!Number.isInteger(m.k) || m.k <= r.k[seat]!) return; // Already recorded.
     if (!m.reset && r.log.length >= MAX_LOG) return;
+    if (Number.isInteger(m.turn)) {
+      if (m.turn! <= (r.turn ?? -1)) {
+        r.k[seat] = m.k;
+        c.send({ t: 'skip', k: m.k });
+        return;
+      }
+      r.turn = m.turn!;
+    }
     const entry: RoomEntry = { n: r.next++, seat, k: m.k, d: m.d };
     r.k[seat] = m.k;
     if (m.reset) r.log = [entry];
@@ -149,10 +170,11 @@ export class RoomCore {
     const r = this.room;
     const seat = c.seat;
     const text = cleanChat(m.text);
-    if (!r || seat === null || !r.players[1] || !text) return;
-    if (!Number.isInteger(m.k) || m.k <= r.k[seat]) return; // Already said.
+    if (!r || seat === null || this.alone || !text) return;
+    if (!Number.isInteger(m.k) || m.k <= r.k[seat]!) return; // Already said.
     r.k[seat] = m.k;
-    const line: ChatLine = { at: Math.max(now, (r.chat.at(-1)?.at ?? 0) + 1), seat, text };
+    const at = Math.max(now, (r.chat.at(-1)?.at ?? 0) + 1);
+    const line: ChatLine = { at, seat, name: r.players[seat]!.name, text };
     r.chat = [...r.chat, line].slice(-MAX_CHAT);
     for (const to of this.connections())
       if (to.seat !== null) to.send({ t: 'say', k: m.k, ...line });
@@ -173,13 +195,24 @@ export class RoomCore {
       this.close('left');
       return;
     }
+    const { seat } = c;
     c.seat = null;
-    r.players[1] = null;
-    r.holders[1] = null;
-    r.k[1] = 0;
-    r.log = [];
-    r.chat = [];
+    r.players[seat] = null;
+    r.holders[seat] = null;
+    r.k[seat] = 0;
+    // The others carry on; a game with nobody left to play it is over.
+    if (this.alone) {
+      r.log = [];
+      r.chat = [];
+      delete r.turn;
+      delete r.before;
+    }
     this.announce(c);
+  }
+
+  /** No friend has a seat. */
+  private get alone(): boolean {
+    return !this.room?.players.some((p, i) => i > 0 && p !== null);
   }
 
   /** A connection dropped. The seat is kept for them. */
@@ -199,8 +232,8 @@ export class RoomCore {
     }
   }
 
-  here(): RoomPair<boolean> {
-    const here: RoomPair<boolean> = [false, false];
+  here(): PerSeat<boolean> {
+    const here: PerSeat<boolean> = this.room?.players.map(() => false) ?? [];
     for (const c of this.connections()) if (c.seat !== null) here[c.seat] = true;
     return here;
   }

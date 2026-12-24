@@ -1,7 +1,19 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import { ArrowLeft, Crown, FastForward, Heart, RotateCcw, Settings2, Trophy } from 'lucide-react';
+import {
+  ArrowLeft,
+  Cpu,
+  Crown,
+  FastForward,
+  Heart,
+  LoaderCircle,
+  RotateCcw,
+  Settings2,
+  Trophy,
+  WifiOff,
+} from 'lucide-react';
 import { colorOf, TASK_COLORS } from '../../arcade/carrom/madness/art';
 import { MadnessGame, type MadHud } from '../../arcade/carrom/madness/MadnessGame';
+import { leaderOf, OnlineMadness, type MadRoom } from '../../arcade/carrom/madness/online';
 import {
   MAD_LEVEL_INFO,
   POWERS,
@@ -11,16 +23,24 @@ import {
 } from '../../arcade/carrom/madness/powers';
 import {
   defaultName,
+  FIRST_COLORS,
   loadMadSave,
   tidyName,
   writeMadSave,
   type MadSave,
 } from '../../arcade/carrom/madness/setup';
+import { MAX_PLAYERS } from '../../arcade/carrom/madness/board';
 import { Madness } from '../../arcade/carrom/madness/sim';
 import { useProfile } from '../../online/profile';
+import { headedForRoom, onlineAvailable, useRoom } from '../../online/roomStore';
 import { useApp } from '../../state/appStore';
+import { Chat } from '../online/Chat';
+import { LeaveGame } from '../online/LeaveGame';
+import { OnlineLobby } from '../online/OnlineLobby';
+import { Presence } from '../online/Presence';
 import { Coin, POWER_ICONS, TaskIcon } from './looks';
-import { MAD_BUTTON, MAD_GOLD, MAD_PLAIN, MadnessSetup } from './MadnessSetup';
+import { MadnessLobby } from './MadnessLobby';
+import { MAD_BUTTON, MAD_GOLD, MAD_PLAIN, MadnessSetup, type MadPlace } from './MadnessSetup';
 import type { CarromPlay } from './ModeToggle';
 
 const ROUND_BUTTON =
@@ -33,7 +53,10 @@ function deal(save: MadSave) {
   return new Madness(save.seats.slice(0, save.count), save.level, newSeed());
 }
 
-function PlayerChip({ hud, seat }: { hud: MadHud; seat: number }) {
+/** Somebody who can't play for themselves right now, or the player at this device. */
+type Mark = 'you' | 'lost' | 'gone' | null;
+
+function PlayerChip({ hud, seat, mark }: { hud: MadHud; seat: number; mark: Mark }) {
   const p = hud.players[seat]!;
   const active = hud.turn === seat && hud.phase !== 'over';
   const { accent } = colorOf(p.color);
@@ -49,8 +72,13 @@ function PlayerChip({ hud, seat }: { hud: MadHud; seat: number }) {
     >
       <Coin color={p.color} className="h-4 w-4 sm:h-5 sm:w-5" />
       <span className="min-w-0 flex-1 truncate text-left text-[11px] font-bold text-white sm:text-sm">
-        {p.name}
+        {mark === 'you' ? 'You' : p.name}
       </span>
+      {mark === 'lost' ? (
+        <WifiOff className="h-3.5 w-3.5 shrink-0 text-[#ffd9a0]" aria-label="Lost connection" />
+      ) : mark === 'gone' ? (
+        <Cpu className="h-3.5 w-3.5 shrink-0 text-white/60" aria-label="Now a computer" />
+      ) : null}
       {p.lives > 0 ? (
         <span
           className="flex shrink-0 items-center text-[11px] font-bold text-[#ff7b8c]"
@@ -164,12 +192,22 @@ function Result({
   onAgain,
   onSetup,
   onBack,
+  me = -1,
+  waiting = null,
+  alone = false,
+  setupLabel = 'Players',
 }: {
   hud: MadHud;
   prize: number;
   onAgain: () => void;
   onSetup: () => void;
   onBack: () => void;
+  /** Online: the player at this device. */
+  me?: number;
+  /** Online: what has to happen before there can be another game. */
+  waiting?: string | null;
+  alone?: boolean;
+  setupLabel?: string;
 }) {
   const winner = hud.players[hud.winner!]!;
   const { accent } = colorOf(winner.color);
@@ -183,7 +221,9 @@ function Result({
           data-testid="madness-result"
         >
           <Crown className="h-10 w-10" style={{ color: accent }} aria-hidden="true" />
-          <h2 className="text-3xl leading-tight font-extrabold text-white">{winner.name} wins!</h2>
+          <h2 className="text-3xl leading-tight font-extrabold text-white">
+            {hud.winner === me ? 'You win!' : `${winner.name} wins!`}
+          </h2>
           {prize > 0 ? (
             <p className="flex items-center gap-1.5 text-lg font-extrabold text-[#ffd84d]">
               <Trophy className="h-5 w-5" aria-hidden="true" />+{prize}
@@ -203,17 +243,24 @@ function Result({
               </li>
             ))}
           </ol>
-          <button type="button" onClick={onAgain} className={`${MAD_BUTTON} ${MAD_GOLD} w-full`}>
-            <RotateCcw className="h-5 w-5" aria-hidden="true" />
-            Play again
-          </button>
+          {waiting ? (
+            <p className="flex items-center gap-2 py-2 text-sm font-bold text-white" role="status">
+              {alone ? null : <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />}
+              {waiting}
+            </p>
+          ) : (
+            <button type="button" onClick={onAgain} className={`${MAD_BUTTON} ${MAD_GOLD} w-full`}>
+              <RotateCcw className="h-5 w-5" aria-hidden="true" />
+              Play again
+            </button>
+          )}
           <div className="grid w-full grid-cols-2 gap-2">
             <button
               type="button"
               onClick={onSetup}
               className={`${MAD_BUTTON} ${MAD_PLAIN} px-2 text-sm`}
             >
-              Players
+              {setupLabel}
             </button>
             <button
               type="button"
@@ -286,6 +333,20 @@ export function MadnessScreen({ onMode }: { onMode: (mode: CarromPlay) => void }
   const [setup, setSetup] = useState(true);
   const [prize, setPrize] = useState(0);
   const [note, setNote] = useState<{ text: string; at: number } | null>(null);
+  const [place, setPlace] = useState<MadPlace>(() =>
+    onlineAvailable && headedForRoom('madness') ? 'online' : 'here',
+  );
+  const playRef = useRef<OnlineMadness | null>(null);
+  const [room, setRoom] = useState<MadRoom>({
+    game: 0,
+    running: false,
+    mine: -1,
+    seats: [],
+    colors: FIRST_COLORS,
+  });
+  const [computers, setComputers] = useState(0);
+  const [confirmLeave, setConfirmLeave] = useState(false);
+  const { phase, role, players, here, seat } = useRoom();
   const [save, setSave] = useState<MadSave>(() => {
     const saved = loadMadSave();
     // The first seat takes the name this device plays under online.
@@ -323,7 +384,28 @@ export function MadnessScreen({ onMode }: { onMode: (mode: CarromPlay) => void }
       deal(saveRef.current),
     );
     gameRef.current = game;
+    const rooms = useRoom.getState();
+    let dealt = 0;
+    const play = new OnlineMadness(game, rooms.act, rooms.live, (next) => {
+      setRoom(next);
+      if (next.game === dealt) return;
+      dealt = next.game;
+      setPrize(0);
+      setPlace('online');
+      setSetup(false);
+      setNote(null);
+    });
+    playRef.current = play;
+    game.onWin = (winner) => {
+      const { level: on, seats, mine } = play.table;
+      if (winner !== mine) return;
+      const won = seats.filter((s) => s < 0).length * MAD_LEVEL_INFO[on].prize;
+      setPrize(won);
+      changeRef.current({ trophies: saveRef.current.trophies + won });
+    };
+    const detach = rooms.attach('madness', play);
     return () => {
+      detach();
       game.dispose();
       gameRef.current = null;
     };
@@ -331,15 +413,27 @@ export function MadnessScreen({ onMode }: { onMode: (mode: CarromPlay) => void }
 
   useEffect(() => gameRef.current?.setFast(save.fast), [save.fast]);
 
+  const { level } = save;
+  const online = place === 'online' && room.running;
+  const together = phase === 'playing';
+  const leader = leaderOf(players, here);
+  const taken = players.flatMap((p, i) => (p ? [i] : []));
+  const free = players.flatMap((p, i) => (p ? [] : [i]));
+  const bots = Math.min(Math.max(computers, 2 - taken.length), MAX_PLAYERS - taken.length);
+  // The panel is open, and online also whenever no game is on the table.
+  const settingUp = place === 'online' ? !room.running : setup;
+
   // While the table is being set up, the board behind shows how it will look.
-  const { count, level } = save;
-  const colors = save.seats
-    .slice(0, count)
-    .map((s) => s.color)
-    .join();
+  const colors = (
+    place === 'online' && together
+      ? [...taken, ...free.slice(0, bots)].map((i) => room.colors[i]!)
+      : save.seats.slice(0, save.count).map((s) => s.color)
+  ).join();
   useEffect(() => {
-    if (setup) gameRef.current?.play(deal(saveRef.current), true);
-  }, [setup, count, colors]);
+    if (!settingUp) return;
+    const seats = colors.split(',').map((c) => ({ name: '', color: Number(c), computer: true }));
+    gameRef.current?.play(new Madness(seats, 'easy', newSeed()), true);
+  }, [settingUp, colors]);
 
   const start = (resume: boolean) => {
     const { game } = save;
@@ -352,7 +446,25 @@ export function MadnessScreen({ onMode }: { onMode: (mode: CarromPlay) => void }
     canvasRef.current?.focus();
   };
 
-  const n = hud?.players.length ?? count;
+  const back = () => {
+    if (online && hud?.phase !== 'over') setConfirmLeave(true);
+    else goTo('menu');
+  };
+  /** Leaves the room, if there is one, to play in another way. */
+  const quit = () => {
+    if (phase !== 'idle') useRoom.getState().leave();
+    playRef.current?.close();
+  };
+  // A question left open when the game ended must not come back in the next one.
+  if (confirmLeave && (!online || hud?.phase === 'over')) setConfirmLeave(false);
+  const markOf = (player: number): Mark => {
+    if (!online) return null;
+    if (player === room.mine) return 'you';
+    const at = room.seats[player] ?? -1;
+    return at < 0 ? null : !players[at] ? 'gone' : here[at] ? null : 'lost';
+  };
+
+  const n = hud?.players.length ?? save.count;
   const now = hud?.players[hud.turn];
   const fresh = note && note.at === hud?.messageId ? note.text : null;
   const hint =
@@ -364,9 +476,13 @@ export function MadnessScreen({ onMode }: { onMode: (mode: CarromPlay) => void }
           ? 'Pick one of the three powers.'
           : hud.blocked && hud.canShoot
             ? 'Something is in the way: slide the striker clear of it.'
-            : now.computer
-              ? `${now.name} is playing.`
-              : `${now.name}: slide the striker, pull back to aim and let go. Pocket the ${colorOf(now.color).name.toLowerCase()} coins.`;
+            : online && room.mine < 0
+              ? 'You are watching. You can play in the next game.'
+              : now.computer
+                ? `${now.name} is playing.`
+                : online && hud.turn !== room.mine
+                  ? `${now.name} is playing. You can see where they aim.`
+                  : `${online ? 'Your turn' : now.name}: slide the striker, pull back to aim and let go. Pocket the ${colorOf(now.color).name.toLowerCase()} coins.`;
 
   return (
     <div className="mad-bg safe-area carrom-layout relative" data-testid="madness-screen">
@@ -376,7 +492,7 @@ export function MadnessScreen({ onMode }: { onMode: (mode: CarromPlay) => void }
       >
         <button
           type="button"
-          onClick={() => goTo('menu')}
+          onClick={back}
           aria-label="Back to games"
           title="Back to games"
           className={ROUND_BUTTON}
@@ -388,29 +504,37 @@ export function MadnessScreen({ onMode }: { onMode: (mode: CarromPlay) => void }
           aria-live="polite"
           data-testid="madness-message"
         >
-          {setup ? null : (
+          {settingUp ? null : (
             <span key={hud?.messageId} className="animate-[fadein_300ms_ease-out]">
               {hud?.message}
             </span>
           )}
         </p>
-        <button
-          type="button"
-          onClick={() => setSetup(true)}
-          aria-label="Players and new game"
-          title="Players and new game"
-          className={ROUND_BUTTON}
-        >
-          <Settings2 className="h-5 w-5" aria-hidden="true" />
-        </button>
+        {online ? (
+          together && !settingUp ? (
+            <Chat game="madness" className={ROUND_BUTTON} />
+          ) : (
+            <span className={`${ROUND_BUTTON} invisible`} />
+          )
+        ) : (
+          <button
+            type="button"
+            onClick={() => setSetup(true)}
+            aria-label="Players and new game"
+            title="Players and new game"
+            className={ROUND_BUTTON}
+          >
+            <Settings2 className="h-5 w-5" aria-hidden="true" />
+          </button>
+        )}
       </header>
 
       <ul
         style={{ gridArea: 'msg', '--cols': Math.min(n, 4), '--wide': n } as CSSProperties}
         className="mad-players grid gap-1 px-2 pb-1 sm:gap-1.5 sm:px-4"
       >
-        {hud && !setup
-          ? hud.players.map((_, i) => <PlayerChip key={i} hud={hud} seat={i} />)
+        {hud && !settingUp
+          ? hud.players.map((_, i) => <PlayerChip key={i} hud={hud} seat={i} mark={markOf(i)} />)
           : null}
       </ul>
 
@@ -422,8 +546,8 @@ export function MadnessScreen({ onMode }: { onMode: (mode: CarromPlay) => void }
           aria-label="Carrom board. Drag along your line to place the striker, pull back anywhere to aim and release to shoot. Arrow keys move the striker."
           data-testid="madness-canvas"
         />
-        {hud?.news && !setup ? <News news={hud.news} /> : null}
-        {hud && hud.offer.length > 0 && !setup ? (
+        {hud?.news && !settingUp ? <News news={hud.news} /> : null}
+        {hud && hud.offer.length > 0 && !settingUp ? (
           <PowerCards
             offer={hud.offer}
             onPick={(i) => {
@@ -432,37 +556,64 @@ export function MadnessScreen({ onMode }: { onMode: (mode: CarromPlay) => void }
             }}
           />
         ) : null}
-        {hud?.phase === 'over' && !setup ? (
-          <Result
-            hud={hud}
-            prize={prize}
-            onAgain={() => start(false)}
-            onSetup={() => setSetup(true)}
-            onBack={() => goTo('menu')}
-          />
+        {hud?.phase === 'over' && !settingUp ? (
+          online ? (
+            <Result
+              hud={hud}
+              prize={prize}
+              me={room.mine}
+              alone={!together}
+              waiting={
+                !together
+                  ? 'Everyone else has left.'
+                  : leader === seat
+                    ? null
+                    : `Waiting for ${players[leader]?.name ?? 'your friend'} to start another…`
+              }
+              setupLabel="Lobby"
+              onAgain={() => playRef.current?.start(level, bots)}
+              onSetup={() => playRef.current?.close()}
+              onBack={() => goTo('menu')}
+            />
+          ) : (
+            <Result
+              hud={hud}
+              prize={prize}
+              onAgain={() => start(false)}
+              onSetup={() => setSetup(true)}
+              onBack={() => goTo('menu')}
+            />
+          )
+        ) : null}
+        {online ? (
+          <div className="pointer-events-none absolute inset-x-0 bottom-1 flex justify-center px-2">
+            <Presence />
+          </div>
         ) : null}
       </div>
 
       <div style={{ gridArea: 'ctrl' }} className="flex justify-center px-3 pb-2">
         <div className="flex w-full max-w-xl flex-col items-center gap-1">
           <div className="flex w-full items-center gap-2">
-            {hud && !setup ? (
+            {hud && !settingUp ? (
               <Chips hud={hud} onNote={(text) => setNote({ text, at: hud.messageId })} />
             ) : (
               <div className="h-8 flex-1" />
             )}
-            <button
-              type="button"
-              aria-pressed={save.fast}
-              onClick={() => change({ fast: !save.fast })}
-              aria-label="Fast computer turns"
-              title="Fast computer turns"
-              className={`grid h-8 w-9 shrink-0 place-items-center rounded-full border border-white/12 ${
-                save.fast ? 'bg-[#ffd84d] text-[#3a2000]' : 'bg-white/10 text-white'
-              }`}
-            >
-              <FastForward className="h-4 w-4" aria-hidden="true" />
-            </button>
+            {place === 'online' ? null : (
+              <button
+                type="button"
+                aria-pressed={save.fast}
+                onClick={() => change({ fast: !save.fast })}
+                aria-label="Fast computer turns"
+                title="Fast computer turns"
+                className={`grid h-8 w-9 shrink-0 place-items-center rounded-full border border-white/12 ${
+                  save.fast ? 'bg-[#ffd84d] text-[#3a2000]' : 'bg-white/10 text-white'
+                }`}
+              >
+                <FastForward className="h-4 w-4" aria-hidden="true" />
+              </button>
+            )}
           </div>
           <input
             type="range"
@@ -476,19 +627,44 @@ export function MadnessScreen({ onMode }: { onMode: (mode: CarromPlay) => void }
             aria-label="Striker position"
           />
           <p className="line-clamp-2 h-8 text-center text-[11px] leading-4 text-white/65">
-            {setup ? '' : (fresh ?? hint)}
+            {settingUp ? '' : (fresh ?? hint)}
           </p>
         </div>
       </div>
 
-      {setup ? (
+      {settingUp ? (
         <>
           <MadnessSetup
             save={save}
             onChange={change}
             onStart={() => start(false)}
             onResume={save.game ? () => start(true) : null}
-            onMode={onMode}
+            onMode={(mode) => {
+              quit();
+              onMode(mode);
+            }}
+            place={place}
+            onPlace={(next) => {
+              quit();
+              setSetup(true);
+              setPlace(next);
+            }}
+            lobby={
+              together ? (
+                <MadnessLobby
+                  room={room}
+                  leader={leader}
+                  computers={bots}
+                  onComputers={setComputers}
+                  level={level}
+                  onLevel={(next) => change({ level: next })}
+                  onPaint={(color) => playRef.current?.paint(color)}
+                  onStart={() => playRef.current?.start(level, bots)}
+                />
+              ) : (
+                <OnlineLobby game="madness" title="Carrom Madness" accent="#ffd84d" />
+              )
+            }
           />
           <button
             type="button"
@@ -499,7 +675,23 @@ export function MadnessScreen({ onMode }: { onMode: (mode: CarromPlay) => void }
           >
             <ArrowLeft className="h-5 w-5" aria-hidden="true" />
           </button>
+          {place === 'online' && together ? (
+            <div className="absolute top-2 right-2 z-30 rounded-full bg-[#231a3d] sm:top-3 sm:right-4">
+              <Chat game="madness" className={ROUND_BUTTON} />
+            </div>
+          ) : null}
         </>
+      ) : null}
+      {confirmLeave && online && hud?.phase !== 'over' ? (
+        <LeaveGame
+          text={
+            role === 'host'
+              ? 'You opened this game, so it ends for everyone.'
+              : 'The others go on, and the computer plays for you.'
+          }
+          onLeave={() => goTo('menu')}
+          onStay={() => setConfirmLeave(false)}
+        />
       ) : null}
       <span className="sr-only" data-testid="madness-level">
         {MAD_LEVEL_INFO[level].label}

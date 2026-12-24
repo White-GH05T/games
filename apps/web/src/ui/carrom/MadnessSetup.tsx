@@ -1,8 +1,8 @@
-import { useState } from 'react';
-import { Cpu, Play, RotateCcw, Trophy, User } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
+import { Cpu, Globe, Play, RotateCcw, Smartphone, Trophy, User } from 'lucide-react';
 import { COLORS } from '../../arcade/carrom/madness/art';
 import { MAX_PLAYERS, MIN_PLAYERS, SHAPE_NAMES } from '../../arcade/carrom/madness/board';
-import { MAD_LEVEL_INFO, MAD_LEVELS } from '../../arcade/carrom/madness/powers';
+import { MAD_LEVEL_INFO, MAD_LEVELS, type MadLevel } from '../../arcade/carrom/madness/powers';
 import {
   defaultName,
   NAME_LENGTH,
@@ -11,6 +11,7 @@ import {
   type MadSave,
 } from '../../arcade/carrom/madness/setup';
 import type { MadPlayer } from '../../arcade/carrom/madness/sim';
+import { onlineAvailable } from '../../online/roomStore';
 import { GameLogo } from '../components/GameLogo';
 import { Coin, LEVEL_ICONS, Shape } from './looks';
 import { ModeToggle, type CarromPlay } from './ModeToggle';
@@ -131,22 +132,28 @@ function SeatRow({
   );
 }
 
-function LevelPicker({ save, onChange }: { save: MadSave; onChange: (s: MadSave) => void }) {
-  const info = MAD_LEVEL_INFO[save.level];
+export function LevelPicker({
+  level,
+  onPick,
+}: {
+  level: MadLevel;
+  onPick: (level: MadLevel) => void;
+}) {
+  const info = MAD_LEVEL_INFO[level];
   return (
     <div className="w-full">
       <div className="grid grid-cols-4 gap-1.5" role="group" aria-label="Level">
         {MAD_LEVELS.map((l) => {
           const m = MAD_LEVEL_INFO[l];
           const Icon = LEVEL_ICONS[l];
-          const on = l === save.level;
+          const on = l === level;
           return (
             <button
               key={l}
               type="button"
               aria-pressed={on}
               aria-label={`${m.label} level, ${m.prize} ${m.prize === 1 ? 'trophy' : 'trophies'} for each computer you beat`}
-              onClick={() => onChange({ ...save, level: l })}
+              onClick={() => onPick(l)}
               className="flex flex-col items-center gap-0.5 rounded-xl border-2 px-1 py-1.5 transition-colors"
               style={{
                 borderColor: on ? m.color : 'rgba(255,255,255,0.1)',
@@ -173,12 +180,52 @@ function LevelPicker({ save, onChange }: { save: MadSave; onChange: (s: MadSave)
   );
 }
 
+/** Everyone on this device, or each on their own. */
+export type MadPlace = 'here' | 'online';
+
+function PlaceToggle({ place, onPick }: { place: MadPlace; onPick: (place: MadPlace) => void }) {
+  if (!onlineAvailable) return null;
+  return (
+    <div
+      className="grid w-full grid-cols-2 gap-1 rounded-xl bg-black/30 p-1"
+      role="group"
+      aria-label="Where to play"
+    >
+      {(
+        [
+          ['here', 'This device', Smartphone],
+          ['online', 'Online', Globe],
+        ] as const
+      ).map(([id, label, Icon]) => (
+        <button
+          key={id}
+          type="button"
+          aria-pressed={id === place}
+          onClick={() => {
+            if (id !== place) onPick(id);
+          }}
+          className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-sm font-extrabold ${
+            id === place ? 'bg-white/18 text-white' : 'text-white/60 hover:text-white'
+          }`}
+          data-testid={`madness-${id}`}
+        >
+          <Icon className="h-4 w-4" aria-hidden="true" />
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function MadnessSetup({
   save,
   onChange,
   onStart,
   onResume,
   onMode,
+  place,
+  onPlace,
+  lobby,
 }: {
   save: MadSave;
   onChange: (save: MadSave) => void;
@@ -186,6 +233,10 @@ export function MadnessSetup({
   /** There is a game to go on with. */
   onResume: (() => void) | null;
   onMode: (mode: CarromPlay) => void;
+  place: MadPlace;
+  onPlace: (place: MadPlace) => void;
+  /** Shown in place of the seats when playing online. */
+  lobby: ReactNode;
 }) {
   const [open, setOpen] = useState<number | null>(null);
   return (
@@ -208,59 +259,66 @@ export function MadnessSetup({
             </div>
           </div>
           <ModeToggle mode="madness" onPick={onMode} />
+          <PlaceToggle place={place} onPick={onPlace} />
 
-          {onResume ? (
-            <button
-              type="button"
-              onClick={onResume}
-              className={`${MAD_BUTTON} ${MAD_GOLD} w-full`}
-              data-testid="madness-resume"
-            >
-              <Play className="h-5 w-5" aria-hidden="true" />
-              Continue game
-            </button>
-          ) : null}
+          {place === 'online' ? (
+            lobby
+          ) : (
+            <>
+              {onResume ? (
+                <button
+                  type="button"
+                  onClick={onResume}
+                  className={`${MAD_BUTTON} ${MAD_GOLD} w-full`}
+                  data-testid="madness-resume"
+                >
+                  <Play className="h-5 w-5" aria-hidden="true" />
+                  Continue game
+                </button>
+              ) : null}
 
-          <section className="w-full" aria-label="Players">
-            <p className="mb-1.5 text-left text-xs font-bold text-white/75">
-              {save.count} players: {SHAPE_NAMES[save.count]!.toLowerCase()} board
-            </p>
-            <CountPicker
-              count={save.count}
-              onPick={(count) => {
-                setOpen(null);
-                onChange({ ...save, count });
-              }}
-            />
-            <ul className="mt-2 flex flex-col gap-1.5">
-              {save.seats.slice(0, save.count).map((_, i) => (
-                <SeatRow
-                  key={i}
-                  seats={save.seats}
-                  seat={i}
-                  open={open === i}
-                  onOpen={() => setOpen(open === i ? null : i)}
-                  onChange={(seats) => onChange({ ...save, seats })}
+              <section className="w-full" aria-label="Players">
+                <p className="mb-1.5 text-left text-xs font-bold text-white/75">
+                  {save.count} players: {SHAPE_NAMES[save.count]!.toLowerCase()} board
+                </p>
+                <CountPicker
+                  count={save.count}
+                  onPick={(count) => {
+                    setOpen(null);
+                    onChange({ ...save, count });
+                  }}
                 />
-              ))}
-            </ul>
-          </section>
+                <ul className="mt-2 flex flex-col gap-1.5">
+                  {save.seats.slice(0, save.count).map((_, i) => (
+                    <SeatRow
+                      key={i}
+                      seats={save.seats}
+                      seat={i}
+                      open={open === i}
+                      onOpen={() => setOpen(open === i ? null : i)}
+                      onChange={(seats) => onChange({ ...save, seats })}
+                    />
+                  ))}
+                </ul>
+              </section>
 
-          <LevelPicker save={save} onChange={onChange} />
+              <LevelPicker level={save.level} onPick={(level) => onChange({ ...save, level })} />
 
-          <button
-            type="button"
-            onClick={onStart}
-            className={`${MAD_BUTTON} ${onResume ? MAD_PLAIN : MAD_GOLD} w-full`}
-            data-testid="madness-start"
-          >
-            {onResume ? (
-              <RotateCcw className="h-5 w-5" aria-hidden="true" />
-            ) : (
-              <Play className="h-5 w-5" aria-hidden="true" />
-            )}
-            {onResume ? 'New game' : 'Start the madness'}
-          </button>
+              <button
+                type="button"
+                onClick={onStart}
+                className={`${MAD_BUTTON} ${onResume ? MAD_PLAIN : MAD_GOLD} w-full`}
+                data-testid="madness-start"
+              >
+                {onResume ? (
+                  <RotateCcw className="h-5 w-5" aria-hidden="true" />
+                ) : (
+                  <Play className="h-5 w-5" aria-hidden="true" />
+                )}
+                {onResume ? 'New game' : 'Start the madness'}
+              </button>
+            </>
+          )}
           <p className="text-left text-[11px] leading-snug text-white/55">
             Pocket your own colour to clear it first. Coins with a sign carry a task: finish it and
             pick one of three powers. The crown in the middle gives the best ones.

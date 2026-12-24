@@ -227,7 +227,14 @@ describe('chat', () => {
     const friend = connect('bala', 'join');
     say(host, 1, ' Good\nluck! ');
     say(friend, 1, 'You too');
-    expect(host.last('say')).toEqual({ t: 'say', k: 1, at: 1001, seat: 1, text: 'You too' });
+    expect(host.last('say')).toEqual({
+      t: 'say',
+      k: 1,
+      at: 1001,
+      seat: 1,
+      name: 'bala',
+      text: 'You too',
+    });
     const lines = (c: FakeConnection) => c.inbox.flatMap((m) => (m.t === 'say' ? [m.text] : []));
     expect(lines(host)).toEqual(['Good luck!', 'You too']);
     expect(lines(friend)).toEqual(lines(host));
@@ -264,6 +271,77 @@ describe('chat', () => {
     core.leave(friend);
     say(host, 1, 'Anyone?');
     expect(connect('chitra', 'join').last('welcome')?.chat).toEqual([]);
+  });
+});
+
+describe('rooms for more than two', () => {
+  const FRIENDS = ['b', 'c', 'd', 'e', 'f', 'g', 'h'];
+  function eight() {
+    const r = setup();
+    const host = r.connect('a', 'host', { game: 'madness' });
+    return { ...r, host, friends: FRIENDS.map((who) => r.connect(who, 'join')) };
+  }
+  const step = (c: FakeConnection, core: RoomCore, k: number, turn: number, d: unknown) =>
+    core.act(c, { t: 'act', k, d, reset: true, turn });
+
+  it('seats eight, and nobody else', () => {
+    const { core, connect, host, friends } = eight();
+    expect(friends.map((f) => f.seat)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    expect(core.lookup()).toMatchObject({ game: 'madness', full: true });
+    expect(connect('i', 'join').last('error')?.code).toBe('full');
+    expect(host.last('room')?.players.map((p) => p?.name)).toEqual(['a', ...FRIENDS]);
+    expect(host.last('room')?.here).toEqual(Array(8).fill(true));
+  });
+
+  it('goes on when one leaves; the seat goes to the next friend', () => {
+    const { core, connect, act, host, friends } = eight();
+    act(host, 1, 'start');
+    core.leave(friends[2]!);
+    expect(host.last('room')?.players[3]).toBeNull();
+    expect(core.room?.log).toHaveLength(1);
+    const next = connect('i', 'join');
+    expect(next.seat).toBe(3);
+    expect(next.last('welcome')?.log.map((e) => e.d)).toEqual(['start']);
+  });
+
+  it('forgets the game once the owner is alone', () => {
+    const { core, connect, host, friends } = eight();
+    step(host, core, 1, 7, 'move');
+    for (const f of friends) core.leave(f);
+    expect(core.room?.log).toEqual([]);
+    connect('b', 'join');
+    step(host, core, 2, 0, 'new game');
+    expect(core.room?.log.map((e) => e.d)).toEqual(['new game']);
+  });
+
+  it('keeps only the first of two moves with the same number', () => {
+    const { core, host, friends } = eight();
+    const [b, c] = friends as [FakeConnection, FakeConnection];
+    step(b, core, 1, 0, 'b plays');
+    step(c, core, 1, 0, 'c plays too');
+    expect(core.room?.log.map((e) => e.d)).toEqual(['b plays']);
+    expect(c.last('skip')).toEqual({ t: 'skip', k: 1 });
+    expect(b.last('skip')).toBeUndefined();
+    expect(host.acts()).toEqual(['b plays']);
+    step(c, core, 2, 1, 'c plays');
+    expect(host.acts()).toEqual(['b plays', 'c plays']);
+  });
+
+  it('names every chat line, and shows newcomers only what follows', () => {
+    const { core, connect, say, host, friends } = eight();
+    say(friends[4]!, 1, 'hello all');
+    expect(host.last('say')).toMatchObject({ seat: 5, name: 'f', text: 'hello all' });
+    core.leave(friends[4]!);
+    const next = connect('i', 'join');
+    expect(next.last('welcome')?.chat).toEqual([]);
+    say(host, 1, 'welcome');
+    // The same after a reload; the others still have it all.
+    expect(
+      connect('i', 'join')
+        .last('welcome')
+        ?.chat.map((l) => l.text),
+    ).toEqual(['welcome']);
+    expect(connect('b', 'join').last('welcome')?.chat).toHaveLength(2);
   });
 });
 

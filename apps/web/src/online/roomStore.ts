@@ -5,7 +5,7 @@ import {
   type RoomEntry,
   type RoomGame,
   type RoomLookup,
-  type RoomPair,
+  type PerSeat,
   type RoomPlayer,
   type Seat,
 } from '@frontier/shared/rooms';
@@ -21,8 +21,10 @@ export const onlineAvailable = config.roomsUrl !== null;
 export interface RoomPlay {
   /** A room with no history: forget any game and wait. */
   begin(seat: Seat): void;
-  /** Both seats are taken (called again whenever someone returns). */
+  /** Somebody else is at the table (called again whenever someone returns). */
   ready(): void;
+  /** Who has a seat and who is connected, whenever that changes. For more than two players. */
+  people?(players: PerSeat<RoomPlayer | null>, here: PerSeat<boolean>): void;
   entry(entry: RoomEntry, replay: boolean): void;
   live?(d: unknown): void;
   /** The friend left or the room closed. */
@@ -36,24 +38,26 @@ interface Intent {
 }
 
 interface RoomStore {
-  /** `waiting`: the room is open and a friend can join. `playing`: both seats are taken. */
+  /** `waiting`: the room is open and a friend can join. `playing`: there are two or more. */
   phase: 'idle' | 'connecting' | 'waiting' | 'playing';
   /** False while this device is trying to get back in. */
   up: boolean;
   role: 'host' | 'join';
   code: string;
   seat: Seat;
-  players: RoomPair<RoomPlayer | null>;
-  here: RoomPair<boolean>;
-  /** The other player; still known after they leave, for the result screen. */
+  players: PerSeat<RoomPlayer | null>;
+  here: PerSeat<boolean>;
+  /** The other player of two; still known after they leave, for the result screen. */
   friend: RoomPlayer | null;
   /** Why the last room ended or could not be joined, for the lobby to show. */
   notice: string | null;
   play: RoomPlay | null;
-  /** What has been said since this friend joined. */
+  /** What has been said since the first friend joined. */
   chat: ChatLine[];
   /** Our messages that are still on their way. */
   sending: string[];
+  /** The friend's game this tab was last sent to, for a screen with more than one game. */
+  bound: { game: RoomGame } | null;
   /** Which chat line this player has read up to (its `at`). */
   readUpTo: number;
 
@@ -62,7 +66,7 @@ interface RoomStore {
   host(game: RoomGame): void;
   join(code: string, game: RoomGame): void;
   leave(): void;
-  act(d: unknown, reset?: boolean): void;
+  act(d: unknown, reset?: boolean, turn?: number): void;
   live(d: unknown): void;
   say(text: string): void;
   /** The player has seen every chat line so far. */
@@ -72,7 +76,7 @@ interface RoomStore {
 
 const NOTICES: Record<Exclude<RoomEnd, 'taken'>, string> = {
   closed: "Your friend hasn't opened a game yet. Ask them to open one, then try again.",
-  full: 'Someone else is already playing in that game.',
+  full: 'That game is already full.',
   self: 'That is your own code. Send it to a friend, or type theirs.',
   'bad-request': 'The game could not be opened. Refresh the page and try again.',
   left: 'Your friend closed the game.',
@@ -118,8 +122,8 @@ const EMPTY = {
   phase: 'idle' as const,
   up: true,
   seat: 0 as Seat,
-  players: [null, null] as RoomPair<RoomPlayer | null>,
-  here: [false, false] as RoomPair<boolean>,
+  players: [null, null] as PerSeat<RoomPlayer | null>,
+  here: [false, false] as PerSeat<boolean>,
   chat: [] as ChatLine[],
   sending: [] as string[],
 };
@@ -170,13 +174,15 @@ export const useRoom = create<RoomStore>()((set, get) => {
         entry: (entry, replay) => get().play?.entry(entry, replay),
         room: (players, here) => {
           const was = get().phase;
-          const playing = players[0] !== null && players[1] !== null;
+          const playing = players.filter((p) => p !== null).length > 1;
           set({ players, here, phase: playing ? 'playing' : 'waiting' });
           const friend = players[get().seat === 0 ? 1 : 0];
           if (friend) set({ friend, notice: null });
+          get().play?.people?.(players, here);
           if (playing) get().play?.ready();
           else if (was === 'playing') {
-            set({ notice: 'Your friend left the game.' });
+            const many = players.length > 2;
+            set({ notice: many ? 'Everyone else has left.' : 'Your friend left the game.' });
             get().play?.end();
           }
         },
@@ -205,6 +211,7 @@ export const useRoom = create<RoomStore>()((set, get) => {
     friend: null,
     notice: null,
     play: null,
+    bound: null,
     readUpTo: loadReadUpTo(),
     attach: (game, play) => {
       set({ play, notice: null });
@@ -219,7 +226,8 @@ export const useRoom = create<RoomStore>()((set, get) => {
         if (get().play !== play || (starting && !client)) return;
         client?.leave();
         client = null;
-        writeIntent(null);
+        // Unless it is to join a friend in another one.
+        if (readIntent()?.game === game) writeIntent(null);
         set({ ...EMPTY, notice: null, play: null });
       };
     },
@@ -232,7 +240,7 @@ export const useRoom = create<RoomStore>()((set, get) => {
       client?.leave();
       drop(null);
     },
-    act: (d, reset) => client?.act(d, reset),
+    act: (d, reset, turn) => client?.act(d, reset, turn),
     live: (d) => client?.live(d),
     say: (text) => client?.say(text),
     readChat: () => {
@@ -255,6 +263,7 @@ export const headedForRoom = (game: RoomGame) => readIntent()?.game === game;
 /** Asks to be let into a friend's game as soon as that game's screen opens. */
 export function joinOnArrival(code: string, game: RoomGame) {
   writeIntent({ role: 'join', code, game });
+  useRoom.setState({ bound: { game } });
 }
 
 export type FriendRoom = RoomLookup | { open: false; reason: 'offline' };

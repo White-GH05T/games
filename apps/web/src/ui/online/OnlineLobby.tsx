@@ -1,6 +1,6 @@
 import { DoorOpen, LoaderCircle, Pencil, WifiOff } from 'lucide-react';
 import { useState } from 'react';
-import type { RoomGame } from '@frontier/shared/rooms';
+import { ROOM_SEATS, type RoomGame } from '@frontier/shared/rooms';
 import { avatarOf, useProfile } from '../../online/profile';
 import { useRoom } from '../../online/roomStore';
 import { InviteButtons } from './InviteButtons';
@@ -20,6 +20,7 @@ export function OnlineLobby({
   const profile = useProfile((s) => s.profile);
   const { phase, role, up, notice, host, leave } = useRoom();
   const [editing, setEditing] = useState(false);
+  const most = ROOM_SEATS[game] - 1;
 
   if (!profile || editing)
     return (
@@ -81,7 +82,7 @@ export function OnlineLobby({
           data-testid="online-host"
         >
           <DoorOpen className="h-5 w-5" aria-hidden="true" />
-          Invite a friend
+          {most > 1 ? `Invite up to ${most} friends` : 'Invite a friend'}
         </button>
         <JoinForm game={game} accent={accent} />
       </div>
@@ -92,7 +93,9 @@ export function OnlineLobby({
       {note}
       {phase === 'waiting' && role === 'host' ? (
         <>
-          <p className="text-sm text-white/75">Send this code to your friend:</p>
+          <p className="text-sm text-white/75">
+            Send this code to your {most > 1 ? 'friends' : 'friend'}:
+          </p>
           <p
             className="rounded-2xl border-2 border-dashed bg-black/35 px-5 py-3 text-3xl font-extrabold tracking-widest whitespace-nowrap text-white"
             style={{ borderColor: accent }}
@@ -112,7 +115,7 @@ export function OnlineLobby({
         {!up
           ? 'Connection lost. Trying again…'
           : phase === 'waiting'
-            ? 'Waiting for your friend to join…'
+            ? `Waiting for your ${most > 1 ? 'friends' : 'friend'} to join…`
             : 'Connecting…'}
       </p>
       <button

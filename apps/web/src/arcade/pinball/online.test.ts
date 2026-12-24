@@ -47,7 +47,7 @@ function room() {
       table,
       (d, reset) => send(seat, d, reset),
       (d) => plays[seat === 0 ? 1 : 0]?.live(JSON.parse(JSON.stringify(d))),
-      votes[seat],
+      votes[seat]!,
     );
     play.begin(seat);
     for (const e of log) play.entry(e);

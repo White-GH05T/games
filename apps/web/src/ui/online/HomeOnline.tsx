@@ -82,7 +82,9 @@ export function HomeOnline() {
                 </strong>
               </p>
             ) : (
-              <p className="text-sm text-white/60">Chess and Carrom, each on your own phone.</p>
+              <p className="text-sm text-white/60">
+                Chess, Carrom and Pinball, each on your own phone.
+              </p>
             )}
           </div>
         </div>
@@ -105,7 +107,8 @@ export function HomeOnline() {
       </div>
       {profile ? (
         <p className="mt-3 text-xs text-white/45">
-          Open Chess or Carrom and choose Online, then send your code or link to a friend.
+          Open Chess, Carrom or Pinball and choose Online, then send your code or link to a friend.
+          Carrom Madness has room for eight.
         </p>
       ) : null}
       {busy ? (

@@ -131,8 +131,7 @@ export class Room extends DurableObject<Env> {
 
   /** Clears away a room nobody has come back to. */
   override async alarm(): Promise<void> {
-    const here = this.core.here();
-    if (here[0] || here[1]) {
+    if (this.core.here().includes(true)) {
       await this.ctx.storage.setAlarm(Date.now() + EMPTY_ROOM_MS);
       return;
     }

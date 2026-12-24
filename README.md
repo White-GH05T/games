@@ -15,8 +15,8 @@ The home page's **My games** panel lists every game in this collection. Besides 
 - **Carrom** — against the computer, a friend on the same device, or a friend online. Drag
   the striker along your baseline (or use the slider / ← →), pull back anywhere on the board
   to aim, release to shoot.
-  **Madness** mode seats 2 to 8 people and computers on one device, and the board has a side
-  for each of them: a rectangle for two, a triangle for three, up to an octagon. Everyone picks
+  **Madness** mode seats 2 to 8 people and computers, on one device or online, and the board has
+  a side for each of them: a rectangle for two, a triangle for three, up to an octagon. Everyone picks
   a coin colour and clears it first to win. Marked coins carry tasks that pay out powers such as
   extra lives, stones on the board, covered corners, ghost coins and mirrored aim.
 - **Hole It** — steer a black hole through 3D worlds, swallowing anything smaller than you
@@ -57,12 +57,14 @@ All of them run in the browser (`apps/web/src/arcade`). Every game has its own a
 
 ### Playing online
 
-Chess, Carrom and Thunder Pinball can be played between two devices. The home page asks once for a name and
+Chess, Carrom and Thunder Pinball can be played between two devices, and Carrom's Madness mode
+between up to eight. The home page asks once for a name and
 an emoji picture (both can be changed later) and makes the player's own code, such as
 `ARUN-7K4Q`. Whoever opens a game with **Online → Invite a friend** can be joined with that
 code, typed on the home page or in the game, or with a link (`#/join/ARUN-7K4Q`). There are no
 accounts: the profile stays on the device. Players can chat during and after a game; messages
-are kept in the room only until one of them leaves.
+are kept in the room only until one of them leaves (in Madness, until everyone else has). In
+Madness the computer plays for whoever leaves, loses connection or takes longer than a minute.
 
 The room server is `apps/rooms`, a Cloudflare Worker with one Durable Object per code. Run it
 locally on :8787 beside the web app:

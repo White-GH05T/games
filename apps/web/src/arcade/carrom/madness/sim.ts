@@ -129,6 +129,10 @@ export interface MadShot {
   speed: number;
 }
 
+/** Everything a player can do. */
+export type MadMove =
+  ({ t: 'shot' } & MadShot) | { t: 'pick'; i: number } | { t: 'cover'; pocket: number };
+
 /** A game that can be stored and picked up again. */
 export interface MadState {
   v: 1;
@@ -515,8 +519,9 @@ export class Madness {
     return { points, coin: null };
   }
 
-  shoot(shot: MadShot): boolean {
-    if (this.phase !== 'aim' || this.blockedAt(shot.s)) return false;
+  /** `trusted` shots have been checked on the shooter's own device. */
+  shoot(shot: MadShot, trusted = false): boolean {
+    if (this.phase !== 'aim' || (!trusted && this.blockedAt(shot.s))) return false;
     this.place(shot.s);
     this.striker.vx = Math.cos(shot.angle) * shot.speed;
     this.striker.vy = Math.sin(shot.angle) * shot.speed;
@@ -817,6 +822,18 @@ export class Madness {
             ? by
             : null;
     this.events.push({ t: 'power', power, by, on });
+  }
+
+  /** How a move will end, worked out at once on a copy of the game. */
+  outcome(move: MadMove): { after: MadState; events: MadEvent[] } {
+    const copy = new Madness(this.players, this.level, 1, this.save());
+    if (move.t === 'pick') copy.choose(move.i);
+    else if (move.t === 'cover') copy.cover(move.pocket);
+    else if (copy.shoot(move, true)) {
+      while (!copy.still) copy.step();
+      copy.finish();
+    }
+    return { after: copy.save(), events: copy.events };
   }
 
   // ── Turns ──────────────────────────────────────────────────────────────────
