@@ -14,7 +14,8 @@ export type Screen =
   | 'sticky'
   | 'nova'
   | 'chess'
-  | 'pinball';
+  | 'pinball'
+  | 'jet';
 export type HostKind = 'local' | 'server';
 
 export interface GameLaunchConfig {
@@ -58,6 +59,7 @@ export const SCREEN_PATHS: Record<Screen, string> = {
   nova: 'nova-strike',
   chess: 'chess-3d',
   pinball: 'pinball',
+  jet: 'jet-ace',
 };
 
 export function inviteFromHash(hash: string): string | null {

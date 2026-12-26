@@ -54,6 +54,12 @@ export function App() {
           <games.nova.Screen />
         </Suspense>
       );
+    case 'jet':
+      return (
+        <Suspense fallback={<Loading label="Clearing the flight deck…" />}>
+          <games.jet.Screen />
+        </Suspense>
+      );
     case 'chess':
       return (
         <Suspense fallback={<Loading label="Setting up the pieces…" />}>

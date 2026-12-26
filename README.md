@@ -50,6 +50,12 @@ The home page's **My games** panel lists every game in this collection. Besides 
   solo, take turns with a friend on one device, or race a friend online while watching their
   table live. Hold to pull the plunger and let go; then the left and right halves of the
   screen (or ← and →) work the flippers.
+- **Jet Ace** — a 3D jet fighter game flown in steps: catapult off the carrier, reach the
+  area, fight, then land back on deck. Ten missions (dogfights, bombers, a run through a fjord,
+  warships, missile sites and a duel) and patrols that never end after them. Credits buy five
+  jets, four missiles, paint and endless upgrades; Easy to Hell pay ×1 to ×4. Mouse, WASD / arrow
+  keys or a thumb to steer; Space for the gun, F missiles, R flares, Shift boost, X brake, and L
+  lets the autopilot land. The rules are in `jet/sim.ts`, the missions in `jet/content.ts`.
 
 The home page lists the games; Frontier's own menu (new game, continue, load, settings)
 opens from its card at `#/frontier-menu`.
@@ -60,7 +66,7 @@ screen and plays offline. Each deploy gets a fresh cache.
 
 All of them run in the browser (`apps/web/src/arcade`). Every game has its own address
 (`#/carrom`, `#/hole-it`, `#/sticky-fight`, `#/nova-strike`, `#/chess-3d`,
-`#/pinball`), so the browser's Back button returns to the games list.
+`#/pinball`, `#/jet-ace`), so the browser's Back button returns to the games list.
 
 ### Playing online
 

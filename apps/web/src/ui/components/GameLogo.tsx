@@ -352,6 +352,44 @@ function NovaArt({ game, uid }: { game: GameEntry; uid: string }) {
   );
 }
 
+function JetArt({ game, uid }: { game: GameEntry; uid: string }) {
+  return (
+    <>
+      <defs>
+        <radialGradient id={`${uid}-sun`}>
+          <stop offset="0%" stopColor="#fff6dc" />
+          <stop offset="60%" stopColor="#ffd890" />
+          <stop offset="100%" stopColor="#ffb65c" />
+        </radialGradient>
+        <linearGradient id={`${uid}-jet`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#ffffff" />
+          <stop offset="100%" stopColor="#b9c6d8" />
+        </linearGradient>
+      </defs>
+      <circle cx="32" cy="35" r="19" fill={`url(#${uid}-sun)`} />
+      <path d="M0 45 h64 v19 h-64 Z" fill="#0c1734" />
+      <g stroke={game.accent} strokeLinecap="round" strokeWidth="1.8">
+        <path d="M14 50 h9 M41 50 h9" />
+        <path d="M20 55 h7 M37 55 h7" opacity="0.7" />
+      </g>
+      <path d="M29.6 47 L32 60 L34.4 47 Z" fill="#ffcf7a" />
+      <path
+        d="M32 6 L35 17 L36 25 L56 37 L56 41.5 L37.4 38.4 L36.6 42.6 L44 48.4 L44 51.4 L32 49 L20 51.4 L20 48.4 L27.4 42.6 L26.6 38.4 L8 41.5 L8 37 L28 25 L29 17 Z"
+        fill={`url(#${uid}-jet)`}
+        stroke="#0c1734"
+        strokeWidth="1.8"
+        strokeLinejoin="round"
+      />
+      <path d="M32 27 L33.2 47.6 L32 49 L30.8 47.6 Z" fill="#5a6a85" />
+      <ellipse cx="32" cy="20" rx="1.9" ry="5" fill="#0c1734" />
+      <path
+        d="M56 37 L56 41.5 L49.5 40.4 L49.5 33.1 Z M8 37 L8 41.5 L14.5 40.4 L14.5 33.1 Z"
+        fill={game.accent}
+      />
+    </>
+  );
+}
+
 /** A game's logo: its emblem on a tile in the game's own colours. */
 export function GameLogo({
   id,
@@ -384,6 +422,9 @@ export function GameLogo({
       break;
     case 'pinball':
       art = <PinballArt game={game} uid={uid} />;
+      break;
+    case 'jet-ace':
+      art = <JetArt game={game} uid={uid} />;
       break;
     default:
       art = <FrontierArt game={game} uid={uid} />;

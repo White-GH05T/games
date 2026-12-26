@@ -13,6 +13,7 @@ test('home page lists every game in the "My games" panel', async ({ page }) => {
     'Nova Strike',
     'Chess 3D',
     'Thunder Pinball',
+    'Jet Ace',
   ]) {
     await expect(panel.getByRole('heading', { name: title })).toBeVisible();
   }
@@ -339,6 +340,42 @@ test('nova strike: the hangar sells upgrades and a flight starts', async ({ page
   await expect(page.getByRole('heading', { name: 'Paused' })).toBeVisible();
   await page.getByRole('button', { name: 'Hangar' }).click();
   await expect(page.getByTestId('nova-hangar')).toBeVisible();
+});
+
+test('jet ace: the hangar sells jets and a mission starts step by step', async ({ page }) => {
+  test.slow();
+  await page.goto('/');
+  await page.evaluate(() =>
+    localStorage.setItem('jet.save', JSON.stringify({ credits: 2000, unlocked: 2 })),
+  );
+  await page.getByRole('button', { name: 'Play Jet Ace' }).click();
+  await expect(page).toHaveURL(/#\/jet-ace$/);
+  await expect(page.getByTestId('jet-hangar')).toBeVisible();
+  await expect(page.getByTestId('jet-bank')).toContainText('2000');
+  await expect(page.getByTestId('jet-mission')).toContainText('First contact');
+
+  // Buy a jet and an upgrade; the bank goes down.
+  await page.getByTestId('jet-tab-jets').click();
+  await page.getByRole('button', { name: 'Buy the Stormhawk' }).click();
+  await expect(page.getByTestId('jet-bank')).toContainText('1100');
+  await page.getByTestId('jet-tab-upgrades').click();
+  await page.getByRole('button', { name: 'Upgrade Armour' }).click();
+  await expect(page.getByTestId('jet-bank')).toContainText('1010');
+  await page.getByRole('button', { name: 'Hell mode, credits ×4' }).click();
+
+  // The briefing lists the steps; taking off completes the first one.
+  await page.getByTestId('jet-launch').click();
+  await expect(page.getByTestId('jet-briefing')).toContainText('Hell');
+  await expect(page.getByTestId('jet-briefing').getByRole('listitem')).toHaveCount(4);
+  await expect(page.getByTestId('jet-step')).toContainText('Step 1 of 4');
+  await page.getByTestId('jet-takeoff').click();
+  await expect(page.getByTestId('jet-step')).toContainText('Step 2 of 4', { timeout: 60_000 });
+
+  await page.getByRole('button', { name: 'Pause' }).click();
+  await expect(page.getByRole('heading', { name: 'Paused' })).toBeVisible();
+  await page.getByTestId('jet-quit').click();
+  await expect(page.getByTestId('jet-hangar')).toBeVisible();
+  await expect(page.getByTestId('jet-bank')).toContainText('1010');
 });
 
 test('chess 3d: the board is redrawn only while something moves', async ({ page }) => {
@@ -670,6 +707,7 @@ test("each game has its own page, and the browser's Back button returns to the g
     ['Nova Strike', 'nova-strike'],
     ['Chess 3D', 'chess-3d'],
     ['Thunder Pinball', 'pinball'],
+    ['Jet Ace', 'jet-ace'],
   ] as const) {
     await page.getByRole('button', { name: `Play ${title}` }).click();
     await expect(page).toHaveURL(new RegExp(`#/${path}$`));

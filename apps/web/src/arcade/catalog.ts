@@ -97,4 +97,15 @@ export const GAMES: readonly GameEntry[] = [
     gradient: ['#2f4fb5', '#0a1030'],
     detail: '#6fd3ff',
   },
+  {
+    id: 'jet-ace',
+    title: 'Jet Ace',
+    tagline:
+      'Take off from the carrier, win the dogfight and land back on deck. Ten missions, endless patrols and a hangar full of jets.',
+    tags: ['Flight', '3D', 'Missions'],
+    screen: 'jet',
+    accent: '#ff9130',
+    gradient: ['#f0662a', '#101a3c'],
+    detail: '#ffe0b8',
+  },
 ];
