@@ -9,4 +9,5 @@ export const games = {
   nova: onDemand(() => import('./NovaScreen')),
   chess: onDemand(() => import('./ChessScreen')),
   pinball: onDemand(() => import('./PinballScreen')),
+  jet: onDemand(() => import('./JetScreen')),
 };

@@ -615,6 +615,77 @@
 }
 
 /* Nova Strike */
+/* Jet Ace: a sheet at the bottom on phones held upright, a side panel everywhere else. */
+.jet-title {
+  background: linear-gradient(180deg, #fff6e6 0%, #ffc078 48%, #ff7a35 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 2px 0 rgb(20 10 4 / 0.75));
+  padding-bottom: 0.12em;
+}
+.jet-panel {
+  position: absolute;
+  z-index: 10;
+  inset: auto 0 0;
+  display: flex;
+  flex-direction: column;
+  max-height: 66%;
+  overflow: hidden;
+  border-radius: 24px 24px 0 0;
+  background: rgb(16 21 33 / 0.92);
+  padding-bottom: env(safe-area-inset-bottom);
+  backdrop-filter: blur(12px);
+}
+.jet-briefing {
+  position: absolute;
+  inset: auto 0 0;
+  padding: 12px;
+}
+.jet-pads {
+  position: absolute;
+  right: 14px;
+  bottom: 18px;
+  width: 176px;
+  height: 214px;
+}
+.jet-alert {
+  animation: jet-alert 0.35s ease-in-out infinite alternate;
+}
+@keyframes jet-alert {
+  from {
+    opacity: 0.55;
+  }
+}
+@media (min-aspect-ratio: 21/20) {
+  .jet-panel {
+    inset: calc(56px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) 12px auto;
+    width: min(400px, 52%);
+    max-height: none;
+    border-radius: 24px;
+    padding-bottom: 0;
+  }
+}
+/* Beside the jet on wide screens, so that it can be seen waiting on the catapult. */
+@media (min-aspect-ratio: 21/20) {
+  .jet-briefing {
+    right: auto;
+    width: min(360px, 38%);
+  }
+}
+/* Phones held sideways: the whole panel scrolls. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .jet-panel {
+    display: block;
+    overflow-y: auto;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .jet-alert {
+    animation: none;
+  }
+}
+
 .nova-title {
   background: linear-gradient(180deg, #ffffff 0%, #7ae8ff 40%, #3d8fff 75%, #b15cff 100%);
   -webkit-background-clip: text;

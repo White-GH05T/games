@@ -9,6 +9,8 @@ import {
   Infinity as Endless,
   Joystick,
   Layers,
+  Map as MapIcon,
+  Plane,
   Play,
   Sparkles,
   Swords,
@@ -34,6 +36,8 @@ const TAG_ICONS: Record<string, LucideIcon> = {
   Action: Swords,
   Endless,
   Shooter: Crosshair,
+  Flight: Plane,
+  Missions: MapIcon,
   '3D': Box,
 };
 
